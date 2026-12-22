@@ -1087,6 +1087,66 @@ mod tests {
     }
 
     #[test]
+    fn a_dossier_serializes_as_the_frontend_reads_it() {
+        let d = Dossier {
+            id: "r_1".into(),
+            question: "Q".into(),
+            created: "2026-12-22T00:00:00Z".into(),
+            phase: Phase::Researching,
+            questions: vec![Question {
+                id: "q1".into(),
+                text: "A?".into(),
+                state: QuestionState::Running,
+            }],
+            notes: vec![Note {
+                id: "n_1".into(),
+                question_id: "q1".into(),
+                claim: "c".into(),
+                evidence: "e".into(),
+                quote: None,
+                excerpt: Some("x".into()),
+                grounding: Grounding::Snippet,
+                sources: vec![1],
+            }],
+            sources: vec![SourceRef {
+                n: 1,
+                url: "https://a.org".into(),
+                title: "A".into(),
+                site: "a.org".into(),
+            }],
+            budget: Budget::new(20, 25, 30).counts(),
+        };
+        // The `Dossier` interface in src/platform/commands.ts.
+        assert_eq!(
+            serde_json::to_value(AiEvent::Research { dossier: d }).unwrap(),
+            json!({ "type": "research", "dossier": {
+                "id": "r_1", "question": "Q", "created": "2026-12-22T00:00:00Z", "phase": "researching",
+                "questions": [{ "id": "q1", "text": "A?", "state": "running" }],
+                "notes": [{ "id": "n_1", "questionId": "q1", "claim": "c", "evidence": "e", "quote": null,
+                    "excerpt": "x", "grounding": "snippet", "sources": [1] }],
+                "sources": [{ "n": 1, "url": "https://a.org", "title": "A", "site": "a.org" }],
+                "budget": { "searches": [0, 20], "scholarly": [0, 25], "pages": [0, 30] }
+            }})
+        );
+    }
+
+    #[test]
+    fn the_context_reads_the_frontend_shape() {
+        let c: ResearchContext = serde_json::from_value(json!({
+            "title": "Essay", "headingPath": ["Work"], "before": ["b"], "after": [], "selection": null
+        }))
+        .unwrap();
+        assert_eq!(
+            (
+                c.context.title.as_str(),
+                c.context.heading_path.len(),
+                c.selection
+            ),
+            ("Essay", 1, None)
+        );
+    }
+
+    #[test]
     fn research_needs_a_question_and_research_turned_on() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         let _guard = rt.enter();

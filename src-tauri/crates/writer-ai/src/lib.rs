@@ -671,6 +671,78 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn cards_and_proposals_serialize_as_the_frontend_reads_them() {
+        let card = Feedback {
+            id: "f_1".into(),
+            reviewer: "claims".into(),
+            kind: "statistic".into(),
+            quote: "q".into(),
+            before: "b".into(),
+            after: "a".into(),
+            comment: "c".into(),
+            sources: vec![Source {
+                url: "u".into(),
+                title: "t".into(),
+                excerpt: "e".into(),
+                stance: Stance::Contradicts,
+            }],
+            confidence: 0.5,
+            status: FeedbackStatus::Open,
+            created: "2026-12-22T00:00:00Z".into(),
+        };
+        // `Feedback` and `Proposal` in src/platform/commands.ts.
+        assert_eq!(
+            serde_json::to_value(&card).unwrap(),
+            serde_json::json!({ "id": "f_1", "reviewer": "claims", "kind": "statistic", "quote": "q", "before": "b",
+                "after": "a", "comment": "c", "sources": [{ "url": "u", "title": "t", "excerpt": "e", "stance": "contradicts" }],
+                "confidence": 0.5, "status": "open", "created": "2026-12-22T00:00:00Z" })
+        );
+        let e = AiEvent::Proposal {
+            doc: "/a.md".into(),
+            request_id: 7,
+            proposal: Proposal {
+                id: "p_1".into(),
+                edits: vec![Edit {
+                    block_id: "k3f9".into(),
+                    before: "x".into(),
+                    after: "y".into(),
+                }],
+                note: None,
+            },
+        };
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({ "type": "proposal", "doc": "/a.md", "requestId": 7,
+                "proposal": { "id": "p_1", "edits": [{ "blockId": "k3f9", "before": "x", "after": "y" }], "note": null } })
+        );
+        let e = AiEvent::FeedbackRemoved {
+            doc: "/a.md".into(),
+            ids: vec!["f_1".into()],
+        };
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({ "type": "feedback_removed", "doc": "/a.md", "ids": ["f_1"] })
+        );
+        let e = AiEvent::ProposalFailed {
+            doc: "/a.md".into(),
+            request_id: 7,
+            message: "m".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({ "type": "proposal_failed", "doc": "/a.md", "requestId": 7, "message": "m" })
+        );
+        let e = AiEvent::ProviderError {
+            provider: "P".into(),
+            message: "m".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({ "type": "provider_error", "provider": "P", "message": "m" })
+        );
+    }
+
+    #[test]
     fn settings_read_the_frontend_shape_with_defaults() {
         let s: AiSettings = serde_json::from_value(serde_json::json!({
             "enabled": true,

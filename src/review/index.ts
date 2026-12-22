@@ -166,6 +166,9 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
   }
 
   let requestSeq = 0;
+  // The latest dossier of each run, from its events: a run's first event
+  // arrives before researchStart returns its id.
+  const dossiers = new Map<string, Dossier>();
   const unlisten = await backend.onEvent((event) => {
     if ("doc" in event && event.doc !== opts.doc()) return;
     switch (event.type) {
@@ -192,6 +195,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
         notice(`${event.provider}: ${event.message}`);
         break;
       case "research": {
+        dossiers.set(event.dossier.id, event.dossier);
         const { research } = store.get();
         if (research.dossier?.id === event.dossier.id) store.set({ research: { ...research, dossier: event.dossier } });
         break;
@@ -320,7 +324,10 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
         research({ asking: null, dossier: null, past: null });
         commands
           .researchStart(question, { ...contextAt(index), selection })
-          .then(async (id) => research({ dossier: await commands.researchGet(id) }), fail("Research couldn't start"));
+          .then(async (id) => {
+            const saved = await commands.researchGet(id);
+            research({ dossier: dossiers.get(id) ?? saved });
+          }, fail("Research couldn't start"));
       },
       cancel() {
         const d = store.get().research.dossier;
