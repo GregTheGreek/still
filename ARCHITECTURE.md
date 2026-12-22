@@ -1,0 +1,944 @@
+# Writer architecture
+
+Writer is a macOS writing app for people who write in plain Markdown files, with AI as an optional researcher, editor and sparring partner. This document is the plan for building it: what it does, how it is built, what it takes from Textus and Nanocode, which dependencies it uses, and the order to build it in. Nothing has been built yet; Greg confirms this plan before the build starts.
+
+The plan puts the writing experience first. Phases 1 to 3 build an editor that is good to use with AI turned off, and they ship nothing AI-related. Phases 4 to 8 add AI on top, behind a provider setup that is off by default. The sections below are meant to be specific enough to build the whole app from; the questions still open for Greg are listed at the end.
+
+Contents:
+
+1. Decisions at a glance
+2. Product shape
+3. System overview
+4. The editor
+5. Documents, library and files
+6. The macOS shell
+7. The AI subsystem
+8. Ambient review
+9. Margin feedback
+10. Research and fact-checking
+11. Writing memory and preference learning
+12. Proposed edits
+13. Providers, keys and Nanocode
+14. What Writer takes from Textus
+15. Dependencies
+16. Licensing and attribution
+17. Quality, testing and performance
+18. Roadmap
+19. Risks and open questions
+
+## 1. Decisions at a glance
+
+| Question | Decision | Why |
+|---|---|---|
+| Platform | macOS 13 or later, Apple Silicon and Intel | Greg's brief. Lets Writer use WKWebView, the Keychain and the macOS menu bar without cross-platform layers. |
+| What a document is | One plain `.md` file | Any tool can read it, Git can diff it, iCloud Drive can sync it, and export as Markdown is the file itself. Section 5 explains why a bundle or library folder per document loses. |
+| What a library is | One folder Writer owns, `~/Writer` by default, holding `.md` files and subfolders | Writer works only inside its own folder instead of across the writer's filesystem, as Obsidian does with a vault. Files from elsewhere are imported as copies. |
+| Editor engine | ProseMirror, used directly, without Milkdown or Tiptap | Formatting styled as you type needs a structured editor. ProseMirror is the engine underneath both alternatives, and using it directly keeps the dependency list to ProseMirror's own packages. |
+| Markdown on disk | Parsed with markdown-it through `prosemirror-markdown`; saved so that untouched blocks keep their exact original bytes | Opening and saving a file must never reformat what the writer didn't touch. |
+| Where AI output lives | In the app's data folder, never in the document or the library folder | Margin feedback must not pollute the working copy. |
+| AI default | Off. It stays off until the writer adds a provider and turns on the reviewers they want | Greg's brief, and no reason to do otherwise. |
+| Agent harness | Nanocode 1.0.0 from crates.io, pinned exactly and unmodified | Greg's brief: use Nanocode, never fork it. Section 13 lists what stock Nanocode can't do and the workaround for each. |
+| Extensions and plugins | None. Reviewers are built into the app | Greg dropped extensibility. Each reviewer's prompt is still a Markdown file in this repository, compiled into the app, so prompts are easy to read and tune. |
+| License | Apache-2.0 for Writer; files adapted from Textus keep Textus's MIT notice | Greg's decision. |
+| Fonts | IBM Plex Mono, Sans and Serif, bundled under the SIL Open Font License | iA's license forbids bundling the iA Writer fonts in another editor and points to IBM Plex instead. |
+
+Writer follows iA Writer's principles (one column of text, chrome that steps back while typing, files you own) but does not copy its trade dress. iA's font guidelines ask other products not to imitate iA Writer, so the colors, icons, layout details and name should be Writer's own.
+
+## 2. Product shape
+
+### What the writer sees
+
+One window per document. The window is a single column of text, about 64 characters wide, centred, in IBM Plex Mono by default. There is no toolbar. The title bar is transparent, with the macOS traffic lights floating over the top left corner. Writer's own chrome (the status line, the sidebar handle, the margin's controls) fades out while the writer types; moving the pointer or pausing brings it back.
+
+Formatting appears as it is typed. Typing `## ` at the start of a line turns the line into a heading; typing `**word**` makes the word bold; `- ` starts a list; `> ` starts a quote. The Markdown markers disappear once they take effect. Headings show a faint `#` hanging in the left margin so the writer can still see the level, as iA Writer does. Writing raw Markdown is not a goal, but anything typed as Markdown works and anything in the file survives a save.
+
+Two panels are hidden by default:
+
+- **The library sidebar** on the left (⌘⇧L or a swipe from the left edge) lists the library's folders and documents, newest first, with a search field.
+- **The margin** on the right shows AI feedback cards when AI is on and there is feedback. It doesn't appear otherwise.
+
+A status line at the bottom shows words, characters and reading time, and fades while typing. With nothing selected it counts the whole document; with a selection it counts the selection.
+
+### Writing modes
+
+- **Focus mode** (⌘⇧F) dims everything except the current sentence or the current paragraph, the writer's choice in View.
+- **Typewriter mode** (⌘⇧T) keeps the caret line at a fixed height, about 40% down the window.
+- **Light and dark** follow the system unless set in Settings.
+- **Text size** changes with ⌘+ and ⌘−; **line width** has three settings (narrow, medium, wide).
+
+### What Writer does not do
+
+No accounts, sync service, collaboration, plugin system, export formats beyond the Markdown file itself, Windows or Linux build, or hosted AI. Print to PDF comes free from the system's print dialog (⌘P), which prints the styled document.
+
+## 3. System overview
+
+Writer has three parts with one-way dependencies between them. The editor knows nothing about AI. The AI subsystem knows nothing about the UI. The app shell connects them.
+
+```
+┌─────────────────────────── WKWebView (React + TypeScript) ───────────────────────────┐
+│                                                                                       │
+│  src/editor/   ProseMirror editor: schema, Markdown in and out, writing modes.        │
+│                Imports nothing from the other folders. Exposes EditorHandle.          │
+│                                                                                       │
+│  src/review/   Margin cards, proposals, the ambient trigger. Uses EditorHandle only.  │
+│                                                                                       │
+│  src/app/      Window chrome, library sidebar, settings, menus. Wires the two above   │
+│                to the backend through src/platform/ (typed `invoke` wrappers).        │
+└───────────────────────────────────────────┬───────────────────────────────────────────┘
+                                            │ Tauri commands and events (JSON)
+┌───────────────────────────────────────────┴───────────────────────────────────────────┐
+│ src-tauri/ (Rust, the `writer` app crate)                                             │
+│   files, library, watching, settings, Keychain, menus, window management              │
+│   commands/ai.rs: thin wrappers that forward to writer-ai                             │
+│                                                                                       │
+│ src-tauri/crates/writer-ai/   No Tauri, no UI. Reviewers, scheduler, tools, memory,   │
+│                               preferences, anchoring, grounding, Nanocode embedding.  │
+│ src-tauri/crates/writer-rules/  Deterministic style checks, adapted from Textus.      │
+└───────────────────────────────────────────────────────────────────────────────────────┘
+```
+
+Typing never waits on Rust. Keystrokes are handled entirely inside ProseMirror in the webview. The frontend calls the backend only to save (debounced), to load, and to hand finished paragraphs to the AI scheduler, and none of those calls block input. All AI work runs on its own thread in Rust (section 13), so a slow or stuck model can't touch the UI.
+
+### Repository layout
+
+```
+ARCHITECTURE.md  LICENSE  NOTICE  THIRD_PARTY_NOTICES.md  README.md
+package.json  package-lock.json  tsconfig.json  vite.config.ts  index.html
+src/
+  main.tsx
+  app/          App.tsx, Window.tsx, Sidebar.tsx, Settings/, StatusLine.tsx, menu-actions.ts
+  editor/       schema.ts, markdown.ts, source-preserving.ts, input-rules.ts, keymap.ts,
+                focus-plugin.ts, typewriter-plugin.ts, heading-marker-plugin.ts,
+                link-popover.ts, images.ts, stats.ts, blocks.ts, editor-handle.ts,
+                editor.css, fixtures/ (round-trip corpus)
+  review/       ambient-trigger.ts, notes-plugin.ts, margin-layout.ts, Margin.tsx,
+                NoteCard.tsx, proposals-plugin.ts, ProposalBar.tsx, learning.ts,
+                change-kind.ts
+  platform/     commands.ts (typed invoke), events.ts
+  styles/       tailwind.css, fonts/ (IBM Plex woff2 + OFL.txt)
+src-tauri/
+  Cargo.toml  Cargo.lock  rust-toolchain.toml  tauri.conf.json  capabilities/default.json
+  src/          main.rs, lib.rs, commands/{files,library,settings,ai}.rs, library.rs,
+                files.rs, watch.rs, settings.rs, keychain.rs, menu.rs, trash.rs
+  crates/
+    writer-ai/    src/{lib,scheduler,reviewers,prefilter,anchors,blocks,sentences,
+                  feedback_store,memory,preferences,grounding,web,providers,harness,
+                  local_chat}.rs, prompts/*.md
+    writer-rules/ src/{lib,registry,text,detect,stats,en,shared}.rs, data/en-plain-words.csv
+```
+
+The AI code lives in its own crate so it can't import Tauri or UI code by accident, and so its tests run without a window.
+
+## 4. The editor
+
+The editor is ProseMirror used directly. It is mounted once into a `div` owned by a React component and is never re-rendered by React; React only shows the chrome around it. This keeps every keystroke inside ProseMirror's own update cycle.
+
+### Why ProseMirror, and why without Milkdown
+
+Showing formatting as it is typed needs a document model, not a plain text area: a heading has to be a heading, a list has to behave like a list when Enter is pressed, and AI comments need positions that move with the text. ProseMirror provides that model, transactions, position mapping, decorations, undo and IME handling, which are the hard parts of an editor.
+
+Textus builds on Milkdown, a framework over ProseMirror. Writer does not, for two reasons. Milkdown adds a plugin container, a context system and the whole remark and micromark toolchain (about 40 packages in Textus), which Writer doesn't need. And Textus's own research shows its reusable editor ideas are plain ProseMirror once Milkdown's wrappers are removed.
+
+### Schema
+
+Defined in `src/editor/schema.ts`, starting from `prosemirror-markdown`'s schema and changing it as follows.
+
+| Node or mark | Markdown | Notes |
+|---|---|---|
+| `doc` | | Holds blocks. |
+| `paragraph` | text | |
+| `heading` (attr `level` 1–6) | `#` to `######` | ATX only on output; a setext heading that is untouched keeps its original form through source preservation. |
+| `blockquote` | `> ` | |
+| `bullet_list`, `ordered_list`, `list_item` (attrs `bullet`, `tight`, `order`) | `-`, `*`, `+`, `1.` | `bullet` remembers the marker the file used. |
+| `task_item` attr on `list_item` (`checked`: null, true or false) | `- [ ]`, `- [x]` | markdown-it has no task lists, so `markdown.ts` detects the `[ ] ` prefix after parsing. A checkbox widget toggles it. |
+| `code_block` (attr `info`) | fenced or indented | Monospace, no syntax coloring. |
+| `horizontal_rule` | `---` | |
+| `image` (attrs `src`, `alt`, `title`) | `![alt](src)` | Rendered from the file's folder through Tauri's asset protocol. |
+| `hard_break` | two spaces or `\` at line end | |
+| `source_block` (attr `text`) | anything else at block level | Tables, front matter, HTML blocks, footnote definitions and maths blocks. Shown as an editable monospace block with a faint label ("Table", "Front matter"). Its text is written back exactly. |
+| marks `strong`, `em`, `strike`, `code`, `link` (attrs `href`, `title`) | `**`, `*`, `~~`, `` ` ``, `[text](url)` | `em` and `strong` remember the delimiter the file used (`*` or `_`). |
+
+`source_block` is the main design choice here. Rendering every Markdown construct properly is a large amount of work that adds little to writing prose. Instead, anything the editor doesn't render is shown honestly as source, kept byte for byte, and still editable. Tables are the first candidate to render properly after version 1.
+
+Inline constructs the schema doesn't model, such as footnote references `[^1]`, inline maths and inline HTML, stay as literal text. The serializer is configured not to escape them (section 17 covers the round-trip tests that guard this).
+
+### Markdown in and out
+
+`src/editor/markdown.ts` builds a `MarkdownParser` from `prosemirror-markdown` over a `markdown-it` instance in CommonMark mode with tables and strikethrough on, linkify off, and HTML on (so HTML blocks are recognized and turned into `source_block`). Front matter (a `---` block on the first line) is cut off before parsing and becomes a leading `source_block`.
+
+The `MarkdownSerializer` writes Writer's house style for blocks the writer edited: ATX headings, the list marker and emphasis delimiter the node remembers, fenced code blocks with backticks, and one blank line between blocks.
+
+### Saving without reformatting
+
+A Markdown file has many spellings of the same document, and a serializer always writes one of them. Without care, opening a file and typing one word would rewrite every list marker and emphasis in it. Writer adapts Textus's source-preserving save (`markdown/source-preserving.ts`) to avoid this:
+
+1. On load, markdown-it's block tokens carry their line range (`token.map`). For each top-level node the parser builds, `source-preserving.ts` records its original text and the whitespace before it, in a `WeakMap` keyed by the node object.
+2. ProseMirror reuses unchanged node objects across transactions, so after any number of edits an untouched top-level block is still the same object.
+3. On save, each top-level node found in the map writes its original text and spacing; every other node is serialized.
+4. The original file's line endings and trailing newline are kept.
+
+A file opened and saved without changes is therefore byte-identical, and an edited file differs only in the blocks the writer changed. A list is one top-level block, so editing one item rewrites that list in house style; this is an accepted cost.
+
+### Input rules and keys
+
+`src/editor/input-rules.ts` turns typed Markdown into structure: `#`–`######` plus space, `> `, `- ` / `* ` / `+ `, `1. `, `- [ ] `, ```` ``` ```` plus Enter, `---` plus Enter, and the inline pairs `**…**`, `*…*`, `_…_`, `~~…~~` and `` `…` ``. It also applies smart quotes and dashes, which Settings can turn off. Backspace right after a rule fires undoes it (`undoInputRule`), so a writer who wanted the literal characters gets them.
+
+| Keys | Action |
+|---|---|
+| ⌘B, ⌘I, ⌘⇧X, ⌘E | Bold, italic, strikethrough, inline code |
+| ⌘K | Add or edit a link (a small popover under the text) |
+| ⌘1 to ⌘6, ⌘0 | Heading level, back to paragraph |
+| ⌘⇧8, ⌘⇧7, ⌘⇧9 | Bullet list, numbered list, task list |
+| ⌘⇧. | Quote |
+| Tab, ⇧Tab in a list | Indent, outdent |
+| ⌘Z, ⌘⇧Z | Undo, redo (`prosemirror-history`, grouped by 500 ms pauses) |
+| ⌘⇧F, ⌘⇧T | Focus mode, typewriter mode |
+| ⌘-click on a link | Open it in the default browser |
+
+### Plugins inside the editor
+
+All are small ProseMirror plugins in `src/editor/`:
+
+- `focus-plugin.ts`: one node or inline decoration marking the current paragraph or sentence; CSS dims the rest. Adapted from Textus's `zen-focus-plugin.ts` (40 lines), extended to sentences using `Intl.Segmenter`, which WKWebView has built in.
+- `typewriter-plugin.ts`: keeps the caret line at a fixed height on every change and resize, skips during IME composition and right after a pointer click. Adapted from Textus's `typewriter-plugin.ts` (98 lines).
+- `heading-marker-plugin.ts`: a widget decoration that draws the faint `#` marks in the left margin.
+- `link-popover.ts`: shows a link's URL under it while the caret is inside, with Edit and Open.
+- `images.ts`: resolves relative `src` against the document's folder. Pasting or dropping an image file copies it into an `images/` folder next to the document and inserts a relative link. This is the only time Writer writes a file the writer didn't ask for, and it is the same thing iA Writer does.
+- `stats.ts`: word, character and reading-time counts, computed on idle, never per keystroke for documents over 5,000 words.
+
+### Style check
+
+An optional, deterministic check (View › Style Check, off by default) underlines filler words, redundant phrases, doubled words and wordy phrases with a plain-English alternative, as iA Writer's style check does. It runs in Rust (`writer-rules`, adapted from Textus's rules engine, English only, using the public-domain plainlanguage.gov word list Textus ships) on the current paragraph when typing pauses for 1 second. It never changes the text; hovering an underline shows the suggestion. It is not AI and makes no network calls.
+
+### The editor's public surface
+
+`src/editor/editor-handle.ts` is the only thing the rest of the app may import from `src/editor/`. It has no knowledge of AI; the review layer is built on it.
+
+```ts
+export interface EditorHandle {
+  view: EditorView;                       // for decorations and transactions only
+  markdown(): string;                     // the file contents a save would write
+  blocks(): Block[];                      // top-level blocks with ids, text and ranges
+  onChange(cb: (tr: Transaction) => void): () => void;
+  onIdle(ms: number, cb: () => void): () => void;
+  addPlugin(plugin: Plugin): void;        // how src/review attaches its plugins
+  replaceBlocks(from: number, to: number, markdown: string): void; // one transaction, one undo step
+}
+
+export interface Block {
+  id: string;        // FNV-1a hash of the block's Markdown, 4 base-36 chars, "-2" for repeats
+  kind: string;      // node type name
+  markdown: string;  // the block's own Markdown
+  from: number; to: number; // ProseMirror positions
+}
+```
+
+`blocks()` and the block id scheme are adapted from Textus's `doc-blocks.ts` and `doc-markdown.ts`. They live in the editor because they describe the document, not AI; nothing in them calls a model.
+
+## 5. Documents, library and files
+
+### A document is one `.md` file
+
+The alternative was a library-style document: a folder or bundle per document holding the Markdown, its images and its AI state (like TextBundle or Scrivener). It would keep comments and pictures together with the text. Writer doesn't do this because the costs fall on the writer's everyday work: Finder, Git, Obsidian, other editors and iCloud on an iPhone all see a folder instead of a file, a bundle hides the Markdown inside a package, and Greg's brief makes the Markdown file the source of truth. Images already work with a plain file through a relative `images/` folder, and AI state does not belong in the writer's files at all.
+
+So the file on disk is exactly what the writer wrote, and it opens correctly in any other Markdown tool.
+
+### The library is Writer's own folder
+
+Writer does not work across the writer's filesystem. It has one library folder, `~/Writer`, created on first launch, and every document lives inside it. This is how Obsidian treats a vault. iA Writer on macOS keeps its library in its own iCloud Drive folder, which the writer can also choose here.
+
+- **First launch** creates `~/Writer` and opens a welcome document in it. The welcome screen has a **Use another folder…** link, for example to put the library in iCloud Drive so drafts reach other devices.
+- **Settings › Library** shows the folder and can move it. Moving copies the folder to the new place, checks the copy, and only then removes the old one.
+- **Subfolders** are the writer's own organization (one per project, say). The sidebar shows them as a tree.
+- **What the sidebar shows:** `.md`, `.markdown` and `.txt` files and the folders that hold them. Hidden entries are skipped. Writer creates no files of its own in the library: no `.writer` folder, no sidecars. Writer's own state lives in the app data folder.
+- **Files from elsewhere** come in through File › Import… (⌘⇧I) or by dropping them on the window or the Dock icon. Writer copies them into the library, together with any images they link to with relative paths, and opens the copy. The original is never touched. Writer does not register as an editor for `.md` files in Finder, so double-clicking a Markdown file elsewhere keeps opening it in whatever app the writer already uses.
+
+Because every file is in a folder Writer watches, the writer has no reason to rename files in Finder. When it happens anyway, Writer usually still keeps the margin feedback (section 9).
+
+### Creating, naming, renaming
+
+- ⌘N opens a new window with an untitled document. Nothing is written until the writer types.
+- On its first autosave, the document is saved in the library folder selected in the sidebar (the library's top level by default) under a name taken from its first line (cut to 60 characters, characters that aren't allowed in file names removed, `-2` added if the name is taken). Until the writer renames the file themselves, the name follows the first line on later saves too; after a manual rename it stays fixed. iA Writer does the same.
+- Rename and move work in the sidebar and stay inside the library. Delete moves the file to the Trash with `NSFileManager trashItemAtURL`, so it can be restored.
+
+### Saving
+
+- **Autosave** writes 1 second after the last change, and immediately when the window loses focus, closes or the app quits. There is no Save command and no "unsaved changes" dialog; ⌘S forces an immediate save for habit's sake.
+- **Atomic writes**: Rust writes to a temporary file in the same folder, `fsync`s it and renames it over the original. A crash mid-save leaves the old file intact.
+- A save is skipped when the content equals what was last written.
+- Files must be UTF-8. A file that isn't opens read-only with a notice.
+
+### Changes made by other apps
+
+Rust watches each open document's folder with `notify` (FSEvents on macOS) and tells the window when its file changes.
+
+- If the window has no edits since the last save, it reloads the file and keeps the caret in the same block where possible.
+- If it does, a quiet bar at the top offers **Keep mine** (overwrite on next save) or **Use the file on disk**.
+- If the file is deleted or moved away, the window keeps the text and offers to save it again where it was.
+
+The sidebar's lists also refresh from the same watcher.
+
+### Library search
+
+The sidebar's search field matches file names first, then file contents. Rust walks the library (skipping hidden folders and anything over 5 MB), searches case-insensitively, and returns up to 200 hits with a line of context, streaming results so the first appear at once. No index is kept; a library of a few thousand files searches in well under a second on a modern Mac, which is enough for version 1.
+
+### Where Writer keeps its own state
+
+Everything is under `~/Library/Application Support/<bundle id>/`:
+
+| Path | Contents |
+|---|---|
+| `settings.json` | All settings (section 6). Written atomically. |
+| `windows.json` | Open documents, window frames and caret positions, restored on launch. |
+| `feedback/<hash>.json` | Margin feedback for one document, keyed by an FNV-1a 64-bit hash of its path (section 9). |
+| `memory/` | Writing memory as Markdown files (section 11). |
+| `preferences/events.jsonl` | Accept and dismiss decisions, without document text (section 11). |
+| `cache/reviews.json`, `cache/web/` | Results of past reviews and fetched pages, so unchanged text is never sent twice. |
+| `nanocode/` | Nanocode's home folder (`NANOCODE_HOME`), so nothing lands in `~/.nanocode`. |
+
+API keys and sign-in tokens are not here; they are in the macOS Keychain (section 13).
+
+## 6. The macOS shell
+
+### Windows and menus
+
+- One window per document, created by Rust (`WebviewWindowBuilder`) with `titleBarStyle: Overlay`, a hidden title and the traffic lights inset over the text area. Windows remember their frame. macOS window tabs work by default.
+- The app reopens the documents that were open at quit, with their carets.
+- The menu bar is built in Rust (`menu.rs`) with Tauri's menu API: Writer, File, Edit, Format, View, Window, Help. An **AI** menu appears only once a provider is set up. Menu items send events the focused window handles, so every command also has a keyboard shortcut and no on-screen button is needed.
+
+### Settings
+
+A Settings window (⌘,) with four tabs: **Writing** (font, size, line width, smart punctuation, focus unit, typewriter height, theme), **Library** (the folder and where it is), **AI** (providers, reviewers, limits, memory) and **About** (version, licenses, updates). Settings are one JSON file read by Rust at start and sent to every window; a change is saved by Rust and broadcast as an event.
+
+```json
+{
+  "version": 1,
+  "writing": { "font": "mono", "size": 18, "width": "medium", "smartPunctuation": true,
+               "focusUnit": "sentence", "typewriterHeight": 0.4, "theme": "system" },
+  "library": { "folder": "/Users/greg/Writer" },
+  "updates": { "automatic": false },
+  "ai": {
+    "enabled": false,
+    "providers": [{ "id": "anthropic-1", "kind": "anthropic", "auth": "api_key", "label": "Anthropic" }],
+    "ambientModel": { "provider": "anthropic-1", "model": "" },
+    "onDemandModel": { "provider": "anthropic-1", "model": "" },
+    "reviewers": { "claims": false, "sources": false, "citations": false,
+                   "counterpoints": false, "reasoning": false },
+    "ambient": { "enabled": false, "maxRunsPerHour": 30, "maxConcurrent": 2,
+                 "dailyTokenBudget": 300000 },
+    "research": { "enabled": false, "webSearch": "none", "webSearchKey": false,
+                  "maxResearchersAtOnce": 3 },
+    "memory": { "enabled": true, "learnFromDecisions": true }
+  }
+}
+```
+
+Secrets never appear in this file; `webSearchKey: true` only records that a key is in the Keychain.
+
+### Updates
+
+Writer includes Tauri's updater, off by default. Settings › About has **Check for updates automatically** (off) and a **Check now** button; nothing contacts the network unless the writer uses one of them. When on, Writer checks a `latest.json` attached to the newest GitHub release once a day, and offers the update in a quiet bar; it installs on the next relaunch only after the writer agrees. Updates are signed with an updater key kept outside the repository, and the release script uploads `latest.json` alongside the signed DMG.
+
+### Tauri configuration
+
+- `tauri.conf.json`: `bundle.targets: ["app", "dmg"]`, `macOS.minimumSystemVersion: "13.0"`, no file associations, a strict CSP (`default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'`), and the asset protocol scoped at runtime to the library folder.
+- `capabilities/default.json` grants windows only Writer's own commands, `core:event` and `core:window`; dialogs are opened from Rust. There is no filesystem plugin: all file access goes through Writer's commands, which refuse any path outside the library folder (imports only read the files the writer picked in the Import panel or dropped).
+- The webview never talks to the network. Model and web requests happen in Rust.
+
+### Commands
+
+The frontend's only way into Rust. Names and payloads, with `src/platform/commands.ts` holding the matching TypeScript types.
+
+| Command | Does |
+|---|---|
+| `open_document(path)` → `{ path, text, mtime }` | Read a file. |
+| `save_document(path, text, expectedMtime)` → `{ mtime }` | Atomic write; fails with `Conflict` if the file changed on disk since `expectedMtime`. |
+| `create_document(folder, firstLine)` → `path` | Pick a free name and create the file. |
+| `rename_document(path, newName)`, `move_document(path, folder)`, `trash_document(path)` | File operations; they also move the document's feedback file. |
+| `list_library()` → tree | Folders and documents with titles and dates. |
+| `import_files(paths, folder)` → paths | Copy files from elsewhere, with their relative images, into the library. |
+| `set_library_folder(path)` | Move the library (copy, verify, remove the old one). |
+| `search_library(query)` → streamed hits | Sidebar search over a Tauri `Channel`. |
+| `copy_image(docPath, srcPath)` → relative path | For pasted and dropped images. |
+| `get_settings()`, `set_settings(patch)` | Read and change settings. |
+| `check_style(text, language)` → findings | Style check for one paragraph (section 4). |
+| `ai_*` | Section 7. |
+
+Events from Rust: `document-changed-on-disk`, `library-changed`, `settings-changed`, `menu-action`, and the AI events in section 7.
+
+## 7. The AI subsystem
+
+### Principles in code
+
+- **Off until asked for.** With `ai.enabled` false, the frontend loads none of `src/review/` (it is a lazy-loaded chunk), Rust never starts the AI thread, and no network request is ever made. The editor is the whole app.
+- **Every feature has its own switch.** Each reviewer, ambient review, research, memory and learning from decisions can be turned on or off separately, and each needs a provider to be on.
+- **The document changes only on Accept.** No AI code path calls anything that writes the document except `EditorHandle.replaceBlocks`, and only the Accept handler of a proposal calls that (section 12).
+- **Silence is a valid answer.** Every reviewer can return no comments, and most of the time should.
+
+### The writer-ai crate
+
+`writer-ai` is a library crate with no Tauri dependency. The app crate creates one `Ai` value at start (only if AI is enabled) and forwards commands to it.
+
+```rust
+pub struct Ai { /* scheduler, stores, harness handle */ }
+
+impl Ai {
+    pub fn start(dirs: AiDirs, settings: AiSettings, secrets: Arc<dyn SecretStore>,
+                 events: Sender<AiEvent>) -> Result<Ai>;
+    pub fn update_settings(&self, settings: AiSettings);
+    pub fn submit(&self, req: ReviewRequest);          // ambient or on-demand
+    pub fn cancel_document(&self, doc: &DocKey);
+    pub fn feedback(&self, doc: &DocKey) -> Vec<Feedback>;
+    pub fn decide(&self, doc: &DocKey, id: FeedbackId, decision: Decision);
+    pub fn propose(&self, req: ProposalRequest);       // on-demand edits, section 12
+    pub fn memory(&self) -> &MemoryStore;
+    pub fn shutdown(self);
+}
+
+pub enum AiEvent {
+    Feedback { doc: DocKey, block_id: String, items: Vec<Feedback> },
+    FeedbackRemoved { doc: DocKey, ids: Vec<FeedbackId> },
+    Proposal { doc: DocKey, request_id: u64, proposal: Proposal },
+    Status { running: usize, queued: usize, paused: Option<PauseReason> },
+    ProviderError { provider: String, message: String },
+}
+```
+
+`SecretStore` is implemented by the app crate over the Keychain; `writer-ai` never touches the Keychain itself. Every Nanocode type stays inside `harness.rs`; the rest of the crate talks to a small trait, which also lets tests run reviewers against a scripted fake.
+
+```rust
+pub trait ReviewModel: Send + Sync {
+    // A boxed future so the trait can be used as `dyn ReviewModel`; no async-trait crate.
+    fn review(&self, turn: ReviewTurn, cancel: CancelToken)
+        -> Pin<Box<dyn Future<Output = Result<ReviewOutput>> + Send + '_>>;
+}
+```
+
+### Commands and events for AI
+
+| Command | Does |
+|---|---|
+| `ai_submit(request)` | Queue a review of one block (from the ambient trigger or "Review this"). |
+| `ai_cancel(doc)` | Drop queued and running work for a document, for example when its window closes. |
+| `ai_feedback(doc)` | Saved feedback for a document, on open. |
+| `ai_decide(doc, id, decision)` | Helpful, dismiss, "don't flag this kind again", or apply. |
+| `ai_propose(request)` | On-demand edit request (section 12). |
+| `ai_providers()`, `ai_add_provider(...)`, `ai_remove_provider(id)`, `ai_test_provider(id)` | Provider setup (section 13). |
+| `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)` | Subscription sign-in. |
+| `ai_memory_list()`, `ai_memory_open(id)`, `ai_memory_delete(id)` | Memory management. |
+
+Events go out on one Tauri event, `ai`, carrying `AiEvent` as JSON. Each window ignores events for other documents.
+
+## 8. Ambient review
+
+Ambient review is the feature that sets Writer apart, and the one most likely to make it annoying. The design goal is that a writer who turns it on forgets it is there until a card appears that was worth reading.
+
+### The flow
+
+```
+writer finishes a sentence or paragraph
+  → ambient-trigger.ts decides the block has settled          (frontend, no network)
+  → ai_submit { doc, block id, block Markdown, context }
+  → scheduler: dedupe, prefilter, budget, queue                (Rust, no network)
+  → reviewer turn through Nanocode                            (network)
+  → validate, anchor, threshold, dedupe against existing cards (Rust)
+  → AiEvent::Feedback → notes plugin places cards in the margin (frontend)
+```
+
+### When a block has settled
+
+`src/review/ambient-trigger.ts` watches transactions through `EditorHandle.onChange` and keeps, for the block holding the caret, the time of its last edit. A block is submitted when one of these happens:
+
+- **Sentence end:** the writer types `.`, `?`, `!` or `…` (optionally followed by a closing quote or bracket) and then pauses 2 seconds. Only sentence-scope reviewers run.
+- **Paragraph end:** the caret leaves an edited block (Enter at its end, arrow keys or a click elsewhere), or the writer pauses 6 seconds inside an edited block. All enabled reviewers run.
+
+It never submits during IME composition, while text is selected, for blocks under 8 words, for headings, code blocks or `source_block`s, or while the window is in the background. Each submission carries the block's id, its Markdown and its plain text (ProseMirror's `textContent`), plus the document's title, the heading path above the block, and the two blocks before it and the one after it as context. Rust splits the block into sentences with `unicode-segmentation`.
+
+The timing pattern (sequence-numbered debounce, staleness check before acting on a reply, 30-second backoff after failures) comes from Textus's grammar check (`grammar-check-plugin.ts`, `debounced-task.ts`).
+
+### The scheduler
+
+`writer-ai/src/scheduler.rs` turns many cheap submissions into few model calls. In order:
+
+1. **Supersede.** A newer submission for the same block position cancels any queued or running review of the older text (`Turn::cancel`).
+2. **Dedupe.** The cache key is the reviewer id plus a hash of the block's normalized text (lowercase letters and digits only). A block that reads the same as one already reviewed is never sent again, even across launches (`cache/reviews.json`, 5,000 entries, least recently used dropped). Changing punctuation, capitals or spacing therefore costs nothing.
+3. **Prefilter.** Each reviewer declares deterministic triggers (below). A reviewer whose triggers don't match the block is skipped without a model call. Most sentences match no trigger for most reviewers.
+4. **Budget.** At most `maxRunsPerHour` reviewer turns per hour (default 30) and `dailyTokenBudget` tokens a day (default 300,000), counted from Nanocode's reported usage. When either is reached, ambient review pauses until the window rolls over, and the status dot in the status line says so. On-demand reviews ignore the hourly cap but count toward the daily budget.
+5. **Queue.** A semaphore allows `maxConcurrent` turns at once (default 2). The queue is per document, newest first; work for a closed window is dropped.
+6. **Backoff.** A provider error pauses that provider for 30 seconds, doubling to 10 minutes; a rate-limit response honors its retry-after time.
+7. **Offline.** If the network is unreachable, ambient review pauses quietly and resumes on the next submission after a successful probe.
+
+### Reviewers
+
+Five reviewers ship, matching the brief. Each is one Markdown file in `writer-ai/prompts/`, compiled in with `include_str!`. The header is a fixed set of `key: value` lines parsed by a few lines of Rust (no YAML library):
+
+```markdown
+---
+id: claims
+name: Needs evidence
+scope: sentence
+triggers: number, percent, statistic-word, quotation, causal, generalization, superlative
+tools:
+max_comments: 2
+min_confidence: 0.7
+---
+You read one passage of a draft. Find claims that a careful reader would want supported ...
+```
+
+| Reviewer | Scope | Triggers | Tools | Comments on |
+|---|---|---|---|---|
+| `claims`: Needs evidence | sentence | numbers, percentages, "studies show"-style words, quotations, causal words ("because", "leads to"), generalizations ("always", "everyone"), superlatives | none | Claims a careful reader would want supported, and nothing the writer marks as opinion or that is common knowledge. |
+| `sources`: Finds sources | follows `claims` | runs only on a `claims` card, when research is on | `search_web`, `search_papers`, `fetch_page` | Adds up to three supporting and up to two contradicting sources to that card, each with a quoted excerpt. |
+| `citations`: Checks citations | paragraph | a link, a footnote reference, a bracketed citation, or a quotation of 8+ words | `fetch_page`, `check_quote` | Only citations that don't hold up: source unreachable, quote not found, figure differs, claim stronger than the source. |
+| `counterpoints`: Other views | paragraph | 60+ words and an argumentative marker ("should", "must", "therefore", "clearly", "I argue") | none | The strongest counterargument or overlooked perspective, at most one. |
+| `reasoning`: Reasoning check | paragraph | 60+ words and a reasoning marker ("therefore", "so", "because", "proves", "means") | none | Gaps in logic: unsupported leaps, circularity, false dichotomy, correlation taken as cause. At most one. |
+
+Chaining `sources` after `claims` means the expensive search step runs only for a claim that already earned a card, never speculatively.
+
+### A reviewer turn
+
+Every turn is built the same way (`reviewers.rs`):
+
+- **System prompt:** a shared preamble (who the writer is, that the writer is the author, that silence is preferred, that comments must quote the passage exactly), then the reviewer's instructions, then up to 4,000 characters of selected writing memory (section 11), then the writer's standing preferences learned from decisions.
+- **User message:** the context blocks marked read-only, then the block under review with its sentences labelled `[#k3f9]`, `[#k3f9.2]` and so on (Textus's labelling).
+- **Tools:** only those the reviewer lists, plus `submit_review`. Nanocode's own tools are all off (section 13).
+- **Ending:** the reviewer must call `submit_review` exactly once:
+
+```json
+{
+  "comments": [
+    {
+      "sentence": "k3f9.2",
+      "quote": "three times more likely",
+      "kind": "statistic",
+      "comment": "This figure needs a source; it reads as precise.",
+      "confidence": 0.82,
+      "sources": [{ "url": "https://…", "title": "…", "excerpt": "…", "stance": "supports" }]
+    }
+  ]
+}
+```
+
+An empty `comments` list is the expected result most of the time.
+
+### What reaches the margin
+
+Rust checks every comment before the writer sees it (`anchors.rs`, adapted from Textus's `check_target`):
+
+1. `sentence` must name a sentence of the reviewed block, and `quote` must occur exactly once in that sentence's plain text. Quotes are matched against plain text, not Markdown, so a quote maps straight to ProseMirror positions without dealing with markup. Otherwise the turn gets one chance to correct it (the tool returns an error message), then the comment is dropped.
+2. `confidence` must reach the reviewer's `min_confidence`, raised by learned preferences (section 11).
+3. The comment must not repeat a card already on that block, open or dismissed (same reviewer, same quote, and comment text with a normalized word overlap above 60%).
+4. At most `max_comments` per reviewer per block, and at most 3 cards per block in total, highest confidence first.
+
+## 9. Margin feedback
+
+### Placing a card
+
+When an `AiEvent::Feedback` arrives, `src/review/notes-plugin.ts` (adapted from Textus's `review-notes-plugin.ts`) finds the block the review was for. A block's id changes as soon as its text does, so the trigger also remembers the block's ProseMirror range at submission and maps it through every transaction while the review runs (as Textus's `pending-mapping.ts` does). The plugin looks for the quote in the current text of that range; if the quote is gone or no longer unique, the card is dropped. Otherwise the plugin stores the quote's range in its state.
+
+The plugin maps every range through every transaction (`mapping.map(from, 1)`, `mapping.map(to, -1)`), so a card stays on its words as the writer types around them. If the writer edits inside the quoted words, the card is marked "text changed" and fades; if the words are deleted, the card goes away.
+
+The anchored words are not highlighted while the writer types. A card's words get a soft underline only while the pointer is over the card, or the card is selected. This keeps the text clean.
+
+### The margin
+
+- `margin-layout.ts` extracts Textus's `stackCards`: measure each anchor's top, sort, push cards down so they don't overlap (8 px gap), shrink cards in a crowded run, and collapse a paragraph's cards into one "3 notes" chip when they drift more than 220 px from their text.
+- The column moves left to make room only while there are cards, with a short animation. If the window is too narrow for a 260 px margin, cards become small dots at the right edge of the text, and clicking one opens the card in a popover.
+- ⌘⇧M hides or shows the margin. Hidden cards still arrive and wait.
+
+### A card
+
+A card shows the reviewer's name, the comment, any sources (title, site, the quoted excerpt, and whether it supports or contradicts), and three actions: **Helpful**, **Dismiss**, and a menu with **Don't flag this kind of thing again** and **Copy**. Sources open in the default browser. A card with a suggested rewording (section 12) also has **Show edit**.
+
+### Persistence
+
+Feedback for a document is saved in `feedback/<hash>.json`:
+
+```json
+{
+  "path": "/Users/greg/Documents/Writer/Essay.md",
+  "items": [{
+    "id": "f_01J…", "reviewer": "claims", "kind": "statistic",
+    "quote": "three times more likely", "before": "…up to 32 characters…", "after": "…",
+    "comment": "…", "sources": [], "confidence": 0.82,
+    "status": "open", "created": "2027-01-04T10:12:00Z"
+  }]
+}
+```
+
+On open, each open card is placed again with Textus's own-notes algorithm (`own-notes.ts`, `locateOwnNotes`): find every occurrence of `quote` and choose the one whose surrounding text best matches `before` and `after`. A card that can't be placed is dropped. Dismissed items stay in the file, without being shown, so the same comment isn't raised again; they are removed after 90 days. Renaming or moving a document through Writer moves its feedback file. A rename made outside Writer (in Finder, by Git, by a sync service) is caught by the library watcher: when a feedback file's document disappears and a new file appears within 5 seconds whose text contains at least half of the feedback's quotes, the feedback moves to the new path. Otherwise it is dropped after 30 days.
+
+## 10. Research and fact-checking
+
+Textus has no standalone research engine or fact-checker; both live inside its long-form paper pipeline (`crates/ai/src/paper/`, 11,600 lines). Writer takes the small, self-contained parts underneath and builds the two reviewers above on them.
+
+### Tools
+
+Defined in `writer-ai/src/web.rs` and registered with Nanocode as typed tools (section 13):
+
+| Tool | Does | Adapted from |
+|---|---|---|
+| `search_papers(query)` | Scholarly search through OpenAlex and arXiv. No key needed, so research works out of the box. | Textus `web/scholar.rs` |
+| `search_web(query)` | General web search through the service the writer chose: Brave, Tavily or Exa with the writer's own key, or a SearXNG server address. Off when none is set up. | Textus `web/search.rs`, cut to these four |
+| `fetch_page(url)` | Fetch a public page and return its readable text, up to 30,000 characters. Refuses private and loopback addresses, pins the connection to the checked address, follows redirects only on the same host, and stops at 8 MB. | Textus `web/fetch.rs` |
+| `check_quote(url, quote)` | Deterministic check that a quotation or figure appears in a fetched page. | Textus `paper/grounding.rs` |
+
+Per turn, a reviewer gets at most 3 searches and 5 page fetches. Search results are cached for 5 minutes and pages for a day in `cache/web/`. A page's text is converted from HTML with `dom_query`. Sources found in a turn are numbered with Textus's `SourceBook` so cards can cite them.
+
+### Checking a citation
+
+The `citations` reviewer does as much as possible without a model:
+
+1. Rust extracts the block's links, footnote references (resolved against the document's footnote definitions) and quotations.
+2. For each cited URL it calls `fetch_page`. An unreachable source becomes a card directly, with no model call.
+3. For each quotation or figure with a source, it runs `check_quote`, taken nearly verbatim from Textus's `grounding.rs`: text is reduced to letters and digits for comparison, numbers are normalized ("1,200" equals "1200", "3,5" equals "3.5", "thousand", "million" and "billion" are scaled).
+4. Only then does the model see the passage, the excerpts and the deterministic results, and return a verdict per claim using Textus's verdict set: `supported`, `unsupported`, `wrong_source`, `overstated`. Only the last three become cards.
+
+### The Research command
+
+**Research** (AI menu, ⌘⇧E) takes a question, or the selected passage, and returns a dossier: short notes, each a claim with its evidence, an optional exact quote, and numbered sources, grouped by sub-question. It is Textus's research loop (`crates/ai/src/paper/research.rs`, `helper.rs`, `notes.rs`, `delegate.rs`, `budget.rs`, `prompts/research.md`) moved onto Nanocode. The rest of Textus's paper pipeline, which writes the paper itself, is not taken (section 14).
+
+The loop works like this:
+
+1. **Plan.** One tool-free turn splits the question into 3 to 6 research questions, specific enough to search, none repeating another. The document's title, the heading path and the selected passage go with it as context. It returns them through a `submit_plan` tool (`{ "questions": [...] }`), the same structured-output workaround as `submit_review`. Textus's `plan` prompt is adapted, with its genre and length placeholders removed.
+2. **Research.** One researcher per question, at most 3 at once. Each is a short-lived Nanocode agent with the `helper` prompt and the tools `search_papers`, `search_web` (when set up), `fetch_page`, `add_note` and `delegate_task`. It ends when it replies with one short line, runs out of budget, or reaches 3 minutes.
+3. **Notes.** `add_note { claim, evidence, quote?, sources: [n] }` is Textus's `NoteTaker`, adapted. A note must cite a source number this research has actually seen. Its quote must appear in what that source showed (a page's text, a result's snippet, a paper's abstract), checked by `grounding.rs`. A figure the source doesn't give is sent back once, then kept and marked `unmatched`. Each note keeps the source's passage as `excerpt` and a `grounding` of `read`, `snippet` or `unchecked`, so nothing unsourced enters the dossier silently.
+4. **Narrower parts.** `delegate_task { part }` lets a researcher hand off one narrower part (a case, a data set, a dispute) at most twice. Writer implements this as its own tool: the handler spawns another short-lived agent with the `part` prompt and no `delegate_task`, awaits it, and returns the notes it kept. Nanocode's subagents stay off, so Writer keeps control of the budget and the concurrency cap (Textus's `delegate.rs`).
+5. **Shared state.** All researchers in one run share one `SourceBook` (one number per source for the whole dossier) and one budget, both behind an `Arc<Mutex<…>>` in `writer-ai` (Textus's `SharedBudget` and `WebPlan`). The default budget is 20 web searches, 25 scholarly lookups and 30 page reads per run. A tool called after its budget is spent tells the model to finish.
+
+Each question's notes are saved as soon as its researcher ends, so a cancelled or failed run keeps what it found.
+
+**Where the dossier appears.** A research panel slides in from the right, in place of the margin while it is open. It shows the questions, each question's state while it runs, and the notes as they arrive. Each note links its sources and offers **Copy with citation** and **Insert citation**. Insert goes through a proposal (section 12) like any other change to the text. Dossiers are saved in the app data folder as `research/<id>.json`, listed under AI › Past Research, and never written into the library. **Save as document** is the one exception: on request, it writes the dossier into the library as a Markdown file, which is an explicit action by the writer.
+
+**Commands and events.**
+
+| Command or event | Does |
+|---|---|
+| `ai_research_start(question, context)` → `id` | Start a run. |
+| `ai_research_cancel(id)` | Cancel every agent in the run (`Turn::cancel`). |
+| `ai_research_list()`, `ai_research_get(id)` | Past dossiers. |
+| `AiEvent::Research { id, phase, questions, notes, budget }` | Progress and new notes, for the panel. |
+
+**Testing.** Textus's `research_tests.rs` drives the loop with a scripted model. It is ported to Writer's `ReviewModel`-style trait so plan, grounding, budget sharing and delegation are tested without a network.
+
+## 11. Writing memory and preference learning
+
+### Memory
+
+Memory holds what the AI should know about the writer and their work: requirements ("never use semicolons"), preferences ("British spelling"), style, and project context. It is plain Markdown, one file per memory, in the format Textus uses:
+
+```markdown
+---
+kind: preference          # requirement | preference | style | project
+scope: personal           # personal | project:<top-level folder>
+created: 2027-01-04
+updated: 2027-01-04
+source: decision          # written | decision | conversation
+---
+Prefers British spelling.
+```
+
+- Personal memory is in `memory/personal/`. A project is a top-level folder in the library, and its memory is in `memory/projects/<folder name>/` (moved along when the folder is renamed in Writer). A style profile, written by the writer or drafted from samples on request, is `style.md` in either folder.
+- Settings › AI › Memory lists every memory with Open and Delete. Open shows the file in a normal Writer window, so the writer edits memory with the same editor. Writer never shows a memory to the model that the writer can't see here.
+- Selection for a request is adapted from Textus's `memory/select.rs`: requirements always go; the rest are ranked by word overlap with the passage and by recency, up to 4,000 characters.
+- New memories come from three places only: the writer writing one, the writer answering "Remember this?" after repeated dismissals (below), and the writer asking for one in an on-demand request. Writer does not run Textus's automatic after-every-exchange memory pass in ambient review, because it would double the number of model calls.
+
+### Learning from decisions
+
+Every Helpful, Dismiss, Accept and Reject is appended to `preferences/events.jsonl` as `{ reviewer, kind, decision, at }`. Document text is never stored there and the log is never sent to a model.
+
+- **Thresholds:** a reviewer's `min_confidence` for a `kind` rises by 0.05 for each dismissal beyond 60% of the last 20 decisions on that kind, up to 0.95, and eases back as cards are marked helpful. This is deterministic and visible in Settings as "Writer flags fewer statistic claims because you dismissed most of them", with a Reset button.
+- **Asking to remember:** after 3 dismissals in a row of one `kind` from one reviewer, across at least 2 documents, with no Helpful in between, a card asks "Stop flagging this kind of thing?" At most once a day. Yes writes a `requirement` memory; Not now resets the count. This rule is extracted from Textus's `revision-learning.ts`.
+- **Edits:** for accepted and rejected proposals (section 12), Textus's `change-kind.ts` classifies the change (a word swap, shorter sentences, contractions, the serial comma) and the same 3-rejection rule applies to each change kind.
+
+## 12. Proposed edits
+
+Ambient reviewers only comment. Changes to the text come only from on-demand requests, and only through Accept.
+
+- **Requests:** with text selected, the AI menu and ⌘J open a small prompt under the selection with presets (Tighten, Clarify, Fix grammar, Rephrase, plus free text). "Show edit" on a card asks for a rewording that addresses that card. A request goes to the on-demand model, with the same memory and context as a review.
+- **The answer** is a `propose_edit` call naming blocks and sentences by id, validated in Rust exactly as Textus does (`tools/edits.rs`, `doc_blocks/edit.rs`): an unknown id or an anchor that isn't unique goes back to the model as an error to fix.
+- **Display:** the proposal is drawn with decorations only: deleted words struck through in a muted color, new words underlined, both in place. A small bar offers **Accept**, **Reject**, and for multi-sentence rewrites, per-sentence choices (Textus's `sentence-diff.ts`). The document itself is untouched.
+- **Accept** calls `EditorHandle.replaceBlocks` once: one transaction, one undo step. ⌘Z after Accept restores the text and the proposal. **Reject** removes the decorations. Either decision is logged for learning.
+- **Staleness:** the proposal's ranges map through every transaction like cards do; if the writer edits inside a proposal's range, the proposal is dropped (Textus's `pending-mapping.ts`).
+- Undecided proposals are not kept after the window closes. Textus keeps them; Writer doesn't, to keep this part small.
+
+A conversation panel for open-ended sparring is not in version 1. The on-demand prompt covers the sparring use ("What would a sceptic say about this paragraph?") with its answer shown as a card in the margin, which reuses the margin instead of adding a chat interface.
+
+## 13. Providers, keys and Nanocode
+
+### What the writer can connect
+
+| Provider | How | Nanocode harness | Notes |
+|---|---|---|---|
+| Anthropic | API key | `ClaudeHarness` with `ClaudeClient::with_api_key` | Recommended default. |
+| OpenAI | API key | `CodexHarness` with `OpenAiAuth::api_key` | |
+| Any OpenAI-compatible endpoint that serves the Responses API (Ollama, LM Studio, OpenRouter, a company gateway) | Base URL and optional key | `PiHarness` with `OpenAiEndpoint` | Phase 4 confirms which local servers work (section 19). |
+| Local servers that only speak Chat Completions | Base URL | Writer's own client, `local_chat.rs`, not Nanocode | Workaround for a Nanocode gap; tool-free reviewers only. |
+| ChatGPT subscription | Device-code sign-in | `CodexHarness` with Nanocode's `ChatGptSubscriptionHost` | Off unless the writer turns on "Show subscription sign-in" in Settings. |
+| Claude subscription | Browser sign-in (PKCE) | `ClaudeHarness` with `ClaudeSubscriptionHost` | Same switch. |
+
+Subscription sign-in is behind a switch because both providers may treat third-party clients differently from their own apps; Nanocode's README warns that "subscription access remains subject to each provider's terms and enforcement" and that providers "can distinguish third-party clients." Settings repeats that warning next to the switch. API keys and local models are the supported path.
+
+The writer picks a model for ambient review (a small, fast, cheap model is suggested, from Nanocode's model list for that provider) and one for on-demand requests. **Test connection** runs a one-line request and reports the result in plain words.
+
+### Secrets
+
+API keys, search-service keys and sign-in tokens are stored in the macOS login Keychain as generic passwords, service `<bundle id>`, account `provider:<id>` or `search:<service>`, through the `security-framework` crate. The app crate implements `writer-ai`'s `SecretStore` and Nanocode's two subscription host traits over it, so sign-in tokens never touch disk outside the Keychain. Textus keeps keys in a JSON file; Writer doesn't.
+
+### How Writer uses Nanocode
+
+Nanocode is a dependency like any other: `nanocode = { version = "=1.0.0", default-features = false, features = ["codex", "pi"] }`. Writer does not fork it, patch it or copy its code. `harness.rs` is the only file that imports it.
+
+- **Its own thread.** Nanocode runs on its own executor, not on Tokio, which Tauri uses. `harness.rs` starts one dedicated thread running `nanocode_executor::Builder::new_current_thread()` and talks to it over `tokio::sync::mpsc` and `oneshot` channels, which work across runtimes. The thread is wrapped so a panic inside Nanocode (its style asserts invariants by panicking) ends the thread, is logged, and restarts it, instead of taking down the app.
+- **One runtime, short agents.** At start, `Nanocode::builder()` gets the configured harnesses, `.tools(Tools::builder().without_defaults()…)` with only Writer's tools, `.without_cua()`, `.runner_management(false)`, `.without_subagents()` and `.durability(MemoryStore::new()?)`. Each review spawns an agent with the reviewer's instructions, model and thinking level `low`, prompts it once, and drops it. No session outlives its review, and nothing is written to disk by Nanocode. `NANOCODE_HOME` is set to Writer's `nanocode/` folder anyway, so any file Nanocode does write stays contained.
+- **Plain tool calls.** Claude and Codex harnesses use `direct_tools_for(|_| true)` so tools are ordinary function calls, not Nanocode's Code Mode. Pi uses direct tools already.
+- **Tools.** Writer's tools are declared with `#[nanocode::tool]` and take typed arguments.
+- **Structured output through a tool.** Nanocode has no per-turn JSON schema option, so each reviewer ends by calling `submit_review`, whose arguments are the schema. The handler deserializes them with `serde` (`deny_unknown_fields`) and returns any error to the model to correct once.
+- **Cancellation** is `Turn::cancel()` from the scheduler's cancel token. **Concurrency** is the scheduler's own semaphore, since Nanocode only caps subagents.
+
+### What stock Nanocode can't do, and the workaround
+
+| Need | Status in Nanocode 1.0.0 | Workaround without changing Nanocode |
+|---|---|---|
+| Structured JSON output per turn | Not available (Codex's is per harness; `output_contract` is for subagents only) | `submit_review` tool, validated by Writer. |
+| Local servers that speak only Chat Completions | Pi needs the Responses API; Codex's chat gateway accepts only loopback and OpenRouter-shaped model ids | `local_chat.rs`: a 200-line Chat Completions client in Writer, used for tool-free reviewers (`claims`, `counterpoints`, `reasoning`). `sources` and `citations` stay off for such a server. An upstream request for a generic Chat Completions backend is worth filing. |
+| Leaving out the JavaScript engine and SQLite | Both compile even with Code Mode off (the Claude backend depends on Code Mode) | Accept the cost. Measure binary size and build time in phase 4; if unacceptable, ask upstream for a feature flag. |
+| Running on Tokio | Requires its own executor | Dedicated thread with channels, as above. |
+| Research sub-helpers | Nanocode's subagents would work, but cap and budget them separately from Writer | Subagents stay off; Writer's `delegate_task` tool spawns and awaits a top-level agent. Untested: the phase 4 spike checks that a tool handler can await another agent on the same executor thread. |
+| Building without Nanocode's workspace patches | Cargo ignores a dependency's `[patch]` section; the published crate targets stock crates.io dependencies, but this hasn't been compiled yet | Phase 4 starts by building the unpatched embed. If it fails, report upstream and pin to the last working version. |
+| A stable API | One release, no CI upstream, several builder fields `#[doc(hidden)]` | Pin `=1.0.0`, keep every Nanocode call in `harness.rs`, upgrade deliberately. |
+
+None of these needs a fork. If a future need does, the plan is to raise it upstream and keep the feature off until it lands.
+
+## 14. What Writer takes from Textus
+
+Textus is large (about 87,000 lines of editor code and 60,000 lines of Rust AI code at commit `e25b701`), and most of it is infrastructure Writer doesn't want: Milkdown, a plugin system, multi-window chat, sync, mobile builds, exports and ten languages. Writer takes small, self-contained pieces. "Extract" means copy nearly as is; "adapt" means copy and cut down or port off Milkdown; "rewrite" means take the idea only.
+
+| Brief's component | Textus source (at `e25b701`) | Decision | What Writer does with it |
+|---|---|---|---|
+| Document tools | `src/editor/markdown/doc-blocks.ts`, `doc-markdown.ts`; `src-tauri/crates/ai/src/doc_blocks.rs`, `doc_blocks/{sentences,edit,compose}.rs`; `tools/edits.rs` | Adapt | Block ids (FNV-1a over a block's Markdown), sentence labels, `matchTarget`, edit validation. Replace Milkdown's serializer with Writer's. Drop picture handling. |
+| Margin feedback | `src/panels/ai/margin/review-notes-plugin.ts`, `margin-layout.ts` (`stackCards`); `src/editor/notes/own-notes.ts` | Extract the plugin, layout algorithm and re-finding algorithm; rewrite the React cards | Section 9's placement, mapping, stacking and reopening. |
+| Proposed edits | `src/panels/ai/revision/pending-mapping.ts`, `sentence-diff.ts`, `sentence-locate.ts`, `apply-edit.ts`, status table in `proposal-lifecycle.ts` | Adapt the core; rewrite display | Section 12. Leave out streaming animation, revision views, pictures, kept proposals. |
+| Research engine | `src-tauri/crates/ai/src/web/{search,fetch,sources,scholar}.rs` | Adapt | Section 10's tools. Cut search services to OpenAlex, arXiv, Brave, Tavily, Exa and SearXNG. Do not take `paper/`. |
+| Fact-checker | `crates/ai/src/paper/grounding.rs`; verdict schema from `paper/claims.rs` | Extract `grounding.rs`; adapt the verdicts | Section 10's `check_quote` and the `citations` reviewer. |
+| Writing memory | `crates/ai/src/memory.rs`, `memory/select.rs`, file format from `docs/design/ai-concepts.md` | Adapt | Section 11. Leave out project-key migration, the library feature and the automatic memory pass. |
+| Preference learning | `src/panels/ai/revision/revision-learning.ts`, `change-kind.ts` | Extract | Section 11. Rewrite the small UI. |
+| Ambient timing | `src/panels/ai/writing/grammar-check-plugin.ts` (debounce and staleness), `platform/utils/debounced-task.ts`, `requestRest` | Adapt the pattern | Section 8's trigger. Textus has no ambient review; the reviewers, scheduler and prefilters are new. |
+| Writing modes | `src/editor/modes/typewriter-plugin.ts`, `zen-focus-plugin.ts` | Extract, ported off Milkdown | Section 4. |
+| Saving without reformatting | `src/editor/markdown/source-preserving.ts`, `save-roundtrip-snippets.ts` | Adapt | Section 4, on markdown-it token line ranges instead of mdast positions. |
+| Style checks | `crates/ai/src/rules/` (`mod`, `registry`, `text`, `detect`, `stats`, `shared`, `en`), `rules/data/en-plain-words.csv` | Adapt, English only | `writer-rules`, the optional Style check (section 4). |
+| Provider clients | `crates/aicompat` | Not taken | Nanocode replaces it. |
+| Research loop | `crates/ai/src/paper/research.rs`, `helper.rs`, `notes.rs`, `delegate.rs`, `budget.rs`, `sources.rs`, `prompts/research.md`, `research_tests.rs` | Adapt, onto Nanocode | Section 10's Research command. Textus's agent loop and `ToolRegistry` become Nanocode agents and Writer's typed tools. |
+| Rest of the paper pipeline | `paper/genre.rs`, `outline.rs`, `draft*.rs`, `figures.rs`, `review.rs`, `finish.rs` | Not taken | It writes the paper itself; the AI would be the author. |
+| Agent loop, chat panel, skills, MCP, plugins | `crates/ai/src/agent/`, `src/panels/ai/chat/`, `skills/`, `mcp/`, `crates/plugins` | Not taken | Out of scope by the brief. |
+| Key storage | `crates/ai/src/auth/keys.rs` (a 0600 JSON file) | Not taken | Writer uses the Keychain. |
+
+Every file that starts from Textus code keeps a header naming its source and carrying the MIT notice (section 16).
+
+### Why Writer doesn't take Textus's agent pipeline whole
+
+Textus's AI is one pipeline: its own provider layer (`aicompat`), its own agent loop (`run_agent_loop`), the tools, and the proposal path into the editor. Writer takes the parts that make it powerful for writing (the tools, block anchoring, edit validation, grounding, memory selection, the learning rules and the margin) and runs them on Nanocode instead of Textus's loop, as the brief asks. Keeping Textus's loop as well would mean two agent harnesses and two provider layers in one app.
+
+The research/paper pipeline is the most impressive part. Its first stage, the research loop, is taken and runs on Nanocode as the Research command (section 10). Its later stages write a 5,000 to 10,000 character paper from a topic and insert it into the document. That makes the AI the author, against Writer's first principle, so they are left out.
+
+## 15. Dependencies
+
+Each dependency below has a reason Writer can't reasonably do without it. Versions are the current releases on 2026-12-22 and are pinned exactly: `npm install --save-exact` (so `package.json` has no `^`) and `=x.y.z` in `Cargo.toml`. Both lockfiles are committed. Re-check versions and advisories on the day the build starts.
+
+### Frontend, shipped
+
+| Package | Version | Why |
+|---|---|---|
+| `react`, `react-dom` | 19.3.1 | Brief's stack; renders the chrome, sidebar, settings and margin. |
+| `@tauri-apps/api` | 2.13.0 | `invoke` and events between the webview and Rust. |
+| `prosemirror-model`, `-state`, `-view`, `-transform` | 1.26.0, 1.4.4, 1.45.0, 1.13.1 | The editor engine. |
+| `prosemirror-commands`, `-keymap`, `-history`, `-inputrules`, `-schema-list` | 1.7.3, 1.2.3, 1.5.3, 1.7.0, 1.6.1 | Standard editing commands, key bindings, undo, Markdown shortcuts and list behavior. Writing these again would mean re-solving problems ProseMirror's author already solved. |
+| `prosemirror-markdown` | 1.14.3 | Markdown parser and serializer for ProseMirror documents. |
+| `markdown-it` | 15.2.0 | The Markdown parser `prosemirror-markdown` uses. Brings six small packages (`argparse`, `entities`, `linkify-it`, `mdurl`, `punycode.js`, `uc.micro`). |
+
+ProseMirror brings three tiny packages of its own (`orderedmap`, `rope-sequence`, `w3c-keyname`). With `react-dom`'s `scheduler`, that makes 25 runtime packages in total.
+
+### Frontend, build and test only
+
+| Package | Version | Why |
+|---|---|---|
+| `typescript` | 7.1.2 | Type checking. |
+| `vite`, `@vitejs/plugin-react` | 8.4.5, 6.4.0 | Dev server and production bundle; what Tauri's React template uses. |
+| `tailwindcss`, `@tailwindcss/vite` | 4.3.5 | Brief's stack; styles for the chrome. The editor's typography is plain CSS in `editor.css`, because it is tuned by hand. |
+| `vitest` | 5.1.2 | Unit and round-trip tests; shares Vite's config. |
+| `happy-dom` | 21.0.4 | A DOM for tests of input rules and key bindings, which need an `EditorView`. Chosen over jsdom for its far smaller dependency tree. |
+| `@tauri-apps/cli` | 2.13.1 | Builds and bundles the app. |
+| `@types/react`, `@types/react-dom`, `@types/markdown-it` | 19.3.4, 19.3.0, 14.2.0 | Types. |
+
+Not used, deliberately: a state library (React state and one small store per window are enough), a router, a component kit, an icon set (the few icons are inline SVG), ESLint and Prettier (TypeScript's strict mode and `cargo fmt` are the checks; add a formatter later if Greg wants one), and Tauri's JavaScript plugin packages (dialogs are opened from Rust).
+
+### Rust, the `writer` app crate
+
+| Crate | Version | Why |
+|---|---|---|
+| `tauri` (feature `protocol-asset`), `tauri-build` | 2.13.1, 2.8.1 | Brief's stack. `protocol-asset` serves images from the writer's folders to the webview. |
+| `tauri-plugin-dialog` | 2.9.0 | Native open and save panels. |
+| `serde` (derive), `serde_json` | 1.0.230, 1.0.157 | Commands, settings, feedback files. Already in Tauri's tree. |
+| `tokio` (`fs`, `sync`, `time`) | 1.55.0 | Async file work and channels. Already in Tauri's tree. |
+| `notify` | 9.0.1 | Watching open files and the library through FSEvents. |
+| `security-framework` | 3.7.0 | Keychain access. Chosen over `keyring`, which wraps it and adds cross-platform code Writer doesn't need. |
+| `objc2-foundation` (`NSFileManager`, `NSURL`) | 0.3.2 | Move to Trash with the system's own call. Already in Tauri's tree through `wry`. |
+| `tauri-plugin-updater` | 2.14.1 | Opt-in updates (section 6). Greg chose to include it. Driven from Rust, so no JavaScript package. |
+
+Opening links in the browser uses `/usr/bin/open` through `std::process::Command`, so Writer needs no opener plugin.
+
+### Rust, `writer-ai`
+
+| Crate | Version | Why |
+|---|---|---|
+| `nanocode` (`default-features = false`, features `codex`, `pi`) | 1.0.0 | Brief's agent harness. About 76 of its own crates plus a JavaScript engine and SQLite (section 13). |
+| `reqwest` (`rustls-tls`, `json`, no defaults) | 0.13.5 | Web search, page fetches and the Chat Completions fallback. Nanocode's own HTTP client is not public API. |
+| `dom_query` | 0.30.1 | Readable text from fetched HTML. Built on `html5ever`, which Tauri's tree already contains. |
+| `regex` | 1.13.2 | Prefilter triggers and grounding's number matching. Already in Tauri's tree. |
+| `unicode-segmentation` | 1.14.0 | Sentence boundaries that match the ones the frontend labels. |
+| `serde`, `serde_json`, `tokio` (`sync`) | as above | |
+
+### Rust, `writer-rules`
+
+`regex` and `unicode-segmentation`, as above.
+
+### Fonts
+
+IBM Plex Mono, Sans and Serif (regular, italic, bold, bold italic) as `woff2` files in `src/styles/fonts/`, downloaded once from IBM's release and committed with their license. They are not an npm dependency.
+
+### Keeping dependencies honest
+
+- CI runs `npm audit --audit-level=moderate` and `cargo audit` (installed at a pinned version) on every push and weekly, and fails on any advisory.
+- Adding a dependency means adding a row to this section with its reason in the same pull request.
+- Upgrades happen together once a month or for an advisory, never as a side effect of other work.
+
+## 16. Licensing and attribution
+
+- **Writer** is licensed under Apache-2.0: `LICENSE` holds the full text and `NOTICE` names the copyright holder and lists the third-party code included.
+- **Code from Textus** is MIT. Every Rust or TypeScript file that starts from Textus code begins with:
+
+  ```
+  // Adapted from Textus (https://github.com/CatVinci-Studio/Textus), <original path>, commit e25b701.
+  // Copyright (c) 2026 CatVinci Studio and the Textus contributors. MIT License; see THIRD_PARTY_NOTICES.md.
+  ```
+
+  `THIRD_PARTY_NOTICES.md` holds Textus's full MIT license text and the list of adapted files, and `NOTICE` points to it. Apache-2.0 and MIT are compatible in this direction; the MIT notice just has to travel with the code.
+- **Textus's name and logo** are covered by its `TRADEMARKS.md` and are not used anywhere in Writer's interface or assets.
+- **Data files**: `en-plain-words.csv` is public domain (plainlanguage.gov); its origin is noted. Textus's skill packs carry other licenses (OGL, CC BY, W3C) and are not copied.
+- **Nanocode** is a dependency under MIT or Apache-2.0; nothing is copied.
+- **IBM Plex** is under the SIL Open Font License 1.1; `OFL.txt` ships next to the font files and is listed in `THIRD_PARTY_NOTICES.md`.
+- **Dependency licenses**: the About tab lists every bundled npm and Rust dependency's license, generated at build time by a small script over `package-lock.json` and `cargo metadata`.
+
+## 17. Quality, testing and performance
+
+### Tests that stay in the repository
+
+- **Markdown round trip** (`src/editor/fixtures/`, vitest): about 60 fixture files covering CommonMark constructs, GFM tables and task lists, front matter, footnotes, HTML blocks, setext headings, both emphasis spellings, CRLF line endings, and files without a trailing newline. For each fixture: open and save without edits gives identical bytes; editing one block changes only that block's lines; saving twice gives the same result as saving once. Textus's `save-roundtrip-snippets.ts` seeds the set.
+- **Editor behavior** (vitest with happy-dom): each input rule, Backspace undoing it, list Enter and Tab behavior, and the key bindings in section 4.
+- **Anchoring** (vitest and cargo test): block ids match between TypeScript and Rust for the same Markdown (a shared fixture file both sides read); cards and proposals follow their text through inserts before, inside and after them; re-finding a card picks the right one of two identical quotes.
+- **Files** (cargo test): atomic save, conflict detection, free-name selection, moving feedback with a rename.
+- **Scheduler** (cargo test with a scripted `ReviewModel`): dedupe, supersede, prefilter, hourly and daily limits, backoff, and that cancelled work never produces an event.
+- **Grounding and style rules**: Textus's own tests for the extracted Rust files come with them.
+
+### Performance budgets
+
+Measured on the slowest supported Mac (an Intel MacBook Air from 2020 or similar) with a 100,000-word document:
+
+| Measure | Budget |
+|---|---|
+| Keystroke handling in ProseMirror | under 8 ms at the 95th percentile |
+| Opening the document | under 500 ms to first paint |
+| Autosave | off the main thread except building the Markdown string, which must take under 20 ms |
+| CPU with the app idle and AI off | near 0% (no timers left running) |
+| Main-thread work caused by an AI event | under 4 ms per event |
+
+A development-only overlay (⌘⌥⇧P) shows keystroke timings, so the budgets can be checked by hand; Writer does not add a browser automation tool to measure them.
+
+### CI
+
+GitHub Actions on a macOS runner, on every push: `tsc --noEmit`, `vitest run`, `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`, the two audits, and a debug `tauri build`. A release build is signed with a Developer ID certificate and notarized by Tauri's bundler, and the DMG is attached to a GitHub release.
+
+## 18. Roadmap
+
+Each phase ends with something Greg can use, and with its checks passing. AI work starts only after phase 3's exit test.
+
+### Phase 0: Foundations
+
+Tauri 2 app with React, TypeScript, Tailwind and Vite; the repository layout in section 3; `LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`; exact versions and lockfiles; CI with audits; IBM Plex fonts; app icon placeholder; bundle id and name settled (section 19).
+
+**Done when** a signed debug build opens an empty, styled window on macOS 13 and CI is green.
+
+### Phase 1: The editor
+
+Schema, Markdown in and out, source-preserving save, input rules, keys, undo, links and the link popover, images, task lists, `source_block`, heading markers, the status line. Opening documents from the library, autosave, atomic writes, external-change handling, one window per document, restoring windows on launch.
+
+**Done when** the round-trip tests pass, a set of Greg's own Markdown files opens and saves without changing a byte, and the keystroke budget holds.
+
+### Phase 2: Library
+
+First launch creating `~/Writer`, the sidebar, new-document naming, rename, move, Trash, Import, moving the library, library search, the rename-following watcher, Settings window (Writing and Library tabs), the menu bar.
+
+**Done when** Greg can manage a folder of drafts entirely from Writer.
+
+### Phase 3: The writing experience
+
+Focus mode (sentence and paragraph), typewriter mode, themes, text size and line width, smart punctuation, the Style check, chrome that fades while typing, accessibility labels and VoiceOver for the chrome, the performance overlay, print.
+
+**Done when** Greg has written with Writer for a week with AI off and his list of annoyances is fixed. This is the gate for AI work.
+
+### Phase 4: AI foundation
+
+1. **Nanocode spike first:** build `writer-ai` with `nanocode =1.0.0` unpatched, run one Anthropic review turn with `submit_review` on the dedicated thread, check that a tool handler can spawn and await a second agent on that thread (the Research command's `delegate_task` needs this), check whether Ollama and LM Studio work through Pi's Responses endpoint, and measure binary size and clean build time. Write the results into section 13 and decide with Greg whether the cost is acceptable before continuing.
+2. Settings › AI: providers, Keychain storage, Test connection, model choice, the master switch, per-reviewer switches.
+3. The margin, cards, the notes plugin, feedback files and reopening.
+4. One reviewer, `claims`, run on demand only ("Review this paragraph", ⌘⇧R).
+
+**Done when** Greg can add an API key, review a paragraph on demand, and see cards that follow the text and survive a relaunch.
+
+### Phase 5: Ambient review and research
+
+The ambient trigger, the scheduler with dedupe, prefilters, budgets and backoff, the remaining four reviewers, the web tools, grounding, the `citations` flow, the Chat Completions fallback for local servers, the status dot.
+
+**Done when** an hour of normal writing with every reviewer on produces cards Greg finds worth reading more often than not, stays within the default budget, and never slows typing.
+
+### Phase 6: Memory and learning
+
+Memory files, the Memory settings tab, memory selection in prompts, the decision log, threshold adjustment, "Stop flagging this kind of thing?".
+
+**Done when** dismissing one kind of comment repeatedly visibly reduces it, and Greg can see and edit everything the AI remembers.
+
+### Phase 7: Proposed edits
+
+The ⌘J prompt with presets, "Show edit" on cards, proposal display, per-sentence decisions, Accept as one undo step, change-kind learning, subscription sign-in behind its switch.
+
+**Done when** every AI change to the text has passed through an explicit Accept, and undo restores both text and proposal.
+
+### Phase 8: Research
+
+The Research command: plan, parallel researchers, `add_note` with grounding, `delegate_task`, the shared source book and budget, the research panel, saved dossiers, Insert citation through proposals, and the ported research tests.
+
+**Done when** a question about one of Greg's drafts returns a dossier in which every quote is found in its source, and cancelling stops every agent in the run.
+
+### Phase 9: Release
+
+Signing and notarization, DMG, the opt-in updater and its signing key, a short README with screenshots, a privacy note explaining what is sent to which provider and when.
+
+## 19. Risks and open questions
+
+### Risks
+
+- **Nanocode's weight and youth.** It compiles a JavaScript engine and SQLite Writer doesn't use, runs on its own executor, has had one release and no upstream CI. The phase 4 spike measures the cost before anything depends on it; every call stays in one file so an upgrade or a change of approach touches only that file.
+- **Local models.** Whether Ollama and LM Studio work through Nanocode's Pi backend is untested. The Chat Completions fallback keeps the tool-free reviewers working either way.
+- **Ambient review being noisy or costly.** Prefilters, dedupe, confidence thresholds, per-block caps and budgets all aim at this, but the real test is use. The defaults in section 8 are starting points to tune during phase 5.
+- **Markdown fidelity.** Source preservation protects untouched blocks; edited blocks are written in house style, and unusual Markdown in an edited block may be normalized. The round-trip corpus is the guard.
+- **Subscription sign-in.** Using ChatGPT or Claude subscriptions from a third-party app may break or be restricted by the providers at any time. It is behind a switch and never the default.
+
+### Decisions Greg settled
+
+- **Name:** "Writer", bundle id `com.gregthegreek.writer`, both easy to change later.
+- **Library:** Writer's own folder, `~/Writer` by default, instead of the writer's whole filesystem (section 5).
+- **Updates:** Tauri's updater is included, off until the writer turns it on (section 6).
+- **Search:** OpenAlex and arXiv by default, needing no key; general web search is opt-in.
+- **Renames outside Writer:** not expected, since the library is Writer's folder; the watcher follows them when it can (section 9).
+
+- **Research:** Textus's research loop is taken and runs on Nanocode as the Research command (section 10, phase 8).
