@@ -92,6 +92,18 @@ impl AppState {
         crate::library::inside(&self.library(), Path::new(path))
     }
 
+    /// Like `inside`, but also accepts Markdown files in the writing-memory
+    /// folder, which Settings › AI opens in a document window. Only the
+    /// commands a document window uses to open, save and track its file
+    /// take this; rename, move, Trash and the rest stay in the library.
+    pub fn document(&self, path: &str) -> CmdResult<PathBuf> {
+        crate::library::document_path(
+            &self.library(),
+            &self.data_dir.join("memory"),
+            Path::new(path),
+        )
+    }
+
     pub fn feedback_dir(&self) -> PathBuf {
         self.data_dir.join("feedback")
     }

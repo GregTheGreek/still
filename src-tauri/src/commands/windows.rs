@@ -1,6 +1,8 @@
 //! Window commands: what a window shows, opening documents in windows, and
 //! the handshake that lets every window save before Writer quits.
 
+use std::path::Path;
+
 use serde::Serialize;
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
@@ -70,7 +72,7 @@ pub fn set_window_document(
     folder: Option<String>,
 ) -> CmdResult<()> {
     let path = match path {
-        Some(p) => Some(state.inside(&p)?.to_string_lossy().into_owned()),
+        Some(p) => Some(state.document(&p)?.to_string_lossy().into_owned()),
         None => None,
     };
     let changed_path = {
@@ -93,27 +95,22 @@ pub fn set_window_document(
 }
 
 /// Opens `path` in its own window, or focuses the window that shows it.
-/// Without a path, opens a new untitled document.
+/// Without a path, opens a new untitled document in `folder`.
 #[tauri::command]
-pub fn open_window(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    path: Option<String>,
-    folder: Option<String>,
-) -> CmdResult<()> {
-    let path = match path {
-        Some(p) => Some(state.inside(&p)?.to_string_lossy().into_owned()),
-        None => None,
-    };
-    windows::open_window(
-        &app,
-        WindowDoc {
-            path,
-            folder,
-            ..WindowDoc::default()
-        },
-    )?;
-    Ok(())
+pub fn open_window(app: AppHandle, path: Option<String>, folder: Option<String>) -> CmdResult<()> {
+    match path {
+        Some(p) => windows::open_document_window(&app, Path::new(&p)),
+        None => {
+            windows::open_window(
+                &app,
+                WindowDoc {
+                    folder,
+                    ..WindowDoc::default()
+                },
+            )?;
+            Ok(())
+        }
+    }
 }
 
 /// The label of another window already showing `path`, if any; it is
@@ -125,7 +122,7 @@ pub fn focus_document_window(
     state: State<'_, AppState>,
     path: String,
 ) -> CmdResult<bool> {
-    let path = state.inside(&path)?.to_string_lossy().into_owned();
+    let path = state.document(&path)?.to_string_lossy().into_owned();
     let other = state
         .windows
         .lock()

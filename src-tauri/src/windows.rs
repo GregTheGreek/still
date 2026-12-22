@@ -70,6 +70,22 @@ pub fn open_window(app: &AppHandle, doc: WindowDoc) -> tauri::Result<String> {
     Ok(label)
 }
 
+/// Opens a file in a document window after checking it may be shown there:
+/// inside the library, or a Markdown file in the writing-memory folder.
+/// For Rust callers such as Settings › AI › Memory › Open.
+pub fn open_document_window(app: &AppHandle, path: &Path) -> crate::error::CmdResult<()> {
+    let state = app.state::<AppState>();
+    let path = state.document(&path.to_string_lossy())?;
+    open_window(
+        app,
+        WindowDoc {
+            path: Some(path.to_string_lossy().into_owned()),
+            ..WindowDoc::default()
+        },
+    )?;
+    Ok(())
+}
+
 pub fn open_settings(app: &AppHandle, tab: Option<&str>) -> tauri::Result<()> {
     let state = app.state::<AppState>();
     if let Some(tab) = tab {
@@ -142,7 +158,7 @@ pub fn restore(app: &AppHandle) -> usize {
     let mut opened = 0;
     for doc in docs {
         let Some(path) = &doc.path else { continue };
-        if !Path::new(path).is_file() || state.inside(path).is_err() {
+        if !Path::new(path).is_file() || state.document(path).is_err() {
             continue;
         }
         if open_window(app, doc).is_ok() {

@@ -28,7 +28,7 @@ pub struct Moved {
 
 #[tauri::command]
 pub fn open_document(state: State<'_, AppState>, path: String) -> CmdResult<DocumentFile> {
-    let path = state.inside(&path)?;
+    let path = state.document(&path)?;
     files::read_document(&path)
 }
 
@@ -39,7 +39,7 @@ pub async fn save_document(
     text: String,
     expected_mtime: Option<u64>,
 ) -> CmdResult<Saved> {
-    let path = state.inside(&path)?;
+    let path = state.document(&path)?;
     let mtime = tauri::async_runtime::spawn_blocking(move || {
         files::save_document(&path, &text, expected_mtime)
     })

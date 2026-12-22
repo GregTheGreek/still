@@ -38,6 +38,24 @@ pub fn inside(root: &Path, path: &Path) -> CmdResult<PathBuf> {
     }
 }
 
+/// A path a document window may open and save: anything inside the
+/// library, or a Markdown file inside `memory`, the app data folder's
+/// writing-memory folder (section 11). Everything else is refused.
+pub fn document_path(root: &Path, memory: &Path, path: &Path) -> CmdResult<PathBuf> {
+    inside(root, path).or_else(|e| {
+        let is_md = path
+            .extension()
+            .and_then(|x| x.to_str())
+            .is_some_and(|x| x.eq_ignore_ascii_case("md"));
+        if is_md {
+            if let Ok(p) = inside(memory, path) {
+                return Ok(p);
+            }
+        }
+        Err(e)
+    })
+}
+
 // Listing ---------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize)]
@@ -532,6 +550,25 @@ mod tests {
         assert!(inside(&lib, &lib.join("sub/../../secret.md")).is_err());
         assert!(inside(&lib, &root.join("secret.md")).is_err());
         assert!(inside(&lib, &lib.join("missing/new.md")).is_err());
+    }
+
+    #[test]
+    fn document_windows_may_also_open_markdown_in_the_memory_folder() {
+        let root = tempdir("docpath");
+        let lib = root.join("lib");
+        let memory = root.join("data/memory");
+        fs::create_dir_all(&lib).unwrap();
+        fs::create_dir_all(memory.join("personal")).unwrap();
+        fs::write(root.join("data/settings.json"), "{}").unwrap();
+        fs::write(memory.join("personal/style.md"), "").unwrap();
+        fs::write(memory.join("notes.txt"), "").unwrap();
+        let ok = |p: PathBuf| document_path(&lib, &memory, &p).is_ok();
+        assert!(ok(lib.join("a.md")));
+        assert!(ok(memory.join("personal/style.md")));
+        assert!(!ok(memory.join("notes.txt")));
+        assert!(!ok(root.join("data/settings.json")));
+        assert!(!ok(memory.join("../settings.json")));
+        assert!(!ok(memory.join("personal/../../settings.md")));
     }
 
     #[test]
