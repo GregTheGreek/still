@@ -5,6 +5,7 @@ import { keymap } from "prosemirror-keymap";
 import type { NodeType } from "prosemirror-model";
 import { TextSelection, type Command, type Plugin } from "prosemirror-state";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
+import { editLink } from "./link-popover";
 import { schema } from "./schema";
 
 /** Turns the selected blocks into a list of `type`, or a task list. */
@@ -74,6 +75,7 @@ export const formatCommands: Record<string, Command> = {
   "ordered-list": list(nodes.ordered_list),
   "task-list": list(nodes.bullet_list, true),
   quote: wrapIn(nodes.blockquote),
+  link: editLink,
   ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((level) => [`heading-${level}`, heading(level)])),
 };
 
@@ -89,6 +91,7 @@ export function buildKeymap(extra: Record<string, Command> = {}): Plugin[] {
     "Mod-i": formatCommands.italic,
     "Shift-Mod-x": formatCommands.strike,
     "Mod-e": formatCommands.code,
+    "Mod-k": formatCommands.link,
     "Mod-0": formatCommands.paragraph,
     "Shift-Mod-8": formatCommands["bullet-list"],
     "Shift-Mod-7": formatCommands["ordered-list"],

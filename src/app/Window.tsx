@@ -3,6 +3,7 @@
 // made on disk. Saving rules live in document.ts.
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -24,7 +25,7 @@ import {
 import { DocumentSession, type DocState } from "./document";
 import { Sidebar, type SidebarProps } from "./Sidebar";
 import { StatusLine, count } from "./StatusLine";
-import { createEditor, type Editor } from "../editor/editor-handle";
+import { createEditor, IMAGE_FILE, type Editor } from "../editor/editor-handle";
 import { useReview } from "./useReview";
 
 type DocInit = Extract<WindowInit, { kind: "document" }>;
@@ -74,6 +75,13 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     session.current = s;
     const surf = createEditor(mount.current!, {
       smartPunctuation: () => writing.current.smartPunctuation,
+      // Until Rust has a command to open URLs, the webview asks for a new window.
+      openLink: (href) => void window.open(href, "_blank"),
+      resolveImage(src) {
+        const docPath = session.current?.path;
+        const base = docPath ? docPath.slice(0, docPath.lastIndexOf("/")) : session.current?.folder;
+        return base && !src.startsWith("/") ? convertFileSrc(`${base}/${src}`) : convertFileSrc(src);
+      },
       onChange(text) {
         session.current?.edit(text);
         setTyping(true);
@@ -148,6 +156,21 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     },
     [report, updateCounts],
   );
+
+  const insertImages = useCallback(async (paths: string[]) => {
+    const s = session.current;
+    if (!s) return;
+    if (!s.path) await s.save();
+    if (!s.path) return setError("Type something first, so the document has a folder for its images.");
+    for (const p of paths) {
+      try {
+        const rel = await files.copyImage(s.path, p);
+        surface.current?.insertImage(rel, p.slice(p.lastIndexOf("/") + 1).replace(/\.[^.]+$/, ""));
+      } catch (e) {
+        setError(errorMessage(e));
+      }
+    }
+  }, []);
 
   const importFiles = useCallback(
     async (paths: string[]) => {
@@ -231,7 +254,11 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         }
       }),
       getCurrentWebview().onDragDropEvent((e) => {
-        if (e.payload.type === "drop") void importFiles(e.payload.paths);
+        if (e.payload.type !== "drop") return;
+        // Images go into the document, copied next to it; Markdown files are imported.
+        const images = e.payload.paths.filter((p) => IMAGE_FILE.test(p));
+        void importFiles(e.payload.paths.filter((p) => !IMAGE_FILE.test(p)));
+        if (images.length) void insertImages(images);
       }),
     ];
     const blur = () => void save();
@@ -240,7 +267,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       window.removeEventListener("blur", blur);
       subs.forEach((p) => void p.then((un) => un()));
     };
-  }, [save, importFiles, settings.writing.size, updateCounts]);
+  }, [save, importFiles, insertImages, settings.writing.size, updateCounts]);
 
   // Remember the caret now and then, for restoring the window.
   useEffect(() => {

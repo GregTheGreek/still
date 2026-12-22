@@ -227,3 +227,67 @@
   padding-top: 40vh;
   padding-bottom: 60vh;
 }
+
+/* The link popover: the URL under the link, with Edit and Open. */
+.link-popover {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: min(32rem, 90%);
+  padding: 0.3rem 0.4rem 0.3rem 0.7rem;
+  border-radius: 8px;
+  background: var(--color-paper);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--color-ink) 10%, transparent),
+    0 4px 16px color-mix(in srgb, var(--color-ink) 12%, transparent);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--color-ink);
+}
+
+.link-popover[hidden] {
+  display: none;
+}
+
+.link-popover-url {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: color-mix(in srgb, var(--color-ink) 70%, transparent);
+  cursor: pointer;
+}
+
+.link-popover input {
+  display: none;
+  width: 20rem;
+  max-width: 60vw;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+
+.link-popover.editing input {
+  display: block;
+}
+
+.link-popover.editing .link-popover-url,
+.link-popover.editing button[data-action="edit"] {
+  display: none;
+}
+
+.link-popover button {
+  flex: none;
+  padding: 0.1rem 0.45rem;
+  border-radius: 5px;
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
+.link-popover button:hover {
+  background: color-mix(in srgb, var(--color-ink) 8%, transparent);
+}

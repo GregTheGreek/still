@@ -14,6 +14,8 @@ import { headingMarkers } from "./heading-marker-plugin";
 import { defaultModes, MODES_CHANGED, type Modes } from "./modes";
 import { countText, docText, LARGE_DOCUMENT_WORDS, type Stats } from "./stats";
 import { formatCommands } from "./keymap";
+import { linkPopover } from "./link-popover";
+import { imagesPlugin, insertImage } from "./images";
 import { parseMarkdown } from "./markdown";
 import { blockMarkdown, openMarkdown, writeMarkdown, type Source } from "./source-preserving";
 
@@ -24,6 +26,10 @@ export interface EditorOptions {
   onSelection?(): void;
   /** Whether smart quotes and dashes are on; read as the writer types. */
   smartPunctuation?: () => boolean;
+  /** Opens a link in the default browser (⌘-click, the popover's Open). */
+  openLink?(href: string): void;
+  /** Turns an image's `src` as written into a URL the webview can load. */
+  resolveImage?(src: string): string;
   /** Plugins of the window's own (writing modes, the style check). */
   plugins?: Plugin[];
 }
@@ -43,8 +49,10 @@ export interface Editor extends EditorHandle {
   /** Turns writing modes on or off, or changes their settings. */
   setModes(modes: Partial<Modes>): void;
   modes(): Modes;
-  /** Runs a Format menu command: "bold", "heading-2", "task-list"… */
+  /** Runs a Format menu command: "bold", "heading-2", "task-list", "link"… */
   format(name: string): boolean;
+  /** Inserts an image at the caret; `src` is relative to the document's folder. */
+  insertImage(src: string, alt?: string): void;
   focus(): void;
   destroy(): void;
 }
@@ -61,6 +69,8 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     headingMarkers,
     focusPlugin(() => modes),
     typewriterPlugin(() => modes),
+    linkPopover((href) => options.openLink?.(href)),
+    imagesPlugin(options.resolveImage ?? ((src) => src)),
     ...(options.plugins ?? []),
   ];
   const added: Plugin[] = [];
@@ -187,6 +197,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       if (!command) return false;
       view.focus();
       return command(view.state, view.dispatch, view);
+    },
+    insertImage(src, alt) {
+      insertImage(src, alt)(view.state, view.dispatch);
+      view.focus();
     },
     focus: () => view.focus(),
     destroy() {

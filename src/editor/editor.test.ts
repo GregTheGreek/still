@@ -290,3 +290,50 @@ describe("stats", () => {
     expect(countText("雨下了 and rain").words).toBe(5);
   });
 });
+
+describe("links and images", () => {
+  const popover = () => editor.view.dom.parentElement!.querySelector<HTMLElement>(".link-popover")!;
+
+  it("shows the URL under a link while the caret is in it, and opens it", () => {
+    const opened: string[] = [];
+    const place = document.createElement("div");
+    document.body.append(place);
+    editor = createEditor(place, { openLink: (h) => opened.push(h) });
+    editor.setText("Read [the docs](https://example.com/docs) now.\n", 9);
+    expect(popover().hidden).toBe(false);
+    expect(popover().querySelector(".link-popover-url")!.textContent).toBe("https://example.com/docs");
+    popover().querySelector<HTMLButtonElement>('button[data-action="open"]')!.click();
+    expect(opened).toEqual(["https://example.com/docs"]);
+    const { view } = editor;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2)));
+    expect(popover().hidden).toBe(true);
+  });
+
+  it("Mod-k makes the selection a link, and an empty address removes it", () => {
+    open("Read the docs now.", 0);
+    const { view } = editor;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 6, 14)));
+    press("k", { mod: true });
+    const input = popover().querySelector("input")!;
+    expect(popover().classList.contains("editing")).toBe(true);
+    input.value = "https://example.com";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(md()).toBe("Read [the docs](https://example.com) now.\n");
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 8)));
+    press("k", { mod: true });
+    input.value = "";
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(md()).toBe("Read the docs now.\n");
+  });
+
+  it("shows images through the resolver and keeps src as written", () => {
+    const place = document.createElement("div");
+    document.body.append(place);
+    editor = createEditor(place, { resolveImage: (src) => `asset://doc-folder/${src}` });
+    editor.setText("![A cat](images/my%20cat.png) and ![remote](https://example.com/a.png)\n", 0);
+    const srcs = [...editor.view.dom.querySelectorAll("img:not(.ProseMirror-separator)")].map((img) => img.getAttribute("src"));
+    expect(srcs).toEqual(["asset://doc-folder/images/my cat.png", "https://example.com/a.png"]);
+    editor.insertImage("images/new one.png", "New");
+    expect(md()).toBe("![New](images/new%20one.png)![A cat](images/my%20cat.png) and ![remote](https://example.com/a.png)\n");
+  });
+});
