@@ -24,8 +24,7 @@ import {
 import { DocumentSession, type DocState } from "./document";
 import { Sidebar, type SidebarProps } from "./Sidebar";
 import { StatusLine, count } from "./StatusLine";
-import { createEditor, type EditorHandle } from "../editor/editor-handle";
-import type { Surface } from "./surface";
+import { createEditor, type Editor } from "../editor/editor-handle";
 import { useReview } from "./useReview";
 
 type DocInit = Extract<WindowInit, { kind: "document" }>;
@@ -46,8 +45,10 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const [error, setError] = useState<string | null>(null);
   const [welcome, setWelcome] = useState(init.welcome);
   const session = useRef<DocumentSession | null>(null);
-  const surface = useRef<Surface | null>(null);
-  const [editor, setEditor] = useState<EditorHandle | null>(null);
+  const surface = useRef<Editor | null>(null);
+  const writing = useRef(initialSettings.writing);
+  writing.current = settings.writing;
+  const [editor, setEditor] = useState<Editor | null>(null);
   const mount = useRef<HTMLDivElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -60,8 +61,8 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   }, []);
 
   const updateCounts = useCallback(() => {
-    const sel = surface.current?.selectedText() ?? "";
-    setCounts({ counts: count(sel || session.current?.current() || ""), selection: sel.length > 0 });
+    const stats = surface.current?.stats();
+    if (stats) setCounts({ counts: { words: stats.words, characters: stats.characters }, selection: stats.selection });
   }, []);
 
   // Create the session and the editing surface once.
@@ -72,6 +73,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     });
     session.current = s;
     const surf = createEditor(mount.current!, {
+      smartPunctuation: () => writing.current.smartPunctuation,
       onChange(text) {
         session.current?.edit(text);
         setTyping(true);
@@ -104,6 +106,10 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       surf.destroy();
     };
   }, [init, report, updateCounts]);
+
+  useEffect(() => {
+    editor?.setModes({ focusUnit: settings.writing.focusUnit, typewriterHeight: settings.writing.typewriterHeight });
+  }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight]);
 
   useReview(editor, settings, {
     key: () => session.current?.path ?? "",
@@ -207,12 +213,21 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
             if (p) void files.trash(p).catch((e) => setError(errorMessage(e)));
             return;
           }
+          case "focus-mode":
+          case "typewriter-mode": {
+            const ed = surface.current;
+            const key = action === "focus-mode" ? "focus" : "typewriter";
+            if (ed) ed.setModes({ [key]: !ed.modes()[key] });
+            return;
+          }
           case "text-bigger":
           case "text-smaller": {
             const size = settings.writing.size + (action === "text-bigger" ? 1 : -1);
             if (size >= 12 && size <= 32) void settingsApi.set({ writing: { size } });
             return;
           }
+          default:
+            if (action.startsWith("format:")) surface.current?.format(action.slice("format:".length));
         }
       }),
       getCurrentWebview().onDragDropEvent((e) => {

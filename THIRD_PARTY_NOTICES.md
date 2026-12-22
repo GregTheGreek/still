@@ -11,6 +11,8 @@ Each file adapted from Textus starts with a header naming its original path. Ada
 - `src/editor/blocks.ts` from `src/editor/markdown/doc-blocks.ts`
 - `src/editor/fixtures/block-ids.json` (first eight cases) from `src/editor/markdown/block-cases.json`
 - `src/editor/source-preserving.ts` from `src/editor/markdown/source-preserving.ts`
+- `src/editor/focus-plugin.ts` from `src/editor/modes/zen-focus-plugin.ts`
+- `src/editor/typewriter-plugin.ts` from `src/editor/modes/typewriter-plugin.ts`
 - `src/editor/fixtures/roundtrip/` (most fixtures) from `src/shell/document-view/save-roundtrip-snippets.ts`
 - `src/review/change-kind.ts` from `src/panels/ai/revision/change-kind.ts` and `src/platform/utils/lcs.ts`
 - `src/review/learning.ts` from `src/panels/ai/revision/revision-learning.ts`

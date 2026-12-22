@@ -242,3 +242,51 @@ describe("EditorHandle", () => {
     expect(calls).toBe(1);
   });
 });
+
+describe("writing modes", () => {
+  it("focus mode lights the caret's sentence, or its paragraph", () => {
+    open("First one. Second one here! Third.\n\nNext paragraph.", 15);
+    editor.setModes({ focus: true, focusUnit: "sentence" });
+    const lit = () => [...editor.view.dom.querySelectorAll(".focus-current")].map((el) => el.textContent);
+    expect(editor.view.dom.getAttribute("data-focus")).toBe("sentence");
+    expect(lit()).toEqual(["Second one here!"]);
+    editor.setModes({ focusUnit: "paragraph" });
+    expect(lit()).toEqual(["First one. Second one here! Third."]);
+    editor.setModes({ focus: false });
+    expect(lit()).toEqual([]);
+    expect(editor.view.dom.hasAttribute("data-focus")).toBe(false);
+  });
+
+  it("heading markers show each heading's level", () => {
+    open("# One\n\nText\n\n### Three\n");
+    const marks = [...editor.view.dom.querySelectorAll(".heading-marker")].map((el) => el.textContent);
+    expect(marks).toEqual(["#", "###"]);
+    expect(editor.markdown()).toBe("# One\n\nText\n\n### Three\n");
+  });
+
+  it("Format menu commands run by name", () => {
+    open("Title", 1);
+    expect(editor.format("heading-3")).toBe(true);
+    expect(editor.markdown()).toBe("### Title\n");
+    expect(editor.format("no-such-thing")).toBe(false);
+  });
+});
+
+describe("stats", () => {
+  it("counts the document's words, not its Markdown", () => {
+    open("# A title\n\nSome **bold** text, [a link](https://example.com/x).\n\n- one\n- two");
+    expect(editor.stats()).toMatchObject({ words: 9, selection: false });
+  });
+
+  it("counts the selection when there is one", () => {
+    open("One two three four.", 0);
+    const { view } = editor;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 5, 14)));
+    expect(editor.stats()).toMatchObject({ words: 2, characters: 8, selection: true });
+  });
+
+  it("counts Chinese characters as words", async () => {
+    const { countText } = await import("./stats");
+    expect(countText("雨下了 and rain").words).toBe(5);
+  });
+});

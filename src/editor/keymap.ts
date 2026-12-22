@@ -60,25 +60,40 @@ const enterRules: Command = (state, dispatch) => {
   return true;
 };
 
+const { nodes, marks } = schema;
+const heading = (level: number) => setBlockType(nodes.heading, { level });
+
+/** The Format menu's commands, by the name after `format:` in its action. */
+export const formatCommands: Record<string, Command> = {
+  bold: toggleMark(marks.strong),
+  italic: toggleMark(marks.em),
+  strike: toggleMark(marks.strike),
+  code: toggleMark(marks.code),
+  paragraph: setBlockType(nodes.paragraph),
+  "bullet-list": list(nodes.bullet_list),
+  "ordered-list": list(nodes.ordered_list),
+  "task-list": list(nodes.bullet_list, true),
+  quote: wrapIn(nodes.blockquote),
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((level) => [`heading-${level}`, heading(level)])),
+};
+
 /** ARCHITECTURE.md §4's key bindings, besides focus and typewriter mode,
  *  which the window handles. `Mod` is ⌘ on macOS. */
 export function buildKeymap(extra: Record<string, Command> = {}): Plugin[] {
-  const { nodes, marks } = schema;
-  const heading = (level: number) => setBlockType(nodes.heading, { level });
   const keys: Record<string, Command> = {
     "Mod-z": undo,
     "Shift-Mod-z": redo,
     "Mod-y": redo,
     Backspace: undoInputRule,
-    "Mod-b": toggleMark(marks.strong),
-    "Mod-i": toggleMark(marks.em),
-    "Shift-Mod-x": toggleMark(marks.strike),
-    "Mod-e": toggleMark(marks.code),
-    "Mod-0": setBlockType(nodes.paragraph),
-    "Shift-Mod-8": list(nodes.bullet_list),
-    "Shift-Mod-7": list(nodes.ordered_list),
-    "Shift-Mod-9": list(nodes.bullet_list, true),
-    "Shift-Mod-.": wrapIn(nodes.blockquote),
+    "Mod-b": formatCommands.bold,
+    "Mod-i": formatCommands.italic,
+    "Shift-Mod-x": formatCommands.strike,
+    "Mod-e": formatCommands.code,
+    "Mod-0": formatCommands.paragraph,
+    "Shift-Mod-8": formatCommands["bullet-list"],
+    "Shift-Mod-7": formatCommands["ordered-list"],
+    "Shift-Mod-9": formatCommands["task-list"],
+    "Shift-Mod-.": formatCommands.quote,
     Enter: chainCommands(enterRules, splitItem),
     Tab: sinkListItem(nodes.list_item),
     "Shift-Tab": liftListItem(nodes.list_item),
@@ -88,6 +103,6 @@ export function buildKeymap(extra: Record<string, Command> = {}): Plugin[] {
     }),
     ...extra,
   };
-  for (let level = 1; level <= 6; level++) keys[`Mod-${level}`] = heading(level);
+  for (let level = 1; level <= 6; level++) keys[`Mod-${level}`] = formatCommands[`heading-${level}`];
   return [keymap(keys), keymap(baseKeymap)];
 }

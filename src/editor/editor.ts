@@ -8,6 +8,12 @@ import type { Block, EditorHandle } from "./editor-handle";
 import { buildInputRules } from "./input-rules";
 import { buildKeymap } from "./keymap";
 import { taskItems } from "./task-items";
+import { focusPlugin } from "./focus-plugin";
+import { typewriterPlugin } from "./typewriter-plugin";
+import { headingMarkers } from "./heading-marker-plugin";
+import { defaultModes, MODES_CHANGED, type Modes } from "./modes";
+import { countText, docText, LARGE_DOCUMENT_WORDS, type Stats } from "./stats";
+import { formatCommands } from "./keymap";
 import { parseMarkdown } from "./markdown";
 import { blockMarkdown, openMarkdown, writeMarkdown, type Source } from "./source-preserving";
 
@@ -30,6 +36,15 @@ export interface Editor extends EditorHandle {
   text(): string;
   caret(): number;
   selectedText(): string;
+  /** Words, characters and reading time of the selection, or else of the
+   *  document. Past 5,000 words the document's count is refreshed only once
+   *  typing pauses; `onSelection` fires when it is. */
+  stats(): Stats;
+  /** Turns writing modes on or off, or changes their settings. */
+  setModes(modes: Partial<Modes>): void;
+  modes(): Modes;
+  /** Runs a Format menu command: "bold", "heading-2", "task-list"… */
+  format(name: string): boolean;
   focus(): void;
   destroy(): void;
 }
@@ -37,11 +52,15 @@ export interface Editor extends EditorHandle {
 /** Mounts a ProseMirror editor in `parent`. React never re-renders it. */
 export function createEditor(parent: HTMLElement, options: EditorOptions = {}): Editor {
   let source: Source | null = null;
+  let modes: Modes = { ...defaultModes };
   const own = [
     buildInputRules(options.smartPunctuation ?? (() => true)),
     ...buildKeymap(),
     history({ newGroupDelay: 500 }),
     taskItems,
+    headingMarkers,
+    focusPlugin(() => modes),
+    typewriterPlugin(() => modes),
     ...(options.plugins ?? []),
   ];
   const added: Plugin[] = [];
@@ -80,6 +99,11 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       if (docChanged || selectionChanged) options.onSelection?.();
     },
   });
+
+  // Counts, cached per document and selection.
+  let counted: { doc: Node; from: number; to: number; stats: Stats } | null = null;
+  let docStats: { doc: Node; stats: Stats } | null = null;
+  let recount: ReturnType<typeof setTimeout> | null = null;
 
   const handle: Editor = {
     view,
@@ -133,8 +157,40 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       const { from, to } = view.state.selection;
       return view.state.doc.textBetween(from, to, "\n\n", " ");
     },
+    stats() {
+      const { doc, selection } = view.state;
+      const { from, to } = selection;
+      if (counted && counted.doc === doc && counted.from === from && counted.to === to) return counted.stats;
+      let stats: Stats;
+      if (from !== to) stats = countText(docText(doc, from, to), true);
+      else if (docStats?.doc === doc) stats = docStats.stats;
+      else if (docStats && docStats.stats.words > LARGE_DOCUMENT_WORDS) {
+        // A long document: keep the last count until typing pauses.
+        if (recount) clearTimeout(recount);
+        recount = setTimeout(() => {
+          recount = null;
+          docStats = { doc: view.state.doc, stats: countText(docText(view.state.doc)) };
+          options.onSelection?.();
+        }, 1000);
+        return docStats.stats;
+      } else stats = (docStats = { doc, stats: countText(docText(doc)) }).stats;
+      counted = { doc, from, to, stats };
+      return stats;
+    },
+    setModes(next) {
+      modes = { ...modes, ...next };
+      view.dispatch(view.state.tr.setMeta(MODES_CHANGED, true));
+    },
+    modes: () => modes,
+    format(name) {
+      const command = formatCommands[name];
+      if (!command) return false;
+      view.focus();
+      return command(view.state, view.dispatch, view);
+    },
     focus: () => view.focus(),
     destroy() {
+      if (recount) clearTimeout(recount);
       for (const idle of idleListeners) if (idle.timer) clearTimeout(idle.timer);
       idleListeners.clear();
       changeListeners.clear();

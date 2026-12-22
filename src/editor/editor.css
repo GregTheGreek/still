@@ -194,3 +194,36 @@
 .ProseMirror-gapcursor {
   display: none;
 }
+
+/* Heading markers: the level as faint `#`s hanging in the left margin. */
+.writer-editor .heading-marker {
+  position: absolute;
+  right: calc(100% + 0.6em);
+  font-family: var(--font-mono);
+  font-weight: 400;
+  color: color-mix(in srgb, var(--color-ink-faint) 70%, transparent);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Focus mode: everything dims except the current sentence or paragraph. */
+.writer-editor[data-focus] {
+  color: color-mix(in srgb, var(--color-ink) 30%, transparent);
+  transition: color 0.2s;
+}
+
+.writer-editor[data-focus] .focus-current {
+  color: var(--color-ink);
+}
+
+.writer-editor[data-focus] .heading-marker,
+.writer-editor[data-focus] li::marker {
+  color: color-mix(in srgb, var(--color-ink) 15%, transparent);
+}
+
+/* Typewriter mode: room for the first and last lines to reach the caret's height. */
+.writer-editor[data-typewriter] {
+  padding-top: 40vh;
+  padding-bottom: 60vh;
+}
