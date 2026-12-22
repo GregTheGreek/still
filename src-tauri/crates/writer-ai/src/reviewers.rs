@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::anchors::{anchor, Anchored};
 use crate::providers::{ToolFuture, TurnTool};
 use crate::sentences::Sentence;
+use crate::web::SourceBook;
 use crate::{ReviewContext, Source};
 
 pub const PREAMBLE: &str = include_str!("../prompts/preamble.md");
@@ -219,16 +220,47 @@ struct Collected {
 pub struct SubmitReview {
     block_text: String,
     sentences: Vec<Sentence>,
+    /// The sources this turn saw, for reviewers with web tools. Comments
+    /// keep only sources found here whose excerpt the source showed;
+    /// without it, comments carry no sources.
+    seen: Option<Arc<Mutex<SourceBook>>>,
     state: Mutex<Collected>,
 }
 
 impl SubmitReview {
-    pub fn new(block_text: &str, under_review: &[Sentence]) -> Arc<Self> {
+    pub fn new(
+        block_text: &str,
+        under_review: &[Sentence],
+        seen: Option<Arc<Mutex<SourceBook>>>,
+    ) -> Arc<Self> {
         Arc::new(SubmitReview {
             block_text: block_text.to_string(),
             sentences: under_review.to_vec(),
+            seen,
             state: Mutex::new(Collected::default()),
         })
+    }
+
+    /// The sources the turn really saw, with their excerpts in what they showed.
+    fn checked(&self, sources: Vec<Source>) -> Vec<Source> {
+        let Some(book) = &self.seen else {
+            return Vec::new();
+        };
+        let book = book.lock().unwrap();
+        sources
+            .into_iter()
+            .filter_map(|s| {
+                let seen = book.by_url(&s.url)?;
+                crate::grounding::has_quote(&seen.text, &s.excerpt).then(|| Source {
+                    title: if s.title.trim().is_empty() {
+                        seen.title.clone()
+                    } else {
+                        s.title
+                    },
+                    ..s
+                })
+            })
+            .collect()
     }
 
     /// Whether the model called the tool at all.
@@ -263,7 +295,7 @@ impl SubmitReview {
                             kind: c.kind.trim().to_string(),
                             comment: c.comment.trim().to_string(),
                             confidence,
-                            sources: c.sources,
+                            sources: self.checked(c.sources),
                         });
                     }
                 }
@@ -291,7 +323,7 @@ impl TurnTool for SubmitReview {
     }
 
     fn parameters(&self) -> Value {
-        json!({
+        let mut schema = json!({
             "type": "object",
             "additionalProperties": false,
             "required": ["comments"],
@@ -307,13 +339,18 @@ impl TurnTool for SubmitReview {
                             "quote": { "type": "string", "description": "Words copied exactly from that sentence, occurring once in it" },
                             "kind": { "type": "string" },
                             "comment": { "type": "string" },
-                            "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
-                            "sources": { "type": "array", "items": source_schema() }
+                            "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
                         }
                     }
                 }
             }
-        })
+        });
+        // Only a reviewer that can search or read is offered sources.
+        if self.seen.is_some() {
+            schema["properties"]["comments"]["items"]["properties"]["sources"] =
+                json!({ "type": "array", "items": source_schema() });
+        }
+        schema
     }
 
     fn call(&self, args: Value) -> ToolFuture<'_> {
@@ -374,7 +411,7 @@ mod tests {
     #[test]
     fn a_bad_comment_gets_one_chance_to_be_corrected() {
         let s = sentences("k3f9", TEXT);
-        let tool = SubmitReview::new(TEXT, &s);
+        let tool = SubmitReview::new(TEXT, &s, None);
         let first = tool.submit(json!({ "comments": [
             { "sentence": "k3f9.2", "quote": "three times more likely", "kind": "statistic", "comment": "Source?", "confidence": 0.8 },
             { "sentence": "Remote workers are three times more likely to burn out.", "quote": "#k3f9.2", "kind": "statistic", "comment": "Hmm", "confidence": 0.7 }
@@ -391,9 +428,46 @@ mod tests {
     }
 
     #[test]
+    fn comments_keep_only_sources_the_turn_saw() {
+        let s = sentences("k3f9", TEXT);
+        let comment = |url: &str, excerpt: &str| {
+            json!({ "comments": [{ "sentence": "k3f9.2", "quote": "three times more likely", "kind": "statistic",
+                "comment": "Source?", "confidence": 0.9,
+                "sources": [{ "url": url, "title": "", "excerpt": excerpt, "stance": "contradicts" }] }] })
+        };
+        // A reviewer without web tools: sources are neither offered nor kept.
+        let tool = SubmitReview::new(TEXT, &s, None);
+        assert!(tool.parameters().to_string().find("sources").is_none());
+        tool.submit(comment("https://example.com/research", "made up"))
+            .unwrap();
+        assert!(tool.accepted()[0].sources.is_empty());
+        // With a source book: a seen source whose excerpt it showed stays.
+        let book = Arc::new(Mutex::new(SourceBook::default()));
+        book.lock().unwrap().note(
+            "https://a.org/study",
+            "Study",
+            "Burnout was 38% for remote staff.",
+            "read",
+        );
+        for (url, excerpt, kept) in [
+            ("https://a.org/study", "38% for remote staff", true),
+            ("https://a.org/study", "three times", false),
+            ("https://b.org", "38% for remote staff", false),
+        ] {
+            let tool = SubmitReview::new(TEXT, &s, Some(book.clone()));
+            tool.submit(comment(url, excerpt)).unwrap();
+            let sources = &tool.accepted()[0].sources;
+            assert_eq!(sources.len(), usize::from(kept), "{url} {excerpt}");
+            if kept {
+                assert_eq!(sources[0].title, "Study");
+            }
+        }
+    }
+
+    #[test]
     fn unknown_fields_are_refused() {
         let s = sentences("k3f9", TEXT);
-        let tool = SubmitReview::new(TEXT, &s);
+        let tool = SubmitReview::new(TEXT, &s, None);
         assert!(tool.submit(json!({ "comments": [], "extra": 1 })).is_err());
         assert!(!tool.called());
         assert!(tool.submit(json!({ "comments": [] })).is_ok());

@@ -440,7 +440,11 @@ impl Shared {
                 extra = report.text;
                 unreachable = report.unreachable;
             }
-            let tool = SubmitReview::new(&job.text, &job.under_review);
+            let tool = SubmitReview::new(
+                &job.text,
+                &job.under_review,
+                (!job.reviewer.tools.is_empty()).then(|| web.book.clone()),
+            );
             tools.push(tool.clone());
             review = Some(tool);
         }
