@@ -219,6 +219,11 @@
   transition: color 0.2s;
 }
 
+/* Blocks with a colour of their own don't inherit the dimming. */
+.writer-editor[data-focus] :is(blockquote, pre, s):not(.focus-current, .focus-current *) {
+  color: color-mix(in srgb, var(--color-ink) 30%, transparent);
+}
+
 .writer-editor[data-focus] .focus-current {
   color: var(--color-ink);
 }
