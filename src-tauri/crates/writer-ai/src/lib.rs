@@ -19,6 +19,7 @@ mod research;
 mod reviewers;
 mod scheduler;
 mod sentences;
+pub mod signin;
 mod util;
 mod web;
 

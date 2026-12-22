@@ -1,4 +1,4 @@
-//! Nanocode, embedded (section 13). This is the only file that imports it.
+//! Nanocode, embedded (section 13). Only this file and `signin.rs` import it.
 //!
 //! Nanocode runs on its own executor on a dedicated thread; the rest of the
 //! crate talks to it over Tokio channels. Each turn is a short-lived agent
@@ -20,7 +20,7 @@ use nanocode::{
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::providers::{classify, CancelToken, ModelError, ReviewOutput, ReviewTurn, TurnTool};
+use crate::providers::{classify, CancelToken, ModelError, ReviewOutput, ReviewTurn, SecretStore, TurnTool};
 use crate::ProviderKind;
 
 const ANTHROPIC_MESSAGES_URL: &str = "https://api.anthropic.com/v1/messages";
@@ -65,6 +65,9 @@ pub fn models(kind: ProviderKind) -> Vec<String> {
 struct Job {
     turn: ReviewTurn,
     key: Option<String>,
+    /// For subscription providers, whose tokens Writer keeps in the Keychain.
+    secrets: Arc<dyn SecretStore>,
+    rt: tokio::runtime::Handle,
     cancel: CancelToken,
     reply: oneshot::Sender<Result<ReviewOutput, ModelError>>,
 }
@@ -75,13 +78,17 @@ type Sessions = Arc<Mutex<HashMap<String, Vec<Arc<dyn TurnTool>>>>>;
 
 pub struct Harness {
     home: PathBuf,
+    secrets: Arc<dyn SecretStore>,
+    rt: tokio::runtime::Handle,
     jobs: OnceLock<mpsc::UnboundedSender<Job>>,
 }
 
 impl Harness {
-    pub fn new(home: PathBuf) -> Harness {
+    pub fn new(home: PathBuf, secrets: Arc<dyn SecretStore>, rt: tokio::runtime::Handle) -> Harness {
         Harness {
             home,
+            secrets,
+            rt,
             jobs: OnceLock::new(),
         }
     }
@@ -98,6 +105,8 @@ impl Harness {
         jobs.send(Job {
             turn,
             key,
+            secrets: self.secrets.clone(),
+            rt: self.rt.clone(),
             cancel,
             reply,
         })
@@ -267,8 +276,20 @@ async fn build(job: &Job, sessions: &Sessions, home: &Path) -> Result<Nanocode, 
                 key,
             )))
         }
-        // Uses the Claude Code login on this Mac; behind the subscription switch.
-        ProviderKind::ClaudeSubscription => builder.claude(claude(ClaudeClient::default())),
+        // Writer's own sign-in (signin.rs); behind the subscription switch.
+        ProviderKind::ClaudeSubscription => {
+            let sub = crate::signin::claude(job.secrets.clone(), job.rt.clone()).map_err(ModelError::Provider)?;
+            builder.claude(claude(ClaudeClient::subscription(ClaudeClient::http_client(), Arc::new(sub))))
+        }
+        ProviderKind::ChatgptSubscription => {
+            let sub = crate::signin::chatgpt(job.secrets.clone(), job.rt.clone()).await.map_err(ModelError::Provider)?;
+            let auth = sub
+                .authorization()
+                .await
+                .map_err(|_| not_configured("Sign in to ChatGPT again in Settings › AI."))?;
+            let client = OpenAi::builder(auth).build().map_err(|e| ModelError::Provider(e.to_string()))?;
+            builder.openai(CodexHarness::from(client).direct_tools_for(|_| true))
+        }
         ProviderKind::Openai => {
             let key =
                 key.ok_or_else(|| not_configured("Add an OpenAI API key in Settings › AI."))?;
@@ -293,7 +314,7 @@ async fn build(job: &Job, sessions: &Sessions, home: &Path) -> Result<Nanocode, 
                     model_prefix: None,
                 }))
         }
-        ProviderKind::ChatCompletions | ProviderKind::ChatgptSubscription => {
+        ProviderKind::ChatCompletions => {
             return Err(not_configured(
                 "This provider isn't available through Nanocode.",
             ));

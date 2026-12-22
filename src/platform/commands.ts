@@ -439,7 +439,8 @@ export interface NewProvider {
 
 export type SignInStart =
   | { method: "device_code"; verificationUrl: string; userCode: string }
-  | { method: "browser"; url: string };
+  /** The browser opened at `url`; with `paste`, its page shows a code to paste into Writer, otherwise Writer finishes by itself. */
+  | { method: "browser"; url: string; paste: boolean };
 
 export type MemoryKind = "requirement" | "preference" | "style" | "project";
 
@@ -497,8 +498,10 @@ export const ai = {
   removeProvider: (id: string) => invoke<void>("ai_remove_provider", { id }),
   testProvider: (id: string) => invoke<{ ok: boolean; message: string }>("ai_test_provider", { id }),
   signInStart: (kind: ProviderKind) => invoke<SignInStart>("ai_sign_in_start", { kind }),
+  /** Finishes a sign-in with a pasted code, or with "" waits for the browser (up to five minutes). */
   signInFinish: (kind: ProviderKind, code: string) =>
     invoke<ProviderInfo>("ai_sign_in_finish", { kind, code }),
+  signInCancel: (kind: ProviderKind) => invoke<void>("ai_sign_in_cancel", { kind }),
   /** Stores a web search service's key in the Keychain; null removes it. */
   setSearchKey: (service: string, key: string | null) =>
     invoke<void>("ai_set_search_key", { service, key }),

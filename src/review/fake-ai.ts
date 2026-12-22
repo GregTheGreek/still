@@ -209,6 +209,7 @@ export function fakeBackend(): AiBackend {
     testProvider: async () => ({ ok: true, message: "Connected. The model answered in 0.8 seconds." }),
     signInStart: async () => ({ method: "device_code", verificationUrl: "https://example.com/device", userCode: "WXYZ-1234" }),
     signInFinish: async (kind) => commands.addProvider({ kind, label: "Subscription", baseUrl: null, apiKey: "token" }),
+    signInCancel: async () => {},
     setSearchKey: async () => {},
     memoryList: async () => memories,
     memoryOpen: async () => {},

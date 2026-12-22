@@ -12,6 +12,7 @@ use tauri::{AppHandle, Emitter, Listener, Manager, State};
 use writer_ai::memory::{MemoryInfo, MemoryStore, NewMemory};
 use writer_ai::preferences::{DecisionEntry, NewEntry, Threshold};
 use writer_ai::providers::{models, provider_account, search_account};
+use writer_ai::signin::{SignIn, SignInStart};
 use writer_ai::{
     Ai, AiDirs, AiSettings, Decision, Dossier, Feedback, ProposalRequest, ProviderKind,
     ProviderSetting, ResearchContext, ReviewRequest, SecretStore,
@@ -22,8 +23,6 @@ use crate::state::AppState;
 
 /// Keychain items are filed under the app's bundle id.
 const SERVICE: &str = "com.gregthegreek.writer";
-/// Where Claude Code keeps its sign-in on this Mac.
-const CLAUDE_CODE_ITEM: &str = "Claude Code-credentials";
 
 // The Keychain ------------------------------------------------------------------
 
@@ -65,33 +64,6 @@ impl SecretStore for Keychain {
     }
 }
 
-/// Whether Claude Code is signed in on this Mac, which the Claude
-/// subscription provider uses. Claude Code keeps its sign-in in the
-/// Keychain or, when it can't, in `~/.claude/.credentials.json`; Nanocode
-/// reads either.
-fn claude_code_signed_in() -> bool {
-    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")));
-    if dir.is_some_and(|d| d.join(".credentials.json").is_file()) {
-        return true;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        use security_framework::item::{ItemClass, ItemSearchOptions, Limit};
-        ItemSearchOptions::new()
-            .class(ItemClass::generic_password())
-            .service(CLAUDE_CODE_ITEM)
-            .limit(Limit::Max(1))
-            .search()
-            .is_ok_and(|found| !found.is_empty())
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        false
-    }
-}
-
 // The Ai value ------------------------------------------------------------------
 
 /// The running `Ai`, with the library folder it was started for.
@@ -102,9 +74,16 @@ fn ai_settings(state: &AppState) -> AiSettings {
     serde_json::from_value(state.settings.get()["ai"].clone()).unwrap_or_default()
 }
 
+/// Subscription sign-in, which works while AI is off.
+pub struct SignInState(SignIn);
+
 /// Starts AI if it's on, and follows every later settings change.
 pub fn init(app: &AppHandle) {
     app.manage(AiState::default());
+    app.manage(SignInState(SignIn::new(
+        Arc::new(Keychain),
+        tauri::async_runtime::handle().inner().clone(),
+    )));
     apply(app);
     let handle = app.clone();
     app.listen_any("settings-changed", move |_| apply(&handle));
@@ -261,24 +240,14 @@ pub struct TestResult {
     message: String,
 }
 
-#[derive(Serialize)]
-#[serde(
-    tag = "method",
-    rename_all = "snake_case",
-    rename_all_fields = "camelCase"
-)]
-pub enum SignInStart {
-    DeviceCode {
-        verification_url: String,
-        user_code: String,
-    },
+fn subscription(kind: ProviderKind) -> bool {
+    matches!(kind, ProviderKind::ClaudeSubscription | ProviderKind::ChatgptSubscription)
 }
 
-fn info(p: &ProviderSetting) -> ProviderInfo {
-    let signed_in = match p.kind {
-        ProviderKind::ClaudeSubscription => claude_code_signed_in(),
-        _ => p.auth == "none" || Keychain.get(&provider_account(&p.id)).is_some(),
-    };
+/// A provider as Settings shows it; `signed_in` comes from the caller for
+/// subscriptions, whose state needs an async check.
+fn info(p: &ProviderSetting, signed_in: Option<bool>) -> ProviderInfo {
+    let signed_in = signed_in.unwrap_or_else(|| p.auth == "none" || Keychain.get(&provider_account(&p.id)).is_some());
     ProviderInfo {
         id: p.id.clone(),
         kind: p.kind,
@@ -315,7 +284,7 @@ fn add(app: &AppHandle, state: &AppState, provider: ProviderSetting) -> CmdResul
     let mut ai = ai_settings(state);
     ai.providers.push(provider.clone());
     save_providers(app, state, ai)?;
-    Ok(info(&provider))
+    Ok(info(&provider, subscription(provider.kind).then_some(true)))
 }
 
 fn new_provider_id() -> String {
@@ -327,8 +296,15 @@ fn new_provider_id() -> String {
 }
 
 #[tauri::command]
-pub fn ai_providers(state: State<'_, AppState>) -> Vec<ProviderInfo> {
-    ai_settings(&state).providers.iter().map(info).collect()
+pub async fn ai_providers(app: AppHandle) -> Vec<ProviderInfo> {
+    let providers = ai_settings(&app.state::<AppState>()).providers;
+    let signin = app.state::<SignInState>();
+    let mut out = Vec::new();
+    for p in &providers {
+        let signed_in = if subscription(p.kind) { Some(signin.0.signed_in(p.kind).await) } else { None };
+        out.push(info(p, signed_in));
+    }
+    out
 }
 
 #[tauri::command]
@@ -375,9 +351,17 @@ pub fn ai_add_provider(
     )
 }
 
+/// Removes a provider and its key; for a subscription this is Sign out,
+/// which also deletes Writer's sign-in from the Keychain.
 #[tauri::command]
-pub fn ai_remove_provider(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub async fn ai_remove_provider(app: AppHandle, id: String) -> CmdResult<()> {
+    let state = app.state::<AppState>();
     let mut ai = ai_settings(&state);
+    if let Some(p) = ai.providers.iter().find(|p| p.id == id) {
+        if subscription(p.kind) {
+            app.state::<SignInState>().0.sign_out(p.kind).await.map_err(invalid)?;
+        }
+    }
     ai.providers.retain(|p| p.id != id);
     Keychain.delete(&provider_account(&id)).map_err(invalid)?;
     save_providers(&app, &state, ai)
@@ -400,38 +384,32 @@ pub async fn ai_test_provider(slot: State<'_, AiState>, id: String) -> CmdResult
     })
 }
 
-/// Subscription sign-in. Claude uses Claude Code's sign-in on this Mac;
-/// ChatGPT sign-in isn't available yet.
-#[tauri::command]
-pub fn ai_sign_in_start(kind: ProviderKind) -> CmdResult<SignInStart> {
-    match kind {
-        ProviderKind::ClaudeSubscription => Ok(SignInStart::DeviceCode {
-            verification_url: "https://claude.ai/login".into(),
-            user_code: "claude /login".into(),
-        }),
-        ProviderKind::ChatgptSubscription => Err(invalid(
-            "ChatGPT sign-in isn't available in this version. Add an OpenAI API key instead.",
-        )),
-        _ => Err(invalid("This provider uses an API key, not sign-in.")),
-    }
+fn open_in_browser(url: &str) {
+    let _ = std::process::Command::new("/usr/bin/open").arg(url).status();
 }
 
+/// Starts a subscription sign-in in Writer and opens the browser: Claude's
+/// sign-in page, or ChatGPT's page for entering the code shown in Settings.
 #[tauri::command]
-pub fn ai_sign_in_finish(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    kind: ProviderKind,
-    code: String,
-) -> CmdResult<ProviderInfo> {
-    let _ = code;
-    if kind != ProviderKind::ClaudeSubscription {
-        return Err(invalid("ChatGPT sign-in isn't available in this version."));
+pub async fn ai_sign_in_start(app: AppHandle, kind: ProviderKind) -> CmdResult<SignInStart> {
+    let start = app.state::<SignInState>().0.start(kind).await.map_err(invalid)?;
+    match &start {
+        SignInStart::Browser { url, .. } => open_in_browser(url),
+        SignInStart::DeviceCode { verification_url, .. } => open_in_browser(verification_url),
     }
-    if !claude_code_signed_in() {
-        return Err(invalid(
-            "Writer didn't find a Claude Code sign-in on this Mac. Open Terminal, run `claude`, type /login and sign in, then try again.",
-        ));
+    Ok(start)
+}
+
+/// Finishes it, with a pasted code or by waiting for the browser for up to
+/// five minutes, and adds the provider unless it's there already.
+#[tauri::command]
+pub async fn ai_sign_in_finish(app: AppHandle, kind: ProviderKind, code: String) -> CmdResult<ProviderInfo> {
+    app.state::<SignInState>().0.finish(kind, &code).await.map_err(invalid)?;
+    let state = app.state::<AppState>();
+    if let Some(p) = ai_settings(&state).providers.iter().find(|p| p.kind == kind) {
+        return Ok(info(p, Some(true)));
     }
+    let label = if kind == ProviderKind::ClaudeSubscription { "Claude (subscription)" } else { "ChatGPT (subscription)" };
     add(
         &app,
         &state,
@@ -439,10 +417,15 @@ pub fn ai_sign_in_finish(
             id: new_provider_id(),
             kind,
             auth: "subscription".into(),
-            label: "Claude (subscription)".into(),
+            label: label.into(),
             base_url: None,
         },
     )
+}
+
+#[tauri::command]
+pub fn ai_sign_in_cancel(signin: State<'_, SignInState>) {
+    signin.0.cancel();
 }
 
 #[tauri::command]

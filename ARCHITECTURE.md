@@ -455,7 +455,7 @@ pub trait ReviewModel: Send + Sync {
 | `ai_decisions()`, `ai_thresholds()`, `ai_reset_threshold(reviewer, kind)` | What Writer learned, for Settings › AI. |
 | `ai_propose(request)` | On-demand edit request (section 12); answered by a `proposal` or `proposal_failed` event. |
 | `ai_providers()`, `ai_add_provider(provider)`, `ai_remove_provider(id)`, `ai_test_provider(id)` | Provider setup (section 13). |
-| `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)` | Subscription sign-in. |
+| `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)`, `ai_sign_in_cancel(kind)` | Subscription sign-in. `start` opens the browser and returns `{type:"browser", url, paste}` for Claude or `{type:"deviceCode", verificationUrl, userCode}` for ChatGPT. `finish` with an empty code waits for the browser (Claude's loopback redirect, or ChatGPT's approval) for up to 5 minutes; with a code it completes a pasted Claude code. Removing a subscription provider signs out. |
 | `ai_set_search_key(service, key)` | Store or remove a web search service's key in the Keychain. |
 | `ai_memory_list()`, `ai_memory_open(id)`, `ai_memory_delete(id)`, `ai_memory_add(memory)` | Memory management. |
 | `ai_research_start(question, context)`, `ai_research_cancel(id)`, `ai_research_list()`, `ai_research_get(id)`, `ai_research_save(id, folder)` | Research (section 10). |
@@ -710,8 +710,8 @@ A conversation panel for open-ended sparring is not in version 1. The on-demand 
 | OpenAI | API key | `CodexHarness` with `OpenAiAuth::api_key` | |
 | Any OpenAI-compatible endpoint that serves the Responses API (Ollama, LM Studio, OpenRouter, a company gateway) | Base URL and optional key | `PiHarness` with `OpenAiEndpoint` | Phase 4 confirms which local servers work (section 19). |
 | Local servers that only speak Chat Completions | Base URL | Writer's own client, `local_chat.rs`, not Nanocode | Workaround for a Nanocode gap; tool-free reviewers only. |
-| ChatGPT subscription | Device-code sign-in | `CodexHarness` with Nanocode's `ChatGptSubscriptionHost` | Off unless the writer turns on "Show subscription sign-in" in Settings. Not built yet: Sign in answers that it isn't available, and suggests an API key. |
-| Claude subscription | The Claude Code sign-in already on this Mac | `ClaudeHarness` with `ClaudeClient::default()`, which reads Claude Code's Keychain item | Same switch. Sign in checks that Claude Code is signed in and tells the writer to run `claude` and `/login` if not. Writer's own browser sign-in through `ClaudeSubscriptionHost` is not built yet. |
+| ChatGPT subscription | Device-code sign-in in Settings: Writer opens the OpenAI page and shows the code with a Copy button, then continues once the writer approves | `CodexHarness` with Nanocode's `ChatGptSubscriptionHost` | Off unless the writer turns on "Show subscription sign-in" in Settings. |
+| Claude subscription | Browser sign-in from Settings: Writer opens Claude's page and finishes by itself through a redirect to a local port, or asks the writer to paste the code if it can't open one | `ClaudeHarness` with `ClaudeClient::subscription` and Nanocode's `ClaudeSubscriptionHost` | Same switch. Writer doesn't read Claude Code's sign-in, and doesn't need Claude Code. |
 
 Subscription sign-in is behind a switch because both providers may treat third-party clients differently from their own apps; Nanocode's README warns that "subscription access remains subject to each provider's terms and enforcement" and that providers "can distinguish third-party clients." Settings repeats that warning next to the switch. API keys and local models are the supported path.
 
@@ -719,7 +719,7 @@ The writer picks a model for ambient review (a small, fast, cheap model is sugge
 
 ### Secrets
 
-API keys, search-service keys and sign-in tokens are stored in the macOS login Keychain as generic passwords, service `<bundle id>`, account `provider:<id>` or `search:<service>`, through the `security-framework` crate. The app crate implements `writer-ai`'s `SecretStore` and Nanocode's two subscription host traits over it, so sign-in tokens never touch disk outside the Keychain. Textus keeps keys in a JSON file; Writer doesn't.
+API keys, search-service keys and sign-in tokens are stored in the macOS login Keychain as generic passwords, service `<bundle id>`, account `provider:<id>` or `search:<service>`, through the `security-framework` crate. The app crate implements `writer-ai`'s `SecretStore` over it; `writer-ai/src/signin.rs` implements Nanocode's two subscription host traits on top of `SecretStore`, under accounts `subscription:claude` and `subscription:chatgpt`, so sign-in tokens never touch disk outside the Keychain. Each item holds `{revision, payload}` so Nanocode's compare-and-swap writes work. Textus keeps keys in a JSON file; Writer doesn't.
 
 ### How Writer uses Nanocode
 

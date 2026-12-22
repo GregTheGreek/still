@@ -92,6 +92,7 @@ pub fn run() {
             commands::ai::ai_test_provider,
             commands::ai::ai_sign_in_start,
             commands::ai::ai_sign_in_finish,
+            commands::ai::ai_sign_in_cancel,
             commands::ai::ai_set_search_key,
             commands::ai::ai_memory_list,
             commands::ai::ai_memory_open,

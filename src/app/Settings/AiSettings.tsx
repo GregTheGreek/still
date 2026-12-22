@@ -2,7 +2,7 @@
  *  models, reviewers, limits, research and memory. It lives outside
  *  src/review so it works while AI is off, which is how AI gets turned on. */
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ai as aiCommands,
   errorMessage,
@@ -107,33 +107,68 @@ function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCom
   const [error, setError] = useState<string | null>(null);
   const [signIn, setSignIn] = useState<SignInStart | null>(null);
   const [code, setCode] = useState("");
+  const [copied, setCopied] = useState(false);
+  // Bumped on cancel and on each new attempt, so a stale wait is ignored.
+  const attempt = useRef(0);
   const spec = KINDS.find((k) => k.kind === kind);
   const subscription = kind === "chatgpt_subscription" || kind === "claude_subscription";
   const label = KINDS.find((k) => k.kind === kind)?.label.replace(/ \(.*$/, "") ?? (kind === "chatgpt_subscription" ? "ChatGPT" : "Claude");
 
+  const reset = () => {
+    setKey("");
+    setSignIn(null);
+    setCode("");
+  };
+  const finish = async (n: number, pasted: string) => {
+    try {
+      await commands.signInFinish(kind, pasted);
+      if (n !== attempt.current) return;
+      reset();
+      onAdded();
+    } catch (e) {
+      if (n !== attempt.current) return;
+      setSignIn(null);
+      setError(errorMessage(e));
+    }
+  };
   const add = async () => {
     setError(null);
-    try {
-      if (subscription) {
-        if (!signIn) return setSignIn(await commands.signInStart(kind));
-        await commands.signInFinish(kind, code);
-      } else {
-        await commands.addProvider({
-          kind,
-          label,
-          baseUrl: spec?.needs.includes("url") ? url.trim() : null,
-          apiKey: spec?.needs.includes("key") && key.trim() ? key.trim() : null,
-        });
+    const n = ++attempt.current;
+    if (subscription) {
+      if (signIn?.method === "browser" && signIn.paste) return finish(n, code.trim());
+      try {
+        const start = await commands.signInStart(kind);
+        if (n !== attempt.current) return;
+        setSignIn(start);
+        // Writer finishes by itself unless the page shows a code to paste.
+        if (!(start.method === "browser" && start.paste)) void finish(n, "");
+      } catch (e) {
+        setError(errorMessage(e));
       }
-      setKey("");
-      setSignIn(null);
-      setCode("");
+      return;
+    }
+    try {
+      await commands.addProvider({
+        kind,
+        label,
+        baseUrl: spec?.needs.includes("url") ? url.trim() : null,
+        apiKey: spec?.needs.includes("key") && key.trim() ? key.trim() : null,
+      });
+      reset();
       onAdded();
     } catch (e) {
       setError(errorMessage(e));
     }
   };
-  const ready = subscription ? !signIn || signIn.method === "device_code" || code.trim() : spec?.needs === "url" ? url.trim() : spec?.needs === "url+key" ? url.trim() : key.trim();
+  const cancel = () => {
+    attempt.current++;
+    void commands.signInCancel(kind);
+    setSignIn(null);
+    setCode("");
+  };
+  const waiting = subscription && signIn !== null && !(signIn.method === "browser" && signIn.paste);
+  const ready = subscription ? !waiting && (!signIn || code.trim()) : spec?.needs === "url" ? url.trim() : spec?.needs === "url+key" ? url.trim() : key.trim();
+  const who = kind === "claude_subscription" ? "Claude" : "ChatGPT";
 
   return (
     <div className="space-y-2 rounded-lg border border-dashed border-[color-mix(in_srgb,var(--color-ink)_15%,transparent)] p-3">
@@ -141,8 +176,9 @@ function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCom
         className={`${input} w-full`}
         value={kind}
         onChange={(e) => {
+          if (signIn) cancel();
           setKind(e.target.value as ProviderKind);
-          setSignIn(null);
+          setError(null);
         }}
         aria-label="Provider"
       >
@@ -168,31 +204,54 @@ function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCom
           aria-label="API key"
         />
       )}
-      {signIn?.method === "device_code" &&
-        (kind === "claude_subscription" ? (
-          <p className="text-[12px]">
-            Writer uses Claude Code's sign-in on this Mac. In Terminal, run <span className="font-mono font-semibold">{signIn.userCode}</span> and sign in, then
-            press Finish.
-          </p>
-        ) : (
-          <p className="text-[12px]">
-            Open <span className="font-mono">{signIn.verificationUrl}</span> and enter <span className="font-mono font-semibold">{signIn.userCode}</span>, then
-            press Finish.
-          </p>
-        ))}
-      {signIn?.method === "browser" && (
-        <>
-          <p className="text-[12px]">Sign in in the browser window that opened, then paste the code it shows.</p>
-          <input className={`${input} w-full`} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" aria-label="Sign-in code" />
-        </>
+      {subscription && (
+        <p className="text-[12px] text-ink-faint">
+          Subscription access is subject to {who}'s terms, and providers can tell third-party apps apart from their own. API keys are the supported way.
+        </p>
       )}
+      {signIn?.method === "device_code" && (
+        <div className="space-y-1 text-[12px]">
+          <p>
+            In the browser page that opened ({signIn.verificationUrl}), enter this code:
+          </p>
+          <p className="flex items-center gap-2">
+            <span className="font-mono text-[15px] font-semibold tracking-wider">{signIn.userCode}</span>
+            <button
+              type="button"
+              className={link}
+              onClick={() => navigator.clipboard.writeText(signIn.userCode).then(() => setCopied(true))}
+            >
+              {copied ? "Copied" : "Copy"}
+            </button>
+          </p>
+          <p className="text-ink-faint">Waiting for you to approve it… Writer continues by itself.</p>
+        </div>
+      )}
+      {signIn?.method === "browser" &&
+        (signIn.paste ? (
+          <>
+            <p className="text-[12px]">Sign in in the browser window that opened, then paste the code it shows.</p>
+            <input className={`${input} w-full`} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" aria-label="Sign-in code" />
+          </>
+        ) : (
+          <p className="text-[12px]">Finish signing in to {who} in your browser. Writer continues by itself.</p>
+        ))}
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] text-ink-faint">
           {subscription ? "Tokens are kept in the macOS Keychain." : "Keys are kept in the macOS Keychain, never in a file."}
         </span>
-        <button type="button" className={button} disabled={!ready} onClick={add}>
-          {subscription ? (signIn ? "Finish" : "Sign in…") : "Add"}
-        </button>
+        <span className="flex gap-2">
+          {signIn && (
+            <button type="button" className={button} onClick={cancel}>
+              Cancel
+            </button>
+          )}
+          {!waiting && (
+            <button type="button" className={button} disabled={!ready} onClick={add}>
+              {subscription ? (signIn ? "Finish" : `Sign in with ${who}`) : "Add"}
+            </button>
+          )}
+        </span>
       </div>
       {error && <p className="text-[12px] text-[#b4532a]">{error}</p>}
     </div>
@@ -307,7 +366,11 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
               <span className="min-w-0 flex-1">
                 <span className="block truncate">{p.label}</span>
                 <span className="block truncate text-[12px] text-ink-faint">
-                  {p.baseUrl ?? (p.signedIn ? "Key in Keychain" : "No key")}
+                  {p.kind === "claude_subscription" || p.kind === "chatgpt_subscription"
+                    ? p.signedIn
+                      ? "Signed in"
+                      : "Signed out; sign out and sign in again"
+                    : (p.baseUrl ?? (p.signedIn ? "Key in Keychain" : "No key"))}
                   {test && test !== "running" && <span className={test.ok ? "text-[#2f6f4f]" : "text-[#b4532a]"}> · {test.message}</span>}
                 </span>
               </span>
@@ -328,7 +391,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
                 className={link}
                 onClick={() => attempt(() => commands.removeProvider(p.id)).then(load)}
               >
-                Remove
+                {p.kind === "claude_subscription" || p.kind === "chatgpt_subscription" ? "Sign out" : "Remove"}
               </button>
             </div>
           );
