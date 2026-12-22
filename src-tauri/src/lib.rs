@@ -137,7 +137,22 @@ pub fn run() {
     });
 }
 
+/// WebKit underlines misspellings only when the app's defaults turn on
+/// "check spelling while typing", which is off for a new app. Set it once,
+/// before the first window, and keep any later choice the user makes.
+#[cfg(target_os = "macos")]
+fn enable_spell_check() {
+    use objc2_foundation::{ns_string, NSUserDefaults};
+    let defaults = NSUserDefaults::standardUserDefaults();
+    let key = ns_string!("WebContinuousSpellCheckingEnabled");
+    if defaults.objectForKey(key).is_none() {
+        defaults.setBool_forKey(true, key);
+    }
+}
+
 fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    #[cfg(target_os = "macos")]
+    enable_spell_check();
     let data_dir = app.path().app_data_dir()?;
     let home = app.path().home_dir()?;
     fs::create_dir_all(&data_dir)?;

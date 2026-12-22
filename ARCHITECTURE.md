@@ -852,7 +852,7 @@ Not used, deliberately: a state library (React state and one small store per win
 | `tokio` (`fs`, `sync`, `time`) | 1.55.0 | Async file work and channels. Already in Tauri's tree. |
 | `notify` | 9.0.1 | Watching open files and the library through FSEvents. |
 | `security-framework` | 3.7.0 | Keychain access. Chosen over `keyring`, which wraps it and adds cross-platform code Writer doesn't need. |
-| `objc2-foundation` (`NSFileManager`, `NSURL`) | 0.3.2 | Move to Trash with the system's own call. Already in Tauri's tree through `wry`. |
+| `objc2-foundation` (`NSFileManager`, `NSURL`, `NSUserDefaults`) | 0.3.2 | Move to Trash with the system's own call, and turn on WebKit's spell check as you type, which is off by default in apps. Already in Tauri's tree through `wry`. |
 | `objc2-app-kit` (`NSWindow`, `NSButton`) | 0.3.2 | Hiding the traffic lights until the tab bar reveals (section 6). Already in Tauri's tree through `wry`. |
 | `tauri-plugin-updater` | 2.14.1 | Opt-in updates (section 6). Greg chose to include it. Driven from Rust, so no JavaScript package. |
 
