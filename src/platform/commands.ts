@@ -1,0 +1,258 @@
+// Typed wrappers around Tauri's `invoke`: the frontend's only way into Rust
+// (ARCHITECTURE.md, sections 6 and 7). Each group adds its own section.
+
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+// ---------------------------------------------------------------------------
+// AI (section 7). The JSON contract with `writer-ai`:
+// - Command arguments are camelCase in TypeScript; Tauri maps them to the
+//   snake_case Rust parameters.
+// - Every struct crossing the bridge is `#[serde(rename_all = "camelCase")]`.
+// - `AiEvent` is `#[serde(tag = "type", rename_all = "snake_case",
+//   rename_all_fields = "camelCase")]`, sent on the Tauri event `ai`.
+// ---------------------------------------------------------------------------
+
+/** A document's absolute path; "untitled:<window label>" before its first save. */
+export type DocKey = string;
+export type FeedbackId = string;
+
+/** What the writer did with a card. "never" is "Don't flag this kind of thing again". */
+export type CardDecision = "helpful" | "dismiss" | "never";
+
+export type ReviewerId = "claims" | "sources" | "citations" | "counterpoints" | "reasoning";
+
+export interface Source {
+  url: string;
+  title: string;
+  excerpt: string;
+  stance: "supports" | "contradicts";
+}
+
+/** One margin card, as kept in `feedback/<hash>.json` (section 9). */
+export interface Feedback {
+  id: FeedbackId;
+  reviewer: ReviewerId;
+  kind: string;
+  /** The exact plain-text words the card is about. */
+  quote: string;
+  /** Up to 32 characters of plain text before and after the quote. */
+  before: string;
+  after: string;
+  comment: string;
+  sources: Source[];
+  confidence: number;
+  status: "open" | "helpful" | "dismissed";
+  created: string;
+}
+
+export interface ReviewContext {
+  title: string;
+  /** Headings above the block, outermost first. */
+  headingPath: string[];
+  /** Markdown of the two blocks before and the one after, read-only. */
+  before: string[];
+  after: string[];
+}
+
+export interface ReviewRequest {
+  doc: DocKey;
+  blockId: string;
+  markdown: string;
+  /** The block's plain text (ProseMirror's textContent). */
+  text: string;
+  /** "sentence" runs sentence-scope reviewers only; "on_demand" ignores the hourly cap. */
+  trigger: "sentence" | "paragraph" | "on_demand";
+  context: ReviewContext;
+}
+
+export interface ProposalRequest {
+  doc: DocKey;
+  /** Chosen by the frontend; echoed back on the `proposal` event. */
+  requestId: number;
+  /** A preset ("tighten", "clarify", "grammar", "rephrase") or the writer's own words. */
+  instruction: string;
+  /** The blocks the selection touches. */
+  blocks: { id: string; markdown: string }[];
+  /** The selected plain text, when narrower than the blocks. */
+  selection: string | null;
+  /** "Show edit" on a card: the card the rewording should address. */
+  feedbackId: FeedbackId | null;
+  context: ReviewContext;
+}
+
+/** A rewrite of whole blocks; the frontend diffs it by sentence. */
+export interface Proposal {
+  id: string;
+  edits: { blockId: string; before: string; after: string }[];
+  /** A one-line explanation shown on the proposal bar. */
+  note: string | null;
+}
+
+export type PauseReason = "hourly_limit" | "daily_budget" | "offline" | "provider_backoff";
+
+export type ResearchPhase = "planning" | "researching" | "done" | "cancelled" | "failed";
+
+export interface ResearchQuestion {
+  id: string;
+  text: string;
+  state: "queued" | "running" | "done" | "failed";
+}
+
+export interface ResearchSource {
+  /** The number notes cite it by, unique across the dossier. */
+  n: number;
+  url: string;
+  title: string;
+  site: string;
+}
+
+export interface ResearchNote {
+  id: string;
+  questionId: string;
+  claim: string;
+  evidence: string;
+  quote: string | null;
+  /** The source's passage the note rests on. */
+  excerpt: string | null;
+  grounding: "read" | "snippet" | "unchecked" | "unmatched";
+  sources: number[];
+}
+
+export interface ResearchBudget {
+  searches: [used: number, limit: number];
+  scholarly: [used: number, limit: number];
+  pages: [used: number, limit: number];
+}
+
+/** A dossier as a whole; each `research` event carries the latest one. */
+export interface Dossier {
+  id: string;
+  question: string;
+  created: string;
+  phase: ResearchPhase;
+  questions: ResearchQuestion[];
+  notes: ResearchNote[];
+  sources: ResearchSource[];
+  budget: ResearchBudget;
+}
+
+export type AiEvent =
+  | { type: "feedback"; doc: DocKey; blockId: string; items: Feedback[] }
+  | { type: "feedback_removed"; doc: DocKey; ids: FeedbackId[] }
+  | { type: "proposal"; doc: DocKey; requestId: number; proposal: Proposal }
+  | { type: "proposal_failed"; doc: DocKey; requestId: number; message: string }
+  | { type: "status"; running: number; queued: number; paused: PauseReason | null }
+  | { type: "provider_error"; provider: string; message: string }
+  | { type: "research"; dossier: Dossier };
+
+export type ProviderKind =
+  | "anthropic"
+  | "openai"
+  | "openai_compatible"
+  | "chat_completions"
+  | "chatgpt_subscription"
+  | "claude_subscription";
+
+export interface ProviderInfo {
+  id: string;
+  kind: ProviderKind;
+  label: string;
+  baseUrl: string | null;
+  /** A key or sign-in token is in the Keychain. */
+  signedIn: boolean;
+  /** Nanocode's model list for this provider, small and fast ones first. */
+  models: string[];
+}
+
+export interface NewProvider {
+  kind: ProviderKind;
+  label: string;
+  baseUrl: string | null;
+  /** Goes straight to the Keychain; never stored in settings. */
+  apiKey: string | null;
+}
+
+export type SignInStart =
+  | { method: "device_code"; verificationUrl: string; userCode: string }
+  | { method: "browser"; url: string };
+
+export type MemoryKind = "requirement" | "preference" | "style" | "project";
+
+export interface MemoryInfo {
+  id: string;
+  kind: MemoryKind;
+  /** "personal" or "project:<top-level folder>". */
+  scope: string;
+  source: "written" | "decision" | "conversation";
+  updated: string;
+  /** The memory's first line. */
+  preview: string;
+}
+
+/** One line of `preferences/events.jsonl`; never any document text. */
+export interface DecisionEntry {
+  /** A reviewer id, or "edit" for a proposed edit's change kind. */
+  reviewer: string;
+  kind: string;
+  decision: "helpful" | "dismiss" | "never" | "accept" | "reject" | "remembered" | "later";
+  /** A hash of the document's path, so rules can count documents. */
+  doc: string;
+  /** Milliseconds since the epoch. */
+  at: number;
+}
+
+/** A confidence threshold raised by learned preferences (section 11). */
+export interface Threshold {
+  reviewer: string;
+  kind: string;
+  base: number;
+  current: number;
+}
+
+export const ai = {
+  submit: (request: ReviewRequest) => invoke<void>("ai_submit", { request }),
+  cancel: (doc: DocKey) => invoke<void>("ai_cancel", { doc }),
+  feedback: (doc: DocKey) => invoke<Feedback[]>("ai_feedback", { doc }),
+  decide: (doc: DocKey, id: FeedbackId, decision: CardDecision) =>
+    invoke<void>("ai_decide", { doc, id, decision }),
+  propose: (request: ProposalRequest) => invoke<void>("ai_propose", { request }),
+  /** Logs decisions made outside a card: proposal change kinds and "Remember this?" answers. */
+  record: (doc: DocKey, entries: Pick<DecisionEntry, "reviewer" | "kind" | "decision">[]) =>
+    invoke<void>("ai_record", { doc, entries }),
+  decisions: () => invoke<DecisionEntry[]>("ai_decisions"),
+  thresholds: () => invoke<Threshold[]>("ai_thresholds"),
+  resetThreshold: (reviewer: string, kind: string) =>
+    invoke<void>("ai_reset_threshold", { reviewer, kind }),
+
+  providers: () => invoke<ProviderInfo[]>("ai_providers"),
+  addProvider: (provider: NewProvider) => invoke<ProviderInfo>("ai_add_provider", { provider }),
+  removeProvider: (id: string) => invoke<void>("ai_remove_provider", { id }),
+  testProvider: (id: string) => invoke<{ ok: boolean; message: string }>("ai_test_provider", { id }),
+  signInStart: (kind: ProviderKind) => invoke<SignInStart>("ai_sign_in_start", { kind }),
+  signInFinish: (kind: ProviderKind, code: string) =>
+    invoke<ProviderInfo>("ai_sign_in_finish", { kind, code }),
+  /** Stores a web search service's key in the Keychain; null removes it. */
+  setSearchKey: (service: string, key: string | null) =>
+    invoke<void>("ai_set_search_key", { service, key }),
+
+  memoryList: () => invoke<MemoryInfo[]>("ai_memory_list"),
+  memoryOpen: (id: string) => invoke<void>("ai_memory_open", { id }),
+  memoryDelete: (id: string) => invoke<void>("ai_memory_delete", { id }),
+  memoryAdd: (memory: { kind: MemoryKind; scope: string; text: string; source: MemoryInfo["source"] }) =>
+    invoke<MemoryInfo>("ai_memory_add", { memory }),
+
+  researchStart: (question: string, context: ReviewContext & { selection: string | null }) =>
+    invoke<string>("ai_research_start", { question, context }),
+  researchCancel: (id: string) => invoke<void>("ai_research_cancel", { id }),
+  researchList: () => invoke<Dossier[]>("ai_research_list"),
+  researchGet: (id: string) => invoke<Dossier>("ai_research_get", { id }),
+  /** Writes the dossier into the library as Markdown; returns the new file's path. */
+  researchSave: (id: string, folder: string) => invoke<string>("ai_research_save", { id, folder }),
+};
+
+export type AiCommands = typeof ai;
+
+export function onAiEvent(cb: (event: AiEvent) => void): Promise<UnlistenFn> {
+  return listen<AiEvent>("ai", (e) => cb(e.payload));
+}
