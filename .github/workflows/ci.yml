@@ -14,6 +14,8 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the bundle step compares this push with the previous one
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -43,10 +45,28 @@ jobs:
       - name: cargo test
         working-directory: src-tauri
         run: cargo test --workspace --locked
+      # A prebuilt binary; compiling cargo-audit took about 90 s of every run.
+      - uses: taiki-e/install-action@v2.91.6
+        with:
+          tool: cargo-audit@0.23.0
       - name: cargo audit
         working-directory: src-tauri
+        run: cargo audit
+      # Bundling only catches problems in Rust, Tauri config or dependencies, so
+      # pushes that change none of them skip it. Pull requests, the weekly run
+      # and a branch's first push always bundle.
+      - name: Did Rust, Tauri or dependencies change?
+        id: native
+        env:
+          BEFORE: ${{ github.event.before }}
         run: |
-          cargo install cargo-audit --version 0.23.0 --locked
-          cargo audit
+          if [ "${{ github.event_name }}" != "push" ] || [ -z "$BEFORE" ] \
+             || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null \
+             || ! git diff --quiet "$BEFORE" HEAD -- src-tauri package.json package-lock.json .github; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          fi
       - name: Debug app bundle
+        if: steps.native.outputs.changed == 'true'
         run: npm run tauri build -- --debug --bundles app
