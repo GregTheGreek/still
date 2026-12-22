@@ -1,17 +1,50 @@
 import { baseKeymap, chainCommands, exitCode, setBlockType, toggleMark, wrapIn } from "prosemirror-commands";
+import { liftTarget } from "prosemirror-transform";
 import { redo, undo } from "prosemirror-history";
 import { undoInputRule } from "prosemirror-inputrules";
 import { keymap } from "prosemirror-keymap";
-import type { NodeType } from "prosemirror-model";
-import { TextSelection, type Command, type Plugin } from "prosemirror-state";
+import type { MarkType, Node } from "prosemirror-model";
+import { TextSelection, type Command, type EditorState, type Plugin } from "prosemirror-state";
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
-import { editLink } from "./link-popover";
+import { editLink, linkAt } from "./link-popover";
 import { schema } from "./schema";
 
-/** Turns the selected blocks into a list of `type`, or a task list. */
-function list(type: NodeType, task = false): Command {
+type ListKind = "bullet-list" | "ordered-list" | "task-list";
+
+/** The innermost list around the selection's start, and which kind it is. */
+function listAround(state: EditorState): { pos: number; node: Node; kind: ListKind } | null {
+  const { $from } = state.selection;
+  for (let d = $from.depth - 1; d > 0; d--) {
+    const node = $from.node(d);
+    if (node.type !== schema.nodes.bullet_list && node.type !== schema.nodes.ordered_list) continue;
+    const item = $from.node(d + 1);
+    const kind = node.type === schema.nodes.ordered_list ? "ordered-list" : item.attrs.checked === null ? "bullet-list" : "task-list";
+    return { pos: $from.before(d), node, kind };
+  }
+  return null;
+}
+
+/** Turns the selected blocks into a list of `kind`. In a list of that kind
+ *  it lifts the items out of it; in another kind of list it changes the
+ *  list's kind, rather than nesting a new list inside it. */
+function list(kind: ListKind): Command {
+  const type = kind === "ordered-list" ? schema.nodes.ordered_list : schema.nodes.bullet_list;
+  const task = kind === "task-list";
   return (state, dispatch) => {
-    if (!wrapInList(type)(state, dispatch && ((tr) => {
+    const around = listAround(state);
+    if (around?.kind === kind) return liftListItem(schema.nodes.list_item)(state, dispatch);
+    if (around) {
+      if (dispatch) {
+        const tr = state.tr.setNodeMarkup(around.pos, type, { tight: around.node.attrs.tight });
+        around.node.forEach((item, offset) => {
+          const checked = task ? (item.attrs.checked ?? false) : null;
+          if (item.attrs.checked !== checked) tr.setNodeMarkup(around.pos + 1 + offset, undefined, { ...item.attrs, checked });
+        });
+        dispatch(tr);
+      }
+      return true;
+    }
+    return wrapInList(type)(state, dispatch && ((tr) => {
       if (task) {
         // Mark each new item as an unticked task.
         const { from, to } = tr.selection;
@@ -21,10 +54,21 @@ function list(type: NodeType, task = false): Command {
         });
       }
       dispatch(tr);
-    }))) return false;
-    return true;
+    }));
   };
 }
+
+/** Wraps the selected blocks in a quote, or lifts them out of the one they are in. */
+const quote: Command = (state, dispatch) => {
+  const { $from, $to } = state.selection;
+  const range = $from.blockRange($to, (node) => node.type === schema.nodes.blockquote);
+  const target = range && liftTarget(range);
+  if (range && target != null) {
+    dispatch?.(state.tr.lift(range, target).scrollIntoView());
+    return true;
+  }
+  return wrapIn(schema.nodes.blockquote)(state, dispatch);
+};
 
 /** Typing Enter in an empty task item ends the list, as in any list; Enter
  *  in a task item starts another unticked task. */
@@ -71,13 +115,38 @@ export const formatCommands: Record<string, Command> = {
   strike: toggleMark(marks.strike),
   code: toggleMark(marks.code),
   paragraph: setBlockType(nodes.paragraph),
-  "bullet-list": list(nodes.bullet_list),
-  "ordered-list": list(nodes.ordered_list),
-  "task-list": list(nodes.bullet_list, true),
-  quote: wrapIn(nodes.blockquote),
+  "bullet-list": list("bullet-list"),
+  "ordered-list": list("ordered-list"),
+  "task-list": list("task-list"),
+  quote,
   link: editLink,
   ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((level) => [`heading-${level}`, heading(level)])),
 };
+
+const markNames: [string, MarkType][] = [
+  ["bold", marks.strong],
+  ["italic", marks.em],
+  ["strike", marks.strike],
+  ["code", marks.code],
+];
+
+/** Which Format commands describe the selection ("bold", "heading-2",
+ *  "task-list", "quote"…), and which of them would do something now. */
+export function formatState(state: EditorState): { active: Set<string>; available: Set<string> } {
+  const active = new Set<string>();
+  const { from, to, empty, $from } = state.selection;
+  for (const [name, mark] of markNames)
+    if (empty ? mark.isInSet(state.storedMarks ?? $from.marks()) : state.doc.rangeHasMark(from, to, mark)) active.add(name);
+  if (empty ? linkAt(state, from) : state.doc.rangeHasMark(from, to, marks.link)) active.add("link");
+  const block = $from.parent;
+  if (block.type === nodes.heading) active.add(`heading-${block.attrs.level}`);
+  if (block.type === nodes.paragraph) active.add("paragraph");
+  const around = listAround(state);
+  if (around) active.add(around.kind);
+  for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === nodes.blockquote) active.add("quote");
+  const available = new Set(Object.keys(formatCommands).filter((name) => formatCommands[name](state)));
+  return { active, available };
+}
 
 /** ARCHITECTURE.md §4's key bindings, besides focus and typewriter mode,
  *  which the window handles. `Mod` is ⌘ on macOS. */

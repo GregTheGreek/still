@@ -271,6 +271,62 @@ describe("writing modes", () => {
     expect(editor.markdown()).toBe("### Title\n");
     expect(editor.format("no-such-thing")).toBe(false);
   });
+
+  it("onChange says whether a key made the change", () => {
+    const changes: boolean[] = [];
+    const place = document.createElement("div");
+    document.body.append(place);
+    editor = createEditor(place, { onChange: (_, typed) => changes.push(typed) });
+    editor.setText("Title\n", 1);
+    editor.format("heading-2");
+    const key = { key: "0", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true };
+    editor.view.dom.dispatchEvent(new KeyboardEvent("keydown", key));
+    expect(changes).toEqual([false, true]);
+    expect(editor.markdown()).toBe("Title\n");
+  });
+
+  it("a list command changes another kind of list, and lifts items out of its own kind", () => {
+    open("- a\n- b", 3);
+    editor.format("ordered-list");
+    expect(md()).toBe("1. a\n2. b\n");
+    editor.format("task-list");
+    expect(md()).toBe("- [ ] a\n- [ ] b\n");
+    editor.format("bullet-list");
+    expect(md()).toBe("- a\n- b\n");
+    editor.format("bullet-list");
+    expect(md()).toBe("a\n\n- b\n");
+  });
+
+  it("the quote command wraps a paragraph and lifts it back out", () => {
+    open("One\n\nTwo", 1);
+    editor.format("quote");
+    expect(md()).toBe("> One\n\nTwo\n");
+    editor.format("quote");
+    expect(md()).toBe("One\n\nTwo\n");
+  });
+
+  it("formatState names the selection's formats and the commands that apply", () => {
+    open("> - [ ] some **bold** [link](https://x.y)");
+    const at = (text: string) => {
+      const { view } = editor;
+      let pos = 0;
+      view.state.doc.descendants((node, p) => {
+        const i = node.isText ? node.text!.indexOf(text) : -1;
+        if (i >= 0 && !pos) pos = p + i + 1;
+      });
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos)));
+      return editor.formatState();
+    };
+    const bold = at("bold");
+    expect([...bold.active].sort()).toEqual(["bold", "paragraph", "quote", "task-list"]);
+    expect(bold.available.has("link")).toBe(false);
+    const link = at("link");
+    expect(link.active.has("link")).toBe(true);
+    expect(link.active.has("bold")).toBe(false);
+    expect(link.available.has("link")).toBe(true);
+    open("## Title", 3);
+    expect([...editor.formatState().active]).toEqual(["heading-2"]);
+  });
 });
 
 describe("stats", () => {

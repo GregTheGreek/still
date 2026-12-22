@@ -14,7 +14,7 @@ import { typewriterPlugin } from "./typewriter-plugin";
 import { headingMarkers } from "./heading-marker-plugin";
 import { defaultModes, MODES_CHANGED, type Modes } from "./modes";
 import { countText, docText, LARGE_DOCUMENT_WORDS, type Stats } from "./stats";
-import { formatCommands } from "./keymap";
+import { formatCommands, formatState } from "./keymap";
 import { KeystrokeTimer } from "./perf-overlay";
 import { lastTransaction, styleCheckPlugin, type CheckStyle } from "./style-check";
 import { linkPopover } from "./link-popover";
@@ -23,8 +23,10 @@ import { parseMarkdown } from "./markdown";
 import { blockMarkdown, openMarkdown, writeMarkdown, type Source } from "./source-preserving";
 
 export interface EditorOptions {
-  /** Called with the file contents after every change to the document. */
-  onChange?(markdown: string): void;
+  /** Called with the file contents after every change to the document;
+   *  `typed` is whether a key in the editor made the change, rather than
+   *  the pointer, a menu or the program. */
+  onChange?(markdown: string, typed: boolean): void;
   /** Called when the selection or the document changes. */
   onSelection?(): void;
   /** Whether smart quotes and dashes are on; read as the writer types. */
@@ -56,17 +58,27 @@ export interface Editor extends EditorHandle {
   modes(): Modes;
   /** Runs a Format menu command: "bold", "heading-2", "task-list", "link"… */
   format(name: string): boolean;
+  /** The Format commands that describe the selection, and those that would
+   *  do something now; names as for `format`. */
+  formatState(): { active: Set<string>; available: Set<string> };
   /** Inserts an image at the caret; `src` is relative to the document's folder. */
   insertImage(src: string, alt?: string): void;
   focus(): void;
   destroy(): void;
 }
 
+/** How soon after a key a change still counts as typed: input reaches the
+ *  document a few milliseconds after its key. */
+const TYPED_MS = 300;
+
 /** Mounts a ProseMirror editor in `parent`. React never re-renders it. */
 export function createEditor(parent: HTMLElement, options: EditorOptions = {}): Editor {
   let source: Source | null = null;
   let modes: Modes = { ...defaultModes };
   const timer = new KeystrokeTimer();
+  // When a key last went down in the editor, or the browser last reported typed input.
+  let lastKey = -Infinity;
+  const keyed = () => ((lastKey = performance.now()), false);
   const own = [
     buildInputRules(options.smartPunctuation ?? (() => true)),
     ...buildKeymap(),
@@ -82,8 +94,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     new Plugin({
       props: {
         handleDOMEvents: {
-          keydown: () => (timer.start(), false),
-          beforeinput: () => (timer.start(), false),
+          keydown: () => (timer.start(), keyed()),
+          beforeinput: () => (timer.start(), keyed()),
+          compositionend: keyed,
           keyup: () => (timer.cancel(), false),
         },
       },
@@ -116,7 +129,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       if (docChanged) timer.finish();
       for (const cb of changeListeners) cb(tr);
       if (docChanged) {
-        options.onChange?.(handle.markdown());
+        options.onChange?.(handle.markdown(), performance.now() - lastKey < TYPED_MS);
         for (const idle of idleListeners) {
           if (idle.timer) clearTimeout(idle.timer);
           idle.timer = setTimeout(() => {
@@ -196,7 +209,6 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       else if (docStats && docStats.stats.words > LARGE_DOCUMENT_WORDS) {
         // A long document: keep the last count until typing pauses.
         if (recount) clearTimeout(recount);
-      timer.destroy();
         recount = setTimeout(() => {
           recount = null;
           docStats = { doc: view.state.doc, stats: countText(docText(view.state.doc)) };
@@ -218,6 +230,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       view.focus();
       return command(view.state, view.dispatch, view);
     },
+    formatState: () => formatState(view.state),
     insertImage(src, alt) {
       insertImage(src, alt)(view.state, view.dispatch);
       view.focus();
