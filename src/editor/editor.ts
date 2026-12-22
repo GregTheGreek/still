@@ -5,7 +5,9 @@ import { EditorState, TextSelection, type Plugin, type Transaction } from "prose
 import { EditorView } from "prosemirror-view";
 import { blockIds } from "./blocks";
 import type { Block, EditorHandle } from "./editor-handle";
+import { buildInputRules } from "./input-rules";
 import { buildKeymap } from "./keymap";
+import { taskItems } from "./task-items";
 import { parseMarkdown } from "./markdown";
 import { blockMarkdown, openMarkdown, writeMarkdown, type Source } from "./source-preserving";
 
@@ -14,6 +16,8 @@ export interface EditorOptions {
   onChange?(markdown: string): void;
   /** Called when the selection or the document changes. */
   onSelection?(): void;
+  /** Whether smart quotes and dashes are on; read as the writer types. */
+  smartPunctuation?: () => boolean;
   /** Plugins of the window's own (writing modes, the style check). */
   plugins?: Plugin[];
 }
@@ -33,7 +37,13 @@ export interface Editor extends EditorHandle {
 /** Mounts a ProseMirror editor in `parent`. React never re-renders it. */
 export function createEditor(parent: HTMLElement, options: EditorOptions = {}): Editor {
   let source: Source | null = null;
-  const own = [...buildKeymap(), history({ newGroupDelay: 500 }), ...(options.plugins ?? [])];
+  const own = [
+    buildInputRules(options.smartPunctuation ?? (() => true)),
+    ...buildKeymap(),
+    history({ newGroupDelay: 500 }),
+    taskItems,
+    ...(options.plugins ?? []),
+  ];
   const added: Plugin[] = [];
   const changeListeners = new Set<(tr: Transaction) => void>();
   const idleListeners = new Set<{ ms: number; cb: () => void; timer: ReturnType<typeof setTimeout> | null }>();

@@ -1,0 +1,244 @@
+// @vitest-environment happy-dom
+import { afterEach, describe, expect, it } from "vitest";
+import { TextSelection } from "prosemirror-state";
+import { createEditor, type Editor } from "./editor";
+
+const mac = /Mac/.test(navigator.platform);
+let editor: Editor;
+afterEach(() => editor?.destroy());
+
+function open(markdown: string, caret?: number, smart = true) {
+  const place = document.createElement("div");
+  document.body.append(place);
+  editor = createEditor(place, { smartPunctuation: () => smart });
+  editor.setText(markdown && !markdown.endsWith("\n") ? markdown + "\n" : markdown, caret ?? 0);
+  if (caret === undefined) end();
+  return editor;
+}
+
+/** Puts the caret at the end of the document. */
+function end() {
+  const { view } = editor;
+  view.dispatch(view.state.tr.setSelection(TextSelection.atEnd(view.state.doc)));
+}
+
+/** Types `text` one character at a time, as the browser would. */
+function type(text: string) {
+  const { view } = editor;
+  for (const ch of text) {
+    const { from, to } = view.state.selection;
+    if (!view.someProp("handleTextInput", (f) => f(view, from, to, ch, () => view.state.tr.insertText(ch, from, to))))
+      view.dispatch(view.state.tr.insertText(ch, from, to));
+  }
+}
+
+/** Presses a key; `mod` is ⌘ on macOS and Ctrl elsewhere, as the keymap reads it. */
+function press(key: string, mods: { mod?: boolean; shift?: boolean } = {}) {
+  const { view } = editor;
+  const event = new KeyboardEvent("keydown", {
+    key,
+    shiftKey: !!mods.shift,
+    metaKey: !!mods.mod && mac,
+    ctrlKey: !!mods.mod && !mac,
+    bubbles: true,
+    cancelable: true,
+  });
+  const handled = view.someProp("handleKeyDown", (f) => f(view, event));
+  if (!handled && key === "Enter") view.dispatch(view.state.tr.split(view.state.selection.from));
+  if (!handled && key === "Backspace") {
+    const { from, to } = view.state.selection;
+    view.dispatch(view.state.tr.delete(from === to ? from - 1 : from, to));
+  }
+}
+
+const md = () => editor.markdown();
+
+describe("input rules", () => {
+  it.each([
+    ["# ", "# Title\n"],
+    ["### ", "### Title\n"],
+    ["> ", "> Title\n"],
+    ["- ", "- Title\n"],
+    ["* ", "* Title\n"],
+    ["+ ", "+ Title\n"],
+    ["1. ", "1. Title\n"],
+    ["3) ", "3) Title\n"],
+    ["- [ ] ", "- [ ] Title\n"],
+    ["- [x] ", "- [x] Title\n"],
+  ])("%j at the start of a line makes structure", (markup, expected) => {
+    open("");
+    type(markup + "Title");
+    expect(md()).toBe(expected);
+  });
+
+  it.each([
+    ["**bold**", "strong", "**bold**"],
+    ["__bold__", "strong", "__bold__"],
+    ["*em*", "em", "*em*"],
+    ["_em_", "em", "_em_"],
+    ["~~gone~~", "strike", "~~gone~~"],
+    ["`code`", "code", "`code`"],
+  ])("%j becomes a %s mark and saves as typed", (typed, mark, saved) => {
+    open("");
+    type("Some " + typed);
+    const para = editor.view.state.doc.firstChild!;
+    expect(para.lastChild!.marks.map((m) => m.type.name)).toEqual([mark]);
+    expect(para.lastChild!.text).toBe(typed.replace(/[*_~`]/g, ""));
+    expect(md()).toBe(`Some ${saved}\n`);
+  });
+
+  it("leaves a lone asterisk and snake_case alone", () => {
+    open("");
+    type("2 * 3 and snake_case_name");
+    expect(editor.view.state.doc.firstChild!.firstChild!.marks).toEqual([]);
+  });
+
+  it("Backspace right after a rule gives back the typed characters", () => {
+    open("");
+    type("## ");
+    expect(editor.view.state.doc.firstChild!.type.name).toBe("heading");
+    press("Backspace");
+    expect(editor.view.state.doc.firstChild!.type.name).toBe("paragraph");
+    expect(editor.view.state.doc.textContent).toBe("## ");
+  });
+
+  it("smart punctuation follows its setting", () => {
+    open("");
+    type('"Hi" -- it\'s');
+    expect(editor.view.state.doc.textContent).toBe("“Hi” — it’s");
+    open("", undefined, false);
+    type('"Hi" -- it\'s');
+    expect(editor.view.state.doc.textContent).toBe('"Hi" -- it\'s');
+  });
+
+  it("```lang then Enter makes a code block; --- then Enter a rule", () => {
+    open("");
+    type("```js");
+    press("Enter");
+    type("let a = 1;");
+    expect(md()).toBe("```js\nlet a = 1;\n```\n");
+    open("Above");
+    press("Enter");
+    type("---");
+    press("Enter");
+    type("Below");
+    expect(md()).toBe("Above\n\n---\n\nBelow\n");
+  });
+});
+
+describe("keys", () => {
+  it.each([
+    ["b", {}, "**word**"],
+    ["i", {}, "*word*"],
+    ["x", { shift: true }, "~~word~~"],
+    ["e", {}, "`word`"],
+  ])("Mod-%s marks the selection", (key, mods, expected) => {
+    open("A word here", 0);
+    const { view } = editor;
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 3, 7)));
+    press(key, { mod: true, ...mods });
+    expect(md()).toBe(`A ${expected} here\n`);
+  });
+
+  it("Mod-1 to Mod-6 set the heading level and Mod-0 goes back", () => {
+    open("Title");
+    press("2", { mod: true });
+    expect(md()).toBe("## Title\n");
+    press("6", { mod: true });
+    expect(md()).toBe("###### Title\n");
+    press("0", { mod: true });
+    expect(md()).toBe("Title\n");
+  });
+
+  it("Shift-Mod-8, 7 and 9 make bullet, numbered and task lists; Shift-Mod-. a quote", () => {
+    open("Item");
+    press("8", { mod: true, shift: true });
+    expect(md()).toBe("- Item\n");
+    open("Item");
+    press("7", { mod: true, shift: true });
+    expect(md()).toBe("1. Item\n");
+    open("Item");
+    press("9", { mod: true, shift: true });
+    expect(md()).toBe("- [ ] Item\n");
+    open("Item");
+    press(".", { mod: true, shift: true });
+    expect(md()).toBe("> Item\n");
+  });
+
+  it("Enter continues a list and a task list, and leaves it on an empty item", () => {
+    open("- one");
+    press("Enter");
+    type("two");
+    expect(md()).toBe("- one\n- two\n");
+    press("Enter");
+    press("Enter");
+    type("after");
+    expect(md()).toBe("- one\n- two\n\nafter\n");
+    open("- [x] done");
+    press("Enter");
+    type("next");
+    expect(md()).toBe("- [x] done\n- [ ] next\n");
+  });
+
+  it("Tab and Shift-Tab indent and outdent a list item", () => {
+    open("- one\n- two");
+    press("Tab");
+    expect(md()).toBe("- one\n  - two\n");
+    press("Tab", { shift: true });
+    expect(md()).toBe("- one\n- two\n");
+  });
+
+  it("Mod-z undoes and Shift-Mod-z redoes", () => {
+    open("Text");
+    type(" more");
+    press("z", { mod: true });
+    expect(md()).toBe("Text\n");
+    press("z", { mod: true, shift: true });
+    expect(md()).toBe("Text more\n");
+  });
+});
+
+describe("task items", () => {
+  it("ticking the checkbox toggles the task, as one undo step", () => {
+    open("- [ ] open\n- [x] done\n");
+    const boxes = editor.view.dom.querySelectorAll<HTMLInputElement>("input.task-box");
+    expect([...boxes].map((b) => b.checked)).toEqual([false, true]);
+    boxes[0].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    expect(md()).toBe("- [x] open\n- [x] done\n");
+    press("z", { mod: true });
+    expect(md()).toBe("- [ ] open\n- [x] done\n");
+  });
+});
+
+describe("EditorHandle", () => {
+  it("replaceBlocks swaps blocks in one undo step", () => {
+    open("# Title\n\nFirst.\n\nSecond.\n");
+    const [, first] = editor.blocks();
+    editor.replaceBlocks(first.from, first.to, "Replaced *here*.\n\nAnd added.");
+    expect(md()).toBe("# Title\n\nReplaced *here*.\n\nAnd added.\n\nSecond.\n");
+    press("z", { mod: true });
+    expect(md()).toBe("# Title\n\nFirst.\n\nSecond.\n");
+  });
+
+  it("blocks carry ids, kinds, Markdown and ranges", () => {
+    open("# Notes\n\nThe cat sat. It was warm.\n\nThe cat sat. It was warm.\n");
+    const blocks = editor.blocks();
+    expect(blocks.map((b) => [b.id, b.kind, b.markdown])).toEqual([
+      ["ra51", "heading", "# Notes"],
+      ["37em", "paragraph", "The cat sat. It was warm."],
+      ["37em-2", "paragraph", "The cat sat. It was warm."],
+    ]);
+    const doc = editor.view.state.doc;
+    expect(doc.slice(blocks[1].from, blocks[1].to).content.firstChild).toBe(doc.child(1));
+  });
+
+  it("onIdle fires once after the document settles", async () => {
+    open("Text");
+    let calls = 0;
+    editor.onIdle(20, () => calls++);
+    type("abc");
+    expect(calls).toBe(0);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(calls).toBe(1);
+  });
+});

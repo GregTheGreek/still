@@ -93,7 +93,7 @@
   color: var(--color-ink-faint);
 }
 
-.writer-editor li > * + * {
+.writer-editor .li-content > * + * {
   margin-top: 0.6em;
 }
 
@@ -107,7 +107,18 @@
   position: relative;
 }
 
-.writer-editor li.task-item[data-checked="true"] > p {
+.writer-editor .task-box {
+  position: absolute;
+  left: -1.5em;
+  top: 0.32em;
+  width: 0.9em;
+  height: 0.9em;
+  margin: 0;
+  accent-color: var(--color-ink-faint);
+  cursor: pointer;
+}
+
+.writer-editor li.task-item[data-checked="true"] > .li-content > p {
   color: var(--color-ink-faint);
   text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--color-ink) 30%, transparent);
