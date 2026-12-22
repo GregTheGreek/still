@@ -164,7 +164,11 @@ pub fn title_of(path: &Path) -> String {
 // Search ------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase", tag = "kind")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum SearchEvent {
     /// `line` and `lineNumber` are absent for a match on the file name.
     Hit {

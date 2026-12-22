@@ -66,6 +66,7 @@ pub fn open_window(app: &AppHandle, doc: WindowDoc) -> tauri::Result<String> {
         state.windows.lock().unwrap().remove(&label);
         return Err(e);
     }
+    persist(app);
     Ok(label)
 }
 
@@ -76,7 +77,7 @@ pub fn open_settings(app: &AppHandle, tab: Option<&str>) -> tauri::Result<()> {
     }
     if let Some(w) = app.get_webview_window(SETTINGS_LABEL) {
         if let Some(tab) = tab {
-            let _ = w.emit("menu-action", format!("tab:{tab}"));
+            let _ = app.emit_to(SETTINGS_LABEL, "menu-action", format!("tab:{tab}"));
         }
         return w.set_focus();
     }

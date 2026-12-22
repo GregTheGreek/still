@@ -1,8 +1,180 @@
 // Typed wrappers around Tauri's `invoke`: the frontend's only way into Rust
 // (ARCHITECTURE.md, sections 6 and 7). Each group adds its own section.
 
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+
+// ---------------------------------------------------------------------------
+// Files, library, settings and windows (sections 5 and 6). Every path must be
+// inside the library folder; commands refuse others with `OutsideLibrary`.
+// Commands reject with a `CommandError`.
+// ---------------------------------------------------------------------------
+
+export interface CommandError {
+  kind: "Conflict" | "NotFound" | "OutsideLibrary" | "Exists" | "Invalid" | "Io";
+  message: string;
+}
+
+export function isCommandError(e: unknown, kind?: CommandError["kind"]): e is CommandError {
+  return (
+    typeof e === "object" && e !== null && "kind" in e && "message" in e &&
+    (kind === undefined || (e as CommandError).kind === kind)
+  );
+}
+
+/** A message to show the writer for any rejected command. */
+export function errorMessage(e: unknown): string {
+  if (isCommandError(e)) return e.message;
+  return e instanceof Error ? e.message : String(e);
+}
+
+export interface DocumentFile {
+  path: string;
+  text: string;
+  /** Modification time in microseconds since the epoch; pass it back to `save`. */
+  mtime: number;
+  /** The file isn't UTF-8: `text` is a lossy copy and must not be saved. */
+  readOnly: boolean;
+}
+
+export interface DocumentEntry {
+  name: string;
+  path: string;
+  /** The first line, without Markdown markers; may be empty. */
+  title: string;
+  /** Milliseconds since the epoch. */
+  modified: number;
+}
+
+/** Folders by name, then documents newest first. */
+export interface FolderEntry {
+  name: string;
+  path: string;
+  folders: FolderEntry[];
+  documents: DocumentEntry[];
+}
+
+export type SearchEvent =
+  | {
+      kind: "hit";
+      path: string;
+      name: string;
+      title: string;
+      /** Null for a match on the file name. */
+      line: string | null;
+      lineNumber: number | null;
+    }
+  | { kind: "done"; truncated: boolean };
+
+export interface WritingSettings {
+  font: "mono" | "sans" | "serif";
+  size: number;
+  width: "narrow" | "medium" | "wide";
+  smartPunctuation: boolean;
+  focusUnit: "sentence" | "paragraph";
+  typewriterHeight: number;
+  theme: "system" | "light" | "dark";
+}
+
+/** `settings.json`. Each group owns its section; `ai` belongs to section 7. */
+export interface Settings {
+  version: number;
+  writing: WritingSettings;
+  library: { folder: string };
+  updates: { automatic: boolean };
+  ai?: { enabled?: boolean; [key: string]: unknown };
+}
+
+/** A nested partial of `Settings`, for `settings.set`. */
+export type SettingsPatch = {
+  [K in keyof Settings]?: Settings[K] extends object ? Partial<Settings[K]> : Settings[K];
+};
+
+export interface UpdateInfo {
+  version: string;
+  notes: string | null;
+}
+
+export type WindowInit =
+  | {
+      kind: "document";
+      /** Null for a new, untitled document. */
+      path: string | null;
+      caret: number;
+      autoName: boolean;
+      /** Where a new document in this window is created. */
+      folder: string;
+      /** First launch: show where the library is and offer another folder. */
+      welcome: boolean;
+      /** Text left unsaved at the last quit because of a conflict. */
+      unsaved: string | null;
+    }
+  | { kind: "settings"; tab: string; version: string };
+
+export const files = {
+  open: (path: string) => invoke<DocumentFile>("open_document", { path }),
+  /** Atomic write. With `expectedMtime`, rejects with `Conflict` when the file changed on disk. */
+  save: (path: string, text: string, expectedMtime: number | null) =>
+    invoke<{ mtime: number }>("save_document", { path, text, expectedMtime }),
+  /** Creates an empty file named after `firstLine`; returns its path. */
+  create: (folder: string, firstLine: string) =>
+    invoke<string>("create_document", { folder, firstLine }),
+  /** Rejects with `Exists` when the name is taken. Returns the new path. */
+  rename: (path: string, newName: string) => invoke<string>("rename_document", { path, newName }),
+  /** Renames an automatically named document after its first line (adds -2… when taken). */
+  retitle: (path: string, firstLine: string) =>
+    invoke<string>("retitle_document", { path, firstLine }),
+  move: (path: string, folder: string) => invoke<string>("move_document", { path, folder }),
+  trash: (path: string) => invoke<void>("trash_document", { path }),
+  /** Copies an image next to the document, into `images/`; returns the relative path. */
+  copyImage: (docPath: string, srcPath: string) =>
+    invoke<string>("copy_image", { docPath, srcPath }),
+};
+
+export const library = {
+  list: () => invoke<FolderEntry>("list_library"),
+  /** Streams hits to `onEvent`, ending with `done`. A new search stops the previous one. */
+  search: (query: string, onEvent: (e: SearchEvent) => void) => {
+    const channel = new Channel<SearchEvent>();
+    channel.onmessage = onEvent;
+    return invoke<void>("search_library", { query, onEvent: channel });
+  },
+  /** Copies files from elsewhere (and their relative images) into `folder`; returns the copies. */
+  import: (paths: string[], folder: string) => invoke<string[]>("import_files", { paths, folder }),
+  /** Shows the Import panel; returns the picked files, or none. */
+  chooseImportFiles: () => invoke<string[]>("choose_import_files"),
+  chooseFolder: (title: string) => invoke<string | null>("choose_folder", { title }),
+  createFolder: (parent: string, name: string) => invoke<string>("create_folder", { parent, name }),
+  revealInFinder: (path: string) => invoke<void>("reveal_in_finder", { path }),
+  /** Moves the library: copy, verify, then the old folder goes to the Trash. */
+  setFolder: (path: string) => invoke<Settings>("set_library_folder", { path }),
+};
+
+export const settings = {
+  get: () => invoke<Settings>("get_settings"),
+  /** Merges `patch`, saves, and broadcasts `settings-changed`. */
+  set: (patch: SettingsPatch) => invoke<Settings>("set_settings", { patch }),
+  /** Null when Writer is up to date. */
+  checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
+  /** Installs the update the last check found; it takes effect on the next launch. */
+  installUpdate: () => invoke<void>("install_update"),
+};
+
+export const windows = {
+  init: () => invoke<WindowInit>("window_init"),
+  /** Tells Rust what this window shows, for windows.json and change events. */
+  setDocument: (doc: { path: string | null; caret: number; autoName: boolean; folder: string | null }) =>
+    invoke<void>("set_window_document", doc),
+  /** Opens a document in its own window (or focuses it); null opens an untitled one. */
+  open: (path: string | null, folder: string | null = null) =>
+    invoke<void>("open_window", { path, folder }),
+  /** Focuses another window showing `path`; false when there is none. */
+  focusDocument: (path: string) => invoke<boolean>("focus_document_window", { path }),
+  openSettings: (tab: string | null = null) => invoke<void>("open_settings", { tab }),
+  /** Answers `app-will-quit` once this window has saved; `unsaved` is text a conflict kept from saving. */
+  readyToQuit: (caret: number | null, unsaved: string | null) =>
+    invoke<void>("ready_to_quit", { caret, unsaved }),
+};
 
 // ---------------------------------------------------------------------------
 // AI (section 7). The JSON contract with `writer-ai`:

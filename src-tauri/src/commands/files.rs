@@ -21,6 +21,9 @@ pub struct Moved {
     pub from: String,
     /// `None` when the document went to the Trash.
     pub to: Option<String>,
+    /// True for a rename the writer chose; the name then stops following
+    /// the first line.
+    pub renamed: bool,
 }
 
 #[tauri::command]
@@ -58,7 +61,7 @@ pub fn create_document(
 }
 
 /// Moves the feedback file, repoints windows and tells every window.
-fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) {
+fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>, renamed: bool) {
     if let Some(to) = to {
         if let Err(e) = files::move_feedback(&state.feedback_dir(), from, to) {
             eprintln!("Writer: couldn't move feedback: {e}");
@@ -74,6 +77,7 @@ fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) {
         Moved {
             from: from.to_string_lossy().into_owned(),
             to: to.map(|p| p.to_string_lossy().into_owned()),
+            renamed,
         },
     );
     windows::persist(app);
@@ -88,7 +92,7 @@ pub fn rename_document(
 ) -> CmdResult<String> {
     let from = state.inside(&path)?;
     let to = files::rename_document(&from, &new_name)?;
-    moved(&app, &state, &from, Some(&to));
+    moved(&app, &state, &from, Some(&to), true);
     Ok(to.to_string_lossy().into_owned())
 }
 
@@ -103,7 +107,7 @@ pub fn retitle_document(
     let from = state.inside(&path)?;
     let to = files::retitle_document(&from, &first_line)?;
     if to != from {
-        moved(&app, &state, &from, Some(&to));
+        moved(&app, &state, &from, Some(&to), false);
     }
     Ok(to.to_string_lossy().into_owned())
 }
@@ -119,7 +123,7 @@ pub fn move_document(
     let folder = state.inside(&folder)?;
     let to = files::move_document(&from, &folder)?;
     if to != from {
-        moved(&app, &state, &from, Some(&to));
+        moved(&app, &state, &from, Some(&to), false);
     }
     Ok(to.to_string_lossy().into_owned())
 }
@@ -135,7 +139,7 @@ pub fn trash_document(app: AppHandle, state: State<'_, AppState>, path: String) 
         ));
     }
     trash::trash(&path)?;
-    moved(&app, &state, &path, None);
+    moved(&app, &state, &path, None, false);
     Ok(())
 }
 

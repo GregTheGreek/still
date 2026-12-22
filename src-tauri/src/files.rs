@@ -107,15 +107,17 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Saves `text` over `path`. With `expected_mtime`, fails with `Conflict`
-/// when the file on disk has a different modification time; without it the
-/// save always writes (used for "Keep mine" and for saving a deleted file
-/// again).
+/// when the file on disk has a different modification time, and with
+/// `NotFound` when it is gone; without it the save always writes (used for
+/// "Keep mine" and for saving a deleted file again).
 pub fn save_document(path: &Path, text: &str, expected_mtime: Option<u64>) -> CmdResult<u64> {
     if let Some(expected) = expected_mtime {
         match mtime_of(path) {
             Ok(actual) if actual != expected => return Err(CommandError::Conflict),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(CommandError::Conflict)
+                return Err(CommandError::NotFound(
+                    "The file was deleted or moved away.".into(),
+                ))
             }
             Err(e) => return Err(e.into()),
             Ok(_) => {}
@@ -396,12 +398,13 @@ mod tests {
             Err(CommandError::Conflict)
         ));
         assert_eq!(fs::read_to_string(&p).unwrap(), "theirs");
-        // A deleted file is also a conflict when the window expects it to exist.
+        // A deleted file is reported as gone, and isn't written back.
         fs::remove_file(&p).unwrap();
         assert!(matches!(
             save_document(&p, "mine", Some(after_save)),
-            Err(CommandError::Conflict)
+            Err(CommandError::NotFound(_))
         ));
+        assert!(!p.exists());
     }
 
     #[test]

@@ -23,3 +23,18 @@ body {
   background: var(--color-paper);
   -webkit-font-smoothing: antialiased;
 }
+
+/* An explicit theme from Settings › Writing overrides the system's. */
+:root[data-theme="light"] {
+  --color-paper: #fbfbfa;
+  --color-ink: #1d1d1f;
+  --color-ink-faint: #9a9a9e;
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --color-paper: #1b1b1d;
+  --color-ink: #e6e6e3;
+  --color-ink-faint: #6e6e73;
+  color-scheme: dark;
+}

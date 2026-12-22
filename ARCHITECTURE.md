@@ -351,20 +351,25 @@ The frontend's only way into Rust. Names and payloads, with `src/platform/comman
 
 | Command | Does |
 |---|---|
-| `open_document(path)` → `{ path, text, mtime }` | Read a file. |
-| `save_document(path, text, expectedMtime)` → `{ mtime }` | Atomic write; fails with `Conflict` if the file changed on disk since `expectedMtime`. |
+| `open_document(path)` → `{ path, text, mtime, readOnly }` | Read a file. `readOnly` is set for a file that isn't UTF-8. |
+| `save_document(path, text, expectedMtime)` → `{ mtime }` | Atomic write; fails with `Conflict` if the file changed on disk since `expectedMtime`, or `NotFound` if it is gone. A null `expectedMtime` always writes (Keep mine, Save it again). |
 | `create_document(folder, firstLine)` → `path` | Pick a free name and create the file. |
 | `rename_document(path, newName)`, `move_document(path, folder)`, `trash_document(path)` | File operations; they also move the document's feedback file. |
+| `retitle_document(path, firstLine)` → path | Rename an automatically named document after its first line. |
 | `list_library()` → tree | Folders and documents with titles and dates. |
 | `import_files(paths, folder)` → paths | Copy files from elsewhere, with their relative images, into the library. |
-| `set_library_folder(path)` | Move the library (copy, verify, remove the old one). |
+| `set_library_folder(path)` | Move the library (copy, verify, then move the old folder to the Trash). |
+| `choose_import_files()`, `choose_folder(title)` | Native panels, opened from Rust. |
+| `create_folder(parent, name)`, `reveal_in_finder(path)` | Sidebar folder actions. |
 | `search_library(query)` → streamed hits | Sidebar search over a Tauri `Channel`. |
 | `copy_image(docPath, srcPath)` → relative path | For pasted and dropped images. |
 | `get_settings()`, `set_settings(patch)` | Read and change settings. |
+| `check_for_update()`, `install_update()` | The opt-in updater (Settings › About). |
+| `window_init()`, `set_window_document(...)`, `open_window(path, folder)`, `focus_document_window(path)`, `open_settings(tab)`, `ready_to_quit(caret, unsaved)` | What each window shows, for `windows.json`, routing file events and saving before quit. |
 | `check_style(text, language)` → findings | Style check for one paragraph (section 4). |
 | `ai_*` | Section 7. |
 
-Events from Rust: `document-changed-on-disk`, `library-changed`, `settings-changed`, `menu-action`, and the AI events in section 7.
+Events from Rust: `document-changed-on-disk`, `document-moved`, `library-changed`, `settings-changed`, `menu-action`, `app-will-quit`, `update-available`, and the AI events in section 7.
 
 ## 7. The AI subsystem
 

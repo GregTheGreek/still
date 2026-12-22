@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "Windows get only events and window control. File access goes through Writer's own commands (ARCHITECTURE.md section 6).",
   "windows": ["*"],
-  "permissions": ["core:event:default", "core:window:default", "core:window:allow-start-dragging"]
+  "permissions": ["core:event:default", "core:window:default", "core:window:allow-start-dragging", "core:window:allow-destroy"]
 }

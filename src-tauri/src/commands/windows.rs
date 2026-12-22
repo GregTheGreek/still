@@ -2,14 +2,18 @@
 //! the handshake that lets every window save before Writer quits.
 
 use serde::Serialize;
-use tauri::{AppHandle, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::error::CmdResult;
 use crate::state::{AppState, WindowDoc};
 use crate::windows::{self, SETTINGS_LABEL};
 
 #[derive(Serialize)]
-#[serde(rename_all = "camelCase", tag = "kind")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum WindowInit {
     Document {
         path: Option<String>,
@@ -17,9 +21,11 @@ pub enum WindowInit {
         auto_name: bool,
         folder: String,
         welcome: bool,
+        unsaved: Option<String>,
     },
     Settings {
         tab: String,
+        version: String,
     },
 }
 
@@ -28,6 +34,7 @@ pub fn window_init(window: WebviewWindow, state: State<'_, AppState>) -> WindowI
     if window.label() == SETTINGS_LABEL {
         return WindowInit::Settings {
             tab: state.settings_tab.lock().unwrap().clone(),
+            version: window.package_info().version.to_string(),
         };
     }
     let doc = state
@@ -46,6 +53,7 @@ pub fn window_init(window: WebviewWindow, state: State<'_, AppState>) -> WindowI
             .folder
             .unwrap_or_else(|| library.to_string_lossy().into_owned()),
         welcome: doc.welcome,
+        unsaved: doc.unsaved,
     }
 }
 
@@ -125,7 +133,7 @@ pub fn focus_document_window(
         .iter()
         .find(|(l, d)| *l != window.label() && d.path.as_deref() == Some(path.as_str()))
         .map(|(l, _)| l.clone());
-    match other.and_then(|l| tauri::Manager::get_webview_window(&app, &l)) {
+    match other.and_then(|l| app.get_webview_window(&l)) {
         Some(w) => {
             let _ = w.unminimize();
             w.set_focus()?;
@@ -141,13 +149,20 @@ pub fn open_settings(app: AppHandle, tab: Option<String>) -> CmdResult<()> {
     Ok(())
 }
 
-/// A window has saved after `app-will-quit`.
+/// A window has saved after `app-will-quit`. `unsaved` is text it couldn't
+/// save because of a conflict, kept for the next launch.
 #[tauri::command]
-pub fn ready_to_quit(window: WebviewWindow, state: State<'_, AppState>, caret: Option<u64>) {
-    if let Some(caret) = caret {
-        if let Some(doc) = state.windows.lock().unwrap().get_mut(window.label()) {
+pub fn ready_to_quit(
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    caret: Option<u64>,
+    unsaved: Option<String>,
+) {
+    if let Some(doc) = state.windows.lock().unwrap().get_mut(window.label()) {
+        if let Some(caret) = caret {
             doc.caret = caret;
         }
+        doc.unsaved = unsaved;
     }
     state.quit_pending.lock().unwrap().remove(window.label());
 }

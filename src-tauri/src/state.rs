@@ -36,6 +36,10 @@ pub struct WindowDoc {
     pub folder: Option<String>,
     #[serde(default)]
     pub frame: Option<Frame>,
+    /// Text that couldn't be saved at quit because the file had changed on
+    /// disk or vanished; the window shows it again with the conflict bar.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved: Option<String>,
     /// First launch: the window shows the welcome notice.
     #[serde(skip)]
     pub welcome: bool,
