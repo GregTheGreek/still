@@ -1,0 +1,185 @@
+/* The editor's typography: plain CSS, tuned by hand (ARCHITECTURE.md §15).
+   Sizes are relative to the column's font size, set by the window. */
+
+.writer-editor {
+  outline: none;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  caret-color: var(--color-accent, #3a7bd5);
+  font-variant-ligatures: none;
+  min-height: 60vh;
+}
+
+/* Resets first, without weight, so the spacing rules below win. */
+:where(.writer-editor) :where(p, h1, h2, h3, h4, h5, h6, blockquote, ul, ol, pre) {
+  margin: 0;
+}
+
+.writer-editor > * + * {
+  margin-top: 1.1em;
+}
+
+.writer-editor h1,
+.writer-editor h2,
+.writer-editor h3,
+.writer-editor h4,
+.writer-editor h5,
+.writer-editor h6 {
+  position: relative;
+  font-size: 1em;
+  font-weight: 700;
+  line-height: inherit;
+}
+
+.writer-editor > :is(h1, h2, h3, h4, h5, h6):not(:first-child) {
+  margin-top: 1.8em;
+}
+
+.writer-editor strong {
+  font-weight: 700;
+}
+
+.writer-editor em {
+  font-style: italic;
+}
+
+.writer-editor s {
+  color: var(--color-ink-faint);
+}
+
+.writer-editor code {
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  background: color-mix(in srgb, var(--color-ink) 6%, transparent);
+  border-radius: 3px;
+  padding: 0.05em 0.25em;
+}
+
+.writer-editor a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--color-ink) 35%, transparent);
+  text-underline-offset: 0.18em;
+}
+
+.writer-editor blockquote {
+  padding-left: 1.2em;
+  border-left: 2px solid color-mix(in srgb, var(--color-ink) 18%, transparent);
+  color: color-mix(in srgb, var(--color-ink) 78%, transparent);
+}
+
+.writer-editor blockquote > * + * {
+  margin-top: 0.8em;
+}
+
+.writer-editor ul,
+.writer-editor ol {
+  padding-left: 1.6em;
+}
+
+.writer-editor ul {
+  list-style: disc;
+}
+
+.writer-editor ul ul {
+  list-style: circle;
+}
+
+.writer-editor ol {
+  list-style: decimal;
+}
+
+.writer-editor li::marker {
+  color: var(--color-ink-faint);
+}
+
+.writer-editor li > * + * {
+  margin-top: 0.6em;
+}
+
+.writer-editor ul:not([data-tight]) > li + li,
+.writer-editor ol:not([data-tight]) > li + li {
+  margin-top: 0.6em;
+}
+
+.writer-editor li.task-item {
+  list-style: none;
+  position: relative;
+}
+
+.writer-editor li.task-item[data-checked="true"] > p {
+  color: var(--color-ink-faint);
+  text-decoration: line-through;
+  text-decoration-color: color-mix(in srgb, var(--color-ink) 30%, transparent);
+}
+
+.writer-editor pre {
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  white-space: pre-wrap;
+  background: color-mix(in srgb, var(--color-ink) 4%, transparent);
+  border-radius: 6px;
+  padding: 0.8em 1em;
+}
+
+.writer-editor pre code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+
+/* Source blocks: anything the editor shows as source, with a faint label. */
+.writer-editor pre.source-block {
+  position: relative;
+  color: color-mix(in srgb, var(--color-ink) 80%, transparent);
+  padding-top: 1.7em;
+}
+
+.writer-editor pre.source-block::before {
+  content: attr(data-kind);
+  position: absolute;
+  top: 0.45em;
+  left: 1em;
+  font-family: var(--font-sans);
+  font-size: 0.72em;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-faint);
+  user-select: none;
+}
+
+.writer-editor .hr {
+  padding: 0.6em 0;
+}
+
+.writer-editor hr {
+  border: 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 18%, transparent);
+  margin: 0 auto;
+  width: 30%;
+}
+
+.writer-editor img {
+  max-width: 100%;
+  border-radius: 4px;
+  vertical-align: bottom;
+}
+
+.writer-editor img.ProseMirror-selectednode {
+  outline: 2px solid var(--color-accent, #3a7bd5);
+}
+
+/* ProseMirror's own required styles. */
+.ProseMirror {
+  position: relative;
+  -webkit-font-variant-ligatures: none;
+  font-feature-settings: "liga" 0;
+}
+
+.ProseMirror-hideselection *::selection {
+  background: transparent;
+}
+
+.ProseMirror-gapcursor {
+  display: none;
+}

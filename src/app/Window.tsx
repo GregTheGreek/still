@@ -24,7 +24,9 @@ import {
 import { DocumentSession, type DocState } from "./document";
 import { Sidebar, type SidebarProps } from "./Sidebar";
 import { StatusLine, count } from "./StatusLine";
-import { PlainTextSurface, type Surface } from "./surface";
+import { createEditor, type EditorHandle } from "../editor/editor-handle";
+import type { Surface } from "./surface";
+import { useReview } from "./useReview";
 
 type DocInit = Extract<WindowInit, { kind: "document" }>;
 
@@ -45,6 +47,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const [welcome, setWelcome] = useState(init.welcome);
   const session = useRef<DocumentSession | null>(null);
   const surface = useRef<Surface | null>(null);
+  const [editor, setEditor] = useState<EditorHandle | null>(null);
   const mount = useRef<HTMLDivElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -68,7 +71,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       report();
     });
     session.current = s;
-    const surf = new PlainTextSurface(mount.current!, {
+    const surf = createEditor(mount.current!, {
       onChange(text) {
         session.current?.edit(text);
         setTyping(true);
@@ -79,6 +82,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       onSelection: updateCounts,
     });
     surface.current = surf;
+    setEditor(surf);
     s.load()
       .catch((e) => {
         // The file is gone; keep whatever text was left from the last quit.
@@ -96,9 +100,16 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     return () => {
       void s.save();
       s.dispose();
+      setEditor(null);
       surf.destroy();
     };
   }, [init, report, updateCounts]);
+
+  useReview(editor, settings, {
+    key: () => session.current?.path ?? "",
+    title: () => editor?.blocks()[0]?.markdown.replace(/^#+\s*/, "").slice(0, 80) ?? "",
+    folder: () => settings.library.folder,
+  });
 
   const save = useCallback(async () => {
     await session.current?.save();
