@@ -20,7 +20,9 @@ use nanocode::{
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::providers::{classify, CancelToken, ModelError, ReviewOutput, ReviewTurn, SecretStore, TurnTool};
+use crate::providers::{
+    classify, CancelToken, ModelError, ReviewOutput, ReviewTurn, SecretStore, TurnTool,
+};
 use crate::ProviderKind;
 
 const ANTHROPIC_MESSAGES_URL: &str = "https://api.anthropic.com/v1/messages";
@@ -84,7 +86,11 @@ pub struct Harness {
 }
 
 impl Harness {
-    pub fn new(home: PathBuf, secrets: Arc<dyn SecretStore>, rt: tokio::runtime::Handle) -> Harness {
+    pub fn new(
+        home: PathBuf,
+        secrets: Arc<dyn SecretStore>,
+        rt: tokio::runtime::Handle,
+    ) -> Harness {
         Harness {
             home,
             secrets,
@@ -278,16 +284,24 @@ async fn build(job: &Job, sessions: &Sessions, home: &Path) -> Result<Nanocode, 
         }
         // Writer's own sign-in (signin.rs); behind the subscription switch.
         ProviderKind::ClaudeSubscription => {
-            let sub = crate::signin::claude(job.secrets.clone(), job.rt.clone()).map_err(ModelError::Provider)?;
-            builder.claude(claude(ClaudeClient::subscription(ClaudeClient::http_client(), Arc::new(sub))))
+            let sub = crate::signin::claude(job.secrets.clone(), job.rt.clone())
+                .map_err(ModelError::Provider)?;
+            builder.claude(claude(ClaudeClient::subscription(
+                ClaudeClient::http_client(),
+                Arc::new(sub),
+            )))
         }
         ProviderKind::ChatgptSubscription => {
-            let sub = crate::signin::chatgpt(job.secrets.clone(), job.rt.clone()).await.map_err(ModelError::Provider)?;
+            let sub = crate::signin::chatgpt(job.secrets.clone(), job.rt.clone())
+                .await
+                .map_err(ModelError::Provider)?;
             let auth = sub
                 .authorization()
                 .await
                 .map_err(|_| not_configured("Sign in to ChatGPT again in Settings › AI."))?;
-            let client = OpenAi::builder(auth).build().map_err(|e| ModelError::Provider(e.to_string()))?;
+            let client = OpenAi::builder(auth)
+                .build()
+                .map_err(|e| ModelError::Provider(e.to_string()))?;
             builder.openai(CodexHarness::from(client).direct_tools_for(|_| true))
         }
         ProviderKind::Openai => {

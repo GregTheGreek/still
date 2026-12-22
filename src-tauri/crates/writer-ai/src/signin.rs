@@ -35,13 +35,20 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How a sign-in continues, for the Settings window.
 #[derive(Clone, Debug, Serialize, PartialEq)]
-#[serde(tag = "method", rename_all = "snake_case", rename_all_fields = "camelCase")]
+#[serde(
+    tag = "method",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
 pub enum SignInStart {
     /// The browser opened at `url`. With `paste`, the page shows a code to
     /// paste into Writer; otherwise Writer finishes by itself.
     Browser { url: String, paste: bool },
     /// Enter `user_code` at `verification_url`.
-    DeviceCode { verification_url: String, user_code: String },
+    DeviceCode {
+        verification_url: String,
+        user_code: String,
+    },
 }
 
 // The Keychain as Nanocode's compare-and-swap store ----------------------------------
@@ -77,14 +84,23 @@ impl Host {
 
     fn load(&self, account: &str) -> (u64, Option<String>) {
         let _guard = STORE.lock().unwrap();
-        match self.secrets.get(account).and_then(|s| serde_json::from_str::<Stored>(&s).ok()) {
+        match self
+            .secrets
+            .get(account)
+            .and_then(|s| serde_json::from_str::<Stored>(&s).ok())
+        {
             Some(s) => (s.revision, Some(s.payload)),
             None => (0, None),
         }
     }
 
     /// `Ok(next)` when stored, `Err(current)` when the revision moved.
-    fn swap(&self, account: &str, expected: u64, payload: &str) -> Result<Result<u64, u64>, String> {
+    fn swap(
+        &self,
+        account: &str,
+        expected: u64,
+        payload: &str,
+    ) -> Result<Result<u64, u64>, String> {
         let _guard = STORE.lock().unwrap();
         let current = self
             .secrets
@@ -95,13 +111,21 @@ impl Host {
             return Ok(Err(current));
         }
         let next = current + 1;
-        let stored = serde_json::to_string(&Stored { revision: next, payload: payload.to_string() }).map_err(|e| e.to_string())?;
+        let stored = serde_json::to_string(&Stored {
+            revision: next,
+            payload: payload.to_string(),
+        })
+        .map_err(|e| e.to_string())?;
         self.secrets.set(account, &stored)?;
         Ok(Ok(next))
     }
 
     /// Sends a request on Writer's runtime; Nanocode's executor isn't Tokio.
-    async fn send(&self, request: reqwest::RequestBuilder, limit: usize) -> Result<(u16, String), String> {
+    async fn send(
+        &self,
+        request: reqwest::RequestBuilder,
+        limit: usize,
+    ) -> Result<(u16, String), String> {
         self.rt
             .spawn(async move {
                 let response = request.send().await.map_err(|e| e.to_string())?;
@@ -122,7 +146,11 @@ impl Host {
 }
 
 impl ClaudeSubscriptionHost for Host {
-    fn load<'a>(&'a self, key: &'a str) -> ClaudeAuthFuture<'a, Result<ClaudeSubscriptionStoreValue, ClaudeSubscriptionHostError>> {
+    fn load<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> ClaudeAuthFuture<'a, Result<ClaudeSubscriptionStoreValue, ClaudeSubscriptionHostError>>
+    {
         let (revision, payload) = Host::load(self, key);
         Box::pin(async move { Ok(ClaudeSubscriptionStoreValue { revision, payload }) })
     }
@@ -144,7 +172,8 @@ impl ClaudeSubscriptionHost for Host {
     fn request(
         &self,
         request: ClaudeSubscriptionHttpRequest,
-    ) -> ClaudeAuthFuture<'_, Result<ClaudeSubscriptionHttpResponse, ClaudeSubscriptionHostError>> {
+    ) -> ClaudeAuthFuture<'_, Result<ClaudeSubscriptionHttpResponse, ClaudeSubscriptionHostError>>
+    {
         let mut builder = self
             .http
             .request(Host::method(request.method()), request.url())
@@ -156,14 +185,20 @@ impl ClaudeSubscriptionHost for Host {
         }
         let limit = request.max_response_bytes();
         Box::pin(async move {
-            let (status, body) = self.send(builder, limit).await.map_err(|_| ClaudeSubscriptionHostError)?;
+            let (status, body) = self
+                .send(builder, limit)
+                .await
+                .map_err(|_| ClaudeSubscriptionHostError)?;
             Ok(ClaudeSubscriptionHttpResponse { status, body })
         })
     }
 }
 
 impl ChatGptSubscriptionHost for Host {
-    fn load<'a>(&'a self, key: &'a str) -> SubscriptionFuture<'a, Result<SubscriptionStoreValue, SubscriptionHostError>> {
+    fn load<'a>(
+        &'a self,
+        key: &'a str,
+    ) -> SubscriptionFuture<'a, Result<SubscriptionStoreValue, SubscriptionHostError>> {
         let (revision, payload) = Host::load(self, key);
         Box::pin(async move { Ok(SubscriptionStoreValue { revision, payload }) })
     }
@@ -182,7 +217,10 @@ impl ChatGptSubscriptionHost for Host {
         Box::pin(async move { result })
     }
 
-    fn request<'a>(&'a self, request: SubscriptionHttpRequest) -> SubscriptionFuture<'a, Result<SubscriptionHttpResponse, SubscriptionHostError>> {
+    fn request<'a>(
+        &'a self,
+        request: SubscriptionHttpRequest,
+    ) -> SubscriptionFuture<'a, Result<SubscriptionHttpResponse, SubscriptionHostError>> {
         let builder = self
             .http
             .request(Host::method(request.method()), request.url())
@@ -191,20 +229,36 @@ impl ChatGptSubscriptionHost for Host {
             .timeout(HTTP_TIMEOUT);
         let limit = request.max_response_bytes();
         Box::pin(async move {
-            let (status, body) = self.send(builder, limit).await.map_err(SubscriptionHostError::new)?;
+            let (status, body) = self
+                .send(builder, limit)
+                .await
+                .map_err(SubscriptionHostError::new)?;
             Ok(SubscriptionHttpResponse { status, body })
         })
     }
 }
 
 /// The Claude subscription the harness signs requests with.
-pub(crate) fn claude(secrets: Arc<dyn SecretStore>, rt: tokio::runtime::Handle) -> Result<ClaudeSubscription, String> {
-    ClaudeSubscription::new(Arc::new(Host::new(secrets, rt)), CLAUDE_ACCOUNT, ClaudeSubscriptionConfig::default()).map_err(|e| e.to_string())
+pub(crate) fn claude(
+    secrets: Arc<dyn SecretStore>,
+    rt: tokio::runtime::Handle,
+) -> Result<ClaudeSubscription, String> {
+    ClaudeSubscription::new(
+        Arc::new(Host::new(secrets, rt)),
+        CLAUDE_ACCOUNT,
+        ClaudeSubscriptionConfig::default(),
+    )
+    .map_err(|e| e.to_string())
 }
 
 /// The ChatGPT subscription the harness signs requests with.
-pub(crate) async fn chatgpt(secrets: Arc<dyn SecretStore>, rt: tokio::runtime::Handle) -> Result<ChatGptSubscription, String> {
-    ChatGptSubscription::open(Host::new(secrets, rt), CHATGPT_ACCOUNT, None).await.map_err(|e| e.to_string())
+pub(crate) async fn chatgpt(
+    secrets: Arc<dyn SecretStore>,
+    rt: tokio::runtime::Handle,
+) -> Result<ChatGptSubscription, String> {
+    ChatGptSubscription::open(Host::new(secrets, rt), CHATGPT_ACCOUNT, None)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 // Sign-in -----------------------------------------------------------------------------
@@ -244,9 +298,18 @@ async fn listen(listener: tokio::net::TcpListener, port: u16, done: oneshot::Sen
         let mut buf = vec![0u8; 8192];
         let n = stream.read(&mut buf).await.unwrap_or(0);
         let request = String::from_utf8_lossy(&buf[..n]);
-        let path = request.lines().next().and_then(|l| l.split_whitespace().nth(1)).unwrap_or("").to_string();
+        let path = request
+            .lines()
+            .next()
+            .and_then(|l| l.split_whitespace().nth(1))
+            .unwrap_or("")
+            .to_string();
         if !path.starts_with("/callback") {
-            let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").await;
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
             continue;
         }
         let body = "<!doctype html><meta charset=utf-8><title>Writer</title><body style=\"font:16px -apple-system,sans-serif;margin:4em auto;max-width:28em\"><p>You can close this tab and go back to Writer.</p>";
@@ -262,11 +325,20 @@ async fn listen(listener: tokio::net::TcpListener, port: u16, done: oneshot::Sen
 
 impl SignIn {
     pub fn new(secrets: Arc<dyn SecretStore>, rt: tokio::runtime::Handle) -> SignIn {
-        SignIn { secrets, rt, pending: Mutex::new(None), generation: AtomicU64::new(0) }
+        SignIn {
+            secrets,
+            rt,
+            pending: Mutex::new(None),
+            generation: AtomicU64::new(0),
+        }
     }
 
     fn drop_pending(&self) {
-        if let Some(Pending { listener: Some(task), .. }) = self.pending.lock().unwrap().take() {
+        if let Some(Pending {
+            listener: Some(task),
+            ..
+        }) = self.pending.lock().unwrap().take()
+        {
             task.abort();
         }
     }
@@ -277,24 +349,54 @@ impl SignIn {
         self.generation.fetch_add(1, Ordering::SeqCst);
         self.drop_pending();
         if kind == ProviderKind::ChatgptSubscription {
-            let sub = chatgpt(self.secrets.clone(), self.rt.clone()).await.map_err(plain)?;
+            let sub = chatgpt(self.secrets.clone(), self.rt.clone())
+                .await
+                .map_err(plain)?;
             return match sub.start_login().await.map_err(plain)? {
-                ChatGptLoginStatus::Pending { verification_url, user_code, .. } => Ok(SignInStart::DeviceCode { verification_url, user_code }),
+                ChatGptLoginStatus::Pending {
+                    verification_url,
+                    user_code,
+                    ..
+                } => Ok(SignInStart::DeviceCode {
+                    verification_url,
+                    user_code,
+                }),
                 _ => Err("ChatGPT didn't give a sign-in code. Try again.".into()),
             };
         }
         let sub = claude(self.secrets.clone(), self.rt.clone())?;
         // A loopback listener lets Writer finish by itself; without one,
         // the page shows a code to paste.
-        let bound = self.rt.spawn(tokio::net::TcpListener::bind("127.0.0.1:0")).await.map_err(plain)?;
-        let (mode, pending) = match bound.ok().and_then(|l| Some((l.local_addr().ok()?.port(), l))) {
+        let bound = self
+            .rt
+            .spawn(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .await
+            .map_err(plain)?;
+        let (mode, pending) = match bound
+            .ok()
+            .and_then(|l| Some((l.local_addr().ok()?.port(), l)))
+        {
             Some((port, listener)) => {
                 let (tx, rx) = oneshot::channel();
                 let task = self.rt.spawn(listen(listener, port, tx));
-                let mode = ClaudeLoginMode::Callback { redirect_uri: format!("http://localhost:{port}/callback") };
-                (mode, Pending { callback: Some(rx), listener: Some(task) })
+                let mode = ClaudeLoginMode::Callback {
+                    redirect_uri: format!("http://localhost:{port}/callback"),
+                };
+                (
+                    mode,
+                    Pending {
+                        callback: Some(rx),
+                        listener: Some(task),
+                    },
+                )
             }
-            None => (ClaudeLoginMode::Manual, Pending { callback: None, listener: None }),
+            None => (
+                ClaudeLoginMode::Manual,
+                Pending {
+                    callback: None,
+                    listener: None,
+                },
+            ),
         };
         let paste = matches!(mode, ClaudeLoginMode::Manual);
         let login = match sub.begin_login(mode).await {
@@ -307,7 +409,10 @@ impl SignIn {
             }
         };
         *self.pending.lock().unwrap() = Some(pending);
-        Ok(SignInStart::Browser { url: login.authorization_url, paste })
+        Ok(SignInStart::Browser {
+            url: login.authorization_url,
+            paste,
+        })
     }
 
     /// Finishes a sign-in: with the pasted `code`, or by waiting for the
@@ -317,9 +422,12 @@ impl SignIn {
         let name = kind_name(kind)?;
         let generation = self.generation.load(Ordering::SeqCst);
         let cancelled = || format!("{name} sign-in was cancelled.");
-        let timed_out = format!("{name} sign-in timed out after five minutes. Start again when you're ready.");
+        let timed_out =
+            format!("{name} sign-in timed out after five minutes. Start again when you're ready.");
         if kind == ProviderKind::ChatgptSubscription {
-            let sub = chatgpt(self.secrets.clone(), self.rt.clone()).await.map_err(plain)?;
+            let sub = chatgpt(self.secrets.clone(), self.rt.clone())
+                .await
+                .map_err(plain)?;
             let end = tokio::time::Instant::now() + WAIT;
             loop {
                 if self.generation.load(Ordering::SeqCst) != generation {
@@ -331,16 +439,26 @@ impl SignIn {
                 match sub.status().await.map_err(plain)? {
                     ChatGptLoginStatus::Authenticated { .. } => return Ok(()),
                     ChatGptLoginStatus::Pending { poll_after_ms, .. } => {
-                        tokio::time::sleep(Duration::from_millis(poll_after_ms.clamp(1000, 10_000) as u64)).await;
+                        tokio::time::sleep(Duration::from_millis(
+                            poll_after_ms.clamp(1000, 10_000) as u64,
+                        ))
+                        .await;
                     }
-                    ChatGptLoginStatus::Expired => return Err("The ChatGPT code expired. Start again.".into()),
+                    ChatGptLoginStatus::Expired => {
+                        return Err("The ChatGPT code expired. Start again.".into())
+                    }
                     ChatGptLoginStatus::SignedOut => return Err(cancelled()),
                 }
             }
         }
         let sub = claude(self.secrets.clone(), self.rt.clone())?;
         let answer = if code.trim().is_empty() {
-            let rx = self.pending.lock().unwrap().as_mut().and_then(|p| p.callback.take());
+            let rx = self
+                .pending
+                .lock()
+                .unwrap()
+                .as_mut()
+                .and_then(|p| p.callback.take());
             let Some(rx) = rx else {
                 return Err("Start the Claude sign-in again.".into());
             };
@@ -360,11 +478,17 @@ impl SignIn {
             return Err(cancelled());
         }
         if answer.contains("error=") {
-            return Err(if answer.contains("access_denied") { cancelled() } else { "Claude refused the sign-in.".into() });
+            return Err(if answer.contains("access_denied") {
+                cancelled()
+            } else {
+                "Claude refused the sign-in.".into()
+            });
         }
         match sub.complete_login(&answer).await.map_err(plain)? {
             ClaudeSubscriptionStatus::Authenticated { .. } => Ok(()),
-            ClaudeSubscriptionStatus::AccountOnHold => Err("Claude says this account is on hold.".into()),
+            ClaudeSubscriptionStatus::AccountOnHold => {
+                Err("Claude says this account is on hold.".into())
+            }
             _ => Err("Claude didn't finish the sign-in. Start again.".into()),
         }
     }
@@ -377,14 +501,23 @@ impl SignIn {
 
     pub async fn signed_in(&self, kind: ProviderKind) -> bool {
         match kind {
-            ProviderKind::ClaudeSubscription => match claude(self.secrets.clone(), self.rt.clone()) {
-                Ok(sub) => matches!(sub.status().await, Ok(ClaudeSubscriptionStatus::Authenticated { .. })),
+            ProviderKind::ClaudeSubscription => match claude(self.secrets.clone(), self.rt.clone())
+            {
+                Ok(sub) => matches!(
+                    sub.status().await,
+                    Ok(ClaudeSubscriptionStatus::Authenticated { .. })
+                ),
                 Err(_) => false,
             },
-            ProviderKind::ChatgptSubscription => match chatgpt(self.secrets.clone(), self.rt.clone()).await {
-                Ok(sub) => matches!(sub.status().await, Ok(ChatGptLoginStatus::Authenticated { .. })),
-                Err(_) => false,
-            },
+            ProviderKind::ChatgptSubscription => {
+                match chatgpt(self.secrets.clone(), self.rt.clone()).await {
+                    Ok(sub) => matches!(
+                        sub.status().await,
+                        Ok(ChatGptLoginStatus::Authenticated { .. })
+                    ),
+                    Err(_) => false,
+                }
+            }
             _ => false,
         }
     }
@@ -439,7 +572,11 @@ mod tests {
         let host = Host::new(secrets.clone(), tokio::runtime::Handle::current());
         assert_eq!(host.load("a"), (0, None));
         assert_eq!(host.swap("a", 0, "one").unwrap(), Ok(1));
-        assert_eq!(host.swap("a", 0, "stale").unwrap(), Err(1), "a stale revision conflicts");
+        assert_eq!(
+            host.swap("a", 0, "stale").unwrap(),
+            Err(1),
+            "a stale revision conflicts"
+        );
         assert_eq!(host.load("a"), (1, Some("one".into())));
         assert_eq!(host.swap("a", 1, "two").unwrap(), Ok(2));
         assert_eq!(host.load("a"), (2, Some("two".into())));
@@ -449,14 +586,21 @@ mod tests {
     async fn claude_sign_in_finishes_from_the_loopback_redirect_and_signs_out() {
         let secrets = Arc::new(Memory::default());
         let signin = SignIn::new(secrets.clone(), tokio::runtime::Handle::current());
-        let SignInStart::Browser { url, paste } = signin.start(ProviderKind::ClaudeSubscription).await.unwrap() else {
+        let SignInStart::Browser { url, paste } = signin
+            .start(ProviderKind::ClaudeSubscription)
+            .await
+            .unwrap()
+        else {
             panic!("Claude signs in in the browser");
         };
         assert!(!paste);
         let url = reqwest::Url::parse(&url).unwrap();
         let q: HashMap<_, _> = url.query_pairs().into_owned().collect();
         let redirect = &q["redirect_uri"];
-        assert!(redirect.starts_with("http://localhost:") && redirect.ends_with("/callback"), "{redirect}");
+        assert!(
+            redirect.starts_with("http://localhost:") && redirect.ends_with("/callback"),
+            "{redirect}"
+        );
         assert_eq!(q["code_challenge_method"], "S256");
         // The pending login is in the Keychain item, not a file.
         assert!(secrets.get(CLAUDE_ACCOUNT).unwrap().contains("Pending"));
@@ -466,25 +610,45 @@ mod tests {
             (signin, r)
         });
         tokio::time::sleep(Duration::from_millis(50)).await;
-        let page = reqwest::get(format!("{redirect}?error=access_denied&state={}", q["state"])).await.unwrap();
+        let page = reqwest::get(format!(
+            "{redirect}?error=access_denied&state={}",
+            q["state"]
+        ))
+        .await
+        .unwrap();
         assert!(page.text().await.unwrap().contains("go back to Writer"));
         let (signin, result) = waiting.await.unwrap();
         assert_eq!(result.unwrap_err(), "Claude sign-in was cancelled.");
         assert!(!signin.signed_in(ProviderKind::ClaudeSubscription).await);
-        signin.sign_out(ProviderKind::ClaudeSubscription).await.unwrap();
-        assert!(secrets.get(CLAUDE_ACCOUNT).is_none(), "sign-out deletes the Keychain item");
+        signin
+            .sign_out(ProviderKind::ClaudeSubscription)
+            .await
+            .unwrap();
+        assert!(
+            secrets.get(CLAUDE_ACCOUNT).is_none(),
+            "sign-out deletes the Keychain item"
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]
     async fn a_cancelled_wait_gives_up() {
-        let signin = Arc::new(SignIn::new(Arc::new(Memory::default()), tokio::runtime::Handle::current()));
-        signin.start(ProviderKind::ClaudeSubscription).await.unwrap();
+        let signin = Arc::new(SignIn::new(
+            Arc::new(Memory::default()),
+            tokio::runtime::Handle::current(),
+        ));
+        signin
+            .start(ProviderKind::ClaudeSubscription)
+            .await
+            .unwrap();
         let waiting = tokio::spawn({
             let signin = signin.clone();
             async move { signin.finish(ProviderKind::ClaudeSubscription, "").await }
         });
         tokio::time::sleep(Duration::from_millis(50)).await;
         signin.cancel();
-        assert_eq!(waiting.await.unwrap().unwrap_err(), "Claude sign-in was cancelled.");
+        assert_eq!(
+            waiting.await.unwrap().unwrap_err(),
+            "Claude sign-in was cancelled."
+        );
     }
 }
