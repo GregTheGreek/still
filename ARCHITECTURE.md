@@ -48,13 +48,14 @@ Writer follows iA Writer's principles (one column of text, chrome that steps bac
 
 ### What the writer sees
 
-One window per document. The window is a single column of text, about 64 characters wide, centred, in IBM Plex Mono by default. There is no toolbar. The title bar is transparent, with the macOS traffic lights floating over the top left corner. Writer's own chrome (the status line, the sidebar handle, the margin's controls) fades out while the writer types; moving the pointer or pausing brings it back.
+A window holds one or more documents as tabs. What shows is a single column of text, about 64 characters wide, centred, in IBM Plex Mono by default. There is no toolbar and no visible title bar: the tab bar and the macOS traffic lights stay hidden until the pointer comes within about 40 px of the top of the window, then slide in together, and hide again about a second after the pointer leaves. Switching tabs from the keyboard shows the bar briefly so the writer can see where they are. Writer's own chrome (the status line, the margin's controls) fades out while the writer types; moving the pointer or pausing brings it back, and nothing that reveals on hover appears while the writer is typing.
 
 Formatting appears as it is typed. Typing `## ` at the start of a line turns the line into a heading; typing `**word**` makes the word bold; `- ` starts a list; `> ` starts a quote. The Markdown markers disappear once they take effect. Headings show a faint `#` hanging in the left margin so the writer can still see the level, as iA Writer does. Writing raw Markdown is not a goal, but anything typed as Markdown works and anything in the file survives a save.
 
-Two panels are hidden by default:
+Three panels are hidden by default:
 
-- **The library sidebar** on the left (⌘⇧L or a swipe from the left edge) lists the library's folders and documents, newest first, with a search field.
+- **The library sidebar** on the left lists the library's folders and documents, newest first, with a search field. It slides in over the text, without moving the column, when the pointer rests within about 12 px of the window's left edge for 150 ms (so crossing the edge on the way to the Dock doesn't open it), and slides away a second after the pointer leaves, unless its search field has focus or a rename or move is in progress. ⌘⇧L (View › Library) pins it open beside the text, or unpins it; the menu's checkmark shows the pinned state.
+- **The formatting bar** at the bottom slides up when the pointer nears the bottom edge, with buttons for the Format menu's commands.
 - **The margin** on the right shows AI feedback cards when AI is on and there is feedback. It doesn't appear otherwise.
 
 A status line at the bottom shows words, characters and reading time, and fades while typing. With nothing selected it counts the whole document; with a selection it counts the selection.
@@ -193,6 +194,8 @@ A file opened and saved without changes is therefore byte-identical, and an edit
 | Tab, ⇧Tab in a list | Indent, outdent |
 | ⌘Z, ⌘⇧Z | Undo, redo (`prosemirror-history`, grouped by 500 ms pauses) |
 | ⌘⇧F, ⌘⇧T | Focus mode, typewriter mode |
+| ⌘T, ⌘W | New tab, close tab (section 6) |
+| ⌃1 to ⌃8, ⌃9, ⌃Tab, ⌃⇧Tab | Tab 1 to 8, last tab, next and previous tab (section 6) |
 | ⌘-click on a link | Open it in the default browser |
 
 ### Plugins inside the editor
@@ -257,7 +260,7 @@ Because every file is in a folder Writer watches, the writer has no reason to re
 
 ### Creating, naming, renaming
 
-- ⌘N opens a new window with an untitled document. Nothing is written until the writer types.
+- ⌘T opens a new tab with an untitled document (File › New Window opens a window with one, and has no shortcut). Nothing is written until the writer types.
 - On its first autosave, the document is saved in the library folder selected in the sidebar (the library's top level by default) under a name taken from its first line (cut to 60 characters, characters that aren't allowed in file names removed, `-2` added if the name is taken). Until the writer renames the file themselves, the name follows the first line on later saves too; after a manual rename it stays fixed. iA Writer does the same.
 - Rename and move work in the sidebar and stay inside the library. Delete moves the file to the Trash with `NSFileManager trashItemAtURL`, so it can be restored.
 
@@ -289,7 +292,7 @@ Everything is under `~/Library/Application Support/<bundle id>/`:
 | Path | Contents |
 |---|---|
 | `settings.json` | All settings (section 6). Written atomically. |
-| `windows.json` | Open documents, window frames and caret positions, restored on launch. |
+| `windows.json` | Open windows with their tabs, frames and caret positions, restored on launch. |
 | `feedback/<hash>.json` | Margin feedback for one document, keyed by an FNV-1a 64-bit hash of its path (section 9). |
 | `memory/` | Writing memory as Markdown files (section 11). |
 | `preferences/events.jsonl` | Accept and dismiss decisions, without document text (section 11). |
@@ -302,8 +305,11 @@ API keys and sign-in tokens are not here; they are in the macOS Keychain (sectio
 
 ### Windows and menus
 
-- One window per document, created by Rust (`WebviewWindowBuilder`) with `titleBarStyle: Overlay`, a hidden title and the traffic lights inset over the text area. Windows remember their frame. macOS window tabs work by default.
-- The app reopens the documents that were open at quit, with their carets.
+- Windows are created by Rust (`WebviewWindowBuilder`) with `titleBarStyle: Overlay` and a hidden title. Windows remember their frame.
+- **Tabs are Writer's own**, drawn in the webview, not macOS window tabs, because the native tab bar can't stay hidden until the pointer comes near. Each tab has its own document session and editor (so its own undo history); every tab stays mounted and only the one in front shows. ⌘T opens a tab after the current one, ⌘W closes the tab (saving it first; the last tab closes the window), and a tab whose text can't be saved because of a conflict stays open until the writer picks a version. ⌃1 to ⌃8 select tabs 1 to 8 and ⌃9 the last tab, as ⌘1 to ⌘9 do in browsers; ⌘1 to ⌘6 stay with the headings. ⌃Tab and ⌃⇧Tab cycle; macOS keeps those keys for moving focus, so the window handles them itself as well as listing them in the Window menu. macOS's "Switch to Desktop N" shortcuts also use ⌃1 to ⌃9; they are off by default, and win when turned on.
+- **Opening a document** from the sidebar, an import or the Dock selects its tab in whichever window has it; otherwise it opens in a new tab of the window used last (an empty untitled tab in front gives way to it). ⌘-click in the sidebar opens a window of its own. Rust queues each request for the target window and nudges it with an `open-requests` event; the window drains the queue (`take_open_requests`) when it starts and on every nudge, so a request made before the window has loaded, such as a Dock drop that launches Writer, isn't lost.
+- **The traffic lights follow the tab bar**: Rust hides and shows the window's standard buttons with `standardWindowButton(…).setHidden` (objc2-app-kit), starting hidden. The revealed bar's empty space drags the window.
+- The app reopens the windows open at quit, each with its tabs (those with a file), the tab in front and their carets (`windows.json`).
 - The menu bar is built in Rust (`menu.rs`) with Tauri's menu API: Writer, File, Edit, Format, View, Window, Help. An **AI** menu appears only once a provider is set up. Menu items send events the focused window handles, so every command also has a keyboard shortcut and no on-screen button is needed.
 
 ### Settings
@@ -365,11 +371,11 @@ The frontend's only way into Rust. Names and payloads, with `src/platform/comman
 | `copy_image(docPath, srcPath)` → relative path | For pasted and dropped images. |
 | `get_settings()`, `set_settings(patch)` | Read and change settings. |
 | `check_for_update()`, `install_update()` | The opt-in updater (Settings › About). |
-| `window_init()`, `set_window_document(...)`, `open_window(path, folder)`, `focus_document_window(path)`, `open_settings(tab)`, `ready_to_quit(caret, unsaved)` | What each window shows, for `windows.json`, routing file events and saving before quit. |
+| `window_init()`, `set_window_tabs(tabs, active, folder)`, `take_open_requests()`, `open_window(path, folder, newWindow)`, `set_window_chrome(visible)`, `open_settings(tab)`, `ready_to_quit()` | Each window's tabs, for `windows.json`, the title and routing file events; opening documents in tabs; the traffic lights; saving before quit. |
 | `check_style(text, language)` → findings | Style check for one paragraph (section 4). |
 | `ai_*` | Section 7. |
 
-Events from Rust: `document-changed-on-disk`, `document-moved`, `library-changed`, `settings-changed`, `menu-action`, `app-will-quit`, `update-available`, and the AI events in section 7.
+Events from Rust: `document-changed-on-disk`, `document-moved`, `library-changed`, `settings-changed`, `menu-action`, `open-requests`, `app-will-quit`, `update-available`, and the AI events in section 7.
 
 ## 7. The AI subsystem
 
@@ -454,7 +460,7 @@ pub trait ReviewModel: Send + Sync {
 | `ai_memory_list()`, `ai_memory_open(id)`, `ai_memory_delete(id)`, `ai_memory_add(memory)` | Memory management. |
 | `ai_research_start(question, context)`, `ai_research_cancel(id)`, `ai_research_list()`, `ai_research_get(id)`, `ai_research_save(id, folder)` | Research (section 10). |
 
-A `DocKey` is the document's absolute path, or `untitled:<label>` before its first save; feedback for an untitled document is kept in memory only.
+A `DocKey` is the document's absolute path, or `untitled:<window label>:<tab id>` before its first save; feedback for an untitled document is kept in memory only.
 
 Events go out on one Tauri event, `ai`, carrying `AiEvent` as JSON. Each window ignores events for other documents.
 
@@ -846,6 +852,7 @@ Not used, deliberately: a state library (React state and one small store per win
 | `notify` | 9.0.1 | Watching open files and the library through FSEvents. |
 | `security-framework` | 3.7.0 | Keychain access. Chosen over `keyring`, which wraps it and adds cross-platform code Writer doesn't need. |
 | `objc2-foundation` (`NSFileManager`, `NSURL`) | 0.3.2 | Move to Trash with the system's own call. Already in Tauri's tree through `wry`. |
+| `objc2-app-kit` (`NSWindow`, `NSButton`) | 0.3.2 | Hiding the traffic lights until the tab bar reveals (section 6). Already in Tauri's tree through `wry`. |
 | `tauri-plugin-updater` | 2.14.1 | Opt-in updates (section 6). Greg chose to include it. Driven from Rust, so no JavaScript package. |
 
 Opening links in the browser uses `/usr/bin/open` through `std::process::Command`, so Writer needs no opener plugin.
