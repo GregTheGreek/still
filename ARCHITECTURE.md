@@ -64,6 +64,7 @@ A status line at the bottom shows words, characters and reading time, and fades 
 
 - **Focus mode** (⌘⇧F) dims everything except the current sentence or the current paragraph, the writer's choice in View.
 - **Typewriter mode** (⌘⇧T) keeps the caret line at a fixed height, about 40% down the window.
+- **Cursor shape** is a line (the default) or an underscore under the next character, set in Settings › Writing. The webview caret can only be a line, so the underscore is drawn by `cursor-plugin.ts` in an overlay outside the editable text.
 - **Light and dark** follow the system unless set in Settings.
 - **Text size** changes with ⌘+ and ⌘−; **line width** has three settings (narrow, medium, wide).
 
@@ -320,7 +321,7 @@ A Settings window (⌘,) with four tabs: **Writing** (font, size, line width, sm
 {
   "version": 1,
   "writing": { "font": "mono", "size": 18, "width": "medium", "smartPunctuation": true,
-               "focusUnit": "sentence", "typewriterHeight": 0.4, "theme": "system" },
+               "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line", "theme": "system" },
   "library": { "folder": "/Users/greg/Writer" },
   "updates": { "automatic": false },
   "ai": {

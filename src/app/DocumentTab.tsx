@@ -138,8 +138,12 @@ export function DocumentTab(props: TabProps) {
   useEffect(() => {
     // StrictMode replays this effect after the editor's own cleanup destroyed it.
     if (!editor || editor.view.isDestroyed) return;
-    editor.setModes({ focusUnit: settings.writing.focusUnit, typewriterHeight: settings.writing.typewriterHeight });
-  }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight]);
+    editor.setModes({
+      focusUnit: settings.writing.focusUnit,
+      typewriterHeight: settings.writing.typewriterHeight,
+      cursor: settings.writing.cursor,
+    });
+  }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight, settings.writing.cursor]);
 
   // The tab coming to the front takes the keyboard.
   useEffect(() => {

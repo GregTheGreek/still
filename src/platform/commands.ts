@@ -73,6 +73,7 @@ export interface WritingSettings {
   smartPunctuation: boolean;
   focusUnit: "sentence" | "paragraph";
   typewriterHeight: number;
+  cursor: "line" | "underscore";
   theme: "system" | "light" | "dark";
 }
 

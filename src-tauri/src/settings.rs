@@ -26,7 +26,8 @@ pub fn defaults(home: &Path) -> Value {
         "version": 1,
         "writing": {
             "font": "mono", "size": 18, "width": "medium", "smartPunctuation": true,
-            "focusUnit": "sentence", "typewriterHeight": 0.4, "theme": "system"
+            "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line",
+            "theme": "system"
         },
         "library": { "folder": home.join("Writer").to_string_lossy() },
         "updates": { "automatic": false }

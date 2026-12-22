@@ -363,3 +363,33 @@
     break-inside: avoid;
   }
 }
+
+/* The underscore cursor (cursor-plugin.ts): the native caret hides and an
+   overlay bar sits under the next character. */
+.writer-editor[data-cursor="underscore"] {
+  caret-color: transparent;
+}
+
+.writer-cursor {
+  position: absolute;
+  display: none;
+  height: 2px;
+  background: var(--color-accent, #3a7bd5);
+  pointer-events: none;
+}
+
+.writer-cursor.blink {
+  animation: writer-cursor-blink 1.06s steps(1) infinite;
+}
+
+@keyframes writer-cursor-blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .writer-cursor.blink {
+    animation: none;
+  }
+}

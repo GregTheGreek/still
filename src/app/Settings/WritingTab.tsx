@@ -43,6 +43,14 @@ export function WritingTab({ settings, update }: TabProps) {
           onChange={(theme) => set({ theme })}
         />
       </Row>
+      <Row label="Cursor">
+        <Choice
+          label="Cursor"
+          value={w.cursor}
+          options={[["line", "Line  |"], ["underscore", "Underscore  _"]]}
+          onChange={(cursor) => set({ cursor })}
+        />
+      </Row>
       <Row label="Punctuation" hint="Curly quotes and dashes as you type.">
         <Toggle
           label="Smart quotes and dashes"

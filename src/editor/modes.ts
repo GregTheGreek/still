@@ -8,9 +8,11 @@ export interface Modes {
   typewriterHeight: number;
   /** The Style check's underlines (View › Style Check). */
   styleCheck: boolean;
+  /** The caret's shape (Settings › Writing › Cursor). */
+  cursor: "line" | "underscore";
 }
 
-export const defaultModes: Modes = { focus: false, focusUnit: "sentence", typewriter: false, typewriterHeight: 0.4, styleCheck: false };
+export const defaultModes: Modes = { focus: false, focusUnit: "sentence", typewriter: false, typewriterHeight: 0.4, styleCheck: false, cursor: "line" };
 
 /** Transaction meta set when the modes change, so plugins redraw. */
 export const MODES_CHANGED = "writerModesChanged";

@@ -13,6 +13,7 @@ import { focusPlugin } from "./focus-plugin";
 import { typewriterPlugin } from "./typewriter-plugin";
 import { headingMarkers } from "./heading-marker-plugin";
 import { defaultModes, MODES_CHANGED, type Modes } from "./modes";
+import { cursorPlugin } from "./cursor-plugin";
 import { countText, docText, LARGE_DOCUMENT_WORDS, type Stats } from "./stats";
 import { formatCommands, formatState } from "./keymap";
 import { KeystrokeTimer } from "./perf-overlay";
@@ -87,6 +88,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     headingMarkers,
     focusPlugin(() => modes),
     typewriterPlugin(() => modes),
+    cursorPlugin(() => modes),
     linkPopover((href) => options.openLink?.(href)),
     imagesPlugin(options.resolveImage ?? ((src) => src)),
     styleCheckPlugin(() => modes, options.checkStyle ?? (async () => [])),
