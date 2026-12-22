@@ -66,8 +66,16 @@ impl SecretStore for Keychain {
 }
 
 /// Whether Claude Code is signed in on this Mac, which the Claude
-/// subscription provider uses.
+/// subscription provider uses. Claude Code keeps its sign-in in the
+/// Keychain or, when it can't, in `~/.claude/.credentials.json`; Nanocode
+/// reads either.
 fn claude_code_signed_in() -> bool {
+    let dir = std::env::var_os("CLAUDE_CONFIG_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".claude")));
+    if dir.is_some_and(|d| d.join(".credentials.json").is_file()) {
+        return true;
+    }
     #[cfg(target_os = "macos")]
     {
         use security_framework::item::{ItemClass, ItemSearchOptions, Limit};

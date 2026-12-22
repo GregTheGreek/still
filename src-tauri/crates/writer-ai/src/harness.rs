@@ -319,6 +319,25 @@ fn selection(turn: &ReviewTurn) -> ModelSelection {
     }
 }
 
+/// Low thinking where the model offers it, else the lightest level it
+/// does: Claude Haiku 4.5 accepts only none.
+fn thinking(model: &ModelSelection) -> Thinking {
+    let offered = nanocode::ModelInfo::of(model).efforts;
+    let order = [
+        Thinking::Low,
+        Thinking::None,
+        Thinking::Medium,
+        Thinking::High,
+    ];
+    if offered.is_empty() {
+        return Thinking::Low;
+    }
+    order
+        .into_iter()
+        .find(|t| offered.contains(t))
+        .unwrap_or(offered[0])
+}
+
 async fn turn(runtime: Nanocode, sessions: Sessions, job: Job) {
     let Job {
         turn,
@@ -336,7 +355,7 @@ async fn turn(runtime: Nanocode, sessions: Sessions, job: Job) {
             .spawn()
             .harness_model(selection(&turn))
             .instructions(turn.instructions.clone())
-            .thinking(Thinking::Low)
+            .thinking(thinking(&selection(&turn)))
             .session_id(session.clone())
             .build()
             .await
