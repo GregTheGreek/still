@@ -707,13 +707,44 @@ Nanocode is a dependency like any other: `nanocode = { version = "=1.0.0", defau
 |---|---|---|
 | Structured JSON output per turn | Not available (Codex's is per harness; `output_contract` is for subagents only) | `submit_review` tool, validated by Writer. |
 | Local servers that speak only Chat Completions | Pi needs the Responses API; Codex's chat gateway accepts only loopback and OpenRouter-shaped model ids | `local_chat.rs`: a 200-line Chat Completions client in Writer, used for tool-free reviewers (`claims`, `counterpoints`, `reasoning`). `sources` and `citations` stay off for such a server. An upstream request for a generic Chat Completions backend is worth filing. |
-| Leaving out the JavaScript engine and SQLite | Both compile even with Code Mode off (the Claude backend depends on Code Mode) | Accept the cost. Measure binary size and build time in phase 4; if unacceptable, ask upstream for a feature flag. |
-| Running on Tokio | Requires its own executor | Dedicated thread with channels, as above. |
-| Research sub-helpers | Nanocode's subagents would work, but cap and budget them separately from Writer | Subagents stay off; Writer's `delegate_task` tool spawns and awaits a top-level agent. Untested: the phase 4 spike checks that a tool handler can await another agent on the same executor thread. |
-| Building without Nanocode's workspace patches | Cargo ignores a dependency's `[patch]` section; the published crate targets stock crates.io dependencies, but this hasn't been compiled yet | Phase 4 starts by building the unpatched embed. If it fails, report upstream and pin to the last working version. |
+| Leaving out the JavaScript engine and SQLite | Both compile even with Code Mode off (the Claude backend depends on Code Mode) | Accept the cost, measured below; if unacceptable, ask upstream for a feature flag. |
+| Running on Tokio | Requires its own executor | Dedicated thread with channels, as above. `nanocode-executor` is only a dev-dependency of `nanocode`, so `writer-ai` depends on `nanocode-executor =1.0.0` directly. |
+| Research sub-helpers | Nanocode's subagents would work, but cap and budget them separately from Writer | Subagents stay off; Writer's `delegate_task` tool spawns and awaits a top-level agent. The spike confirmed this works on the executor thread. |
+| Building without Nanocode's workspace patches | Cargo ignores a dependency's `[patch]` section | Confirmed: `nanocode =1.0.0` builds from crates.io, unpatched, on Rust 1.97.0. |
 | A stable API | One release, no CI upstream, several builder fields `#[doc(hidden)]` | Pin `=1.0.0`, keep every Nanocode call in `harness.rs`, upgrade deliberately. |
+| Only Writer's tools reach the model | The Claude harness adds Anthropic's `WebSearch` and `WebFetch` to every agent that uses direct tools, even with `without_defaults()`; they would bypass Writer's search budget | A `ClaudeToolHooks` hook, installed through `ClaudeHarness::configure`, refuses both. They still appear in the tool list. |
+| Writer's own system prompt | Claude uses Writer's instructions as the system prompt, plus an environment block (working directory, OS version). Pi puts them inside its coding-agent preamble ("You are a coding assistant running inside pi…"); its `custom_prompt` option is hard-coded off | Point the harness workspace at Writer's `nanocode/` folder so no document path leaks. Reviewer prompts say plainly what the task is; both local models tested followed them. Worth an upstream request to expose `custom_prompt`. |
+| Local models with any name | Pi picks the wire protocol from the model name: names starting `claude`, `gemini` or `gemma` go to Anthropic's or Google's endpoint, so Ollama's `gemma3` fails ("requires a Google endpoint") | Writer sends such models through `local_chat.rs` instead of Pi, or the writer gives the model another name in Ollama (`ollama cp`). |
+| A clean `cargo audit` | `nanocode-store-sqlite` requires `rusqlite 0.38`, which bundles SQLite 3.53 with advisory RUSTSEC-2026-0459 (medium: reading a crafted database and `-wal` pair can return stale memory). The fix needs `libsqlite3-sys 0.39`, which no lockfile change can reach | Writer never opens a SQLite file: durability is `MemoryStore`, so Nanocode's SQLite code is linked but unused. Ignore this one advisory in `cargo audit` with that reason, and ask upstream to move to `rusqlite 0.41`. Needs Greg's approval. |
 
 None of these needs a fork. If a future need does, the plan is to raise it upstream and keep the feature off until it lands.
+
+### Phase 4 spike results
+
+The spike is `writer-ai/examples/spike.rs`. Its caller runs on Tokio, as Tauri does; Nanocode runs on `nanocode_executor`'s current-thread runtime on a thread of its own, and the two talk only over `tokio::sync` channels. Tools are `FunctionTool::typed` with `serde` argument types (`deny_unknown_fields`), so `writer-ai` needs neither the `code-mode` feature nor the `#[nanocode::tool]` macro.
+
+| Check | Result |
+|---|---|
+| Build `nanocode =1.0.0` unmodified | Builds from crates.io with `default-features = false, features = ["codex", "pi"]`. |
+| Review turn ending in `submit_review` | Works through Pi with Ollama and LM Studio: the model called `submit_review`, Writer's handler got typed arguments, and Nanocode reported token usage. Small models put a sentence label where the quote belongs, which section 8's anchoring rejects as planned. |
+| The same turn with Anthropic | Not run yet: no key or Claude login was available. Pointing the Claude harness at a local capture server showed the request it sends: Writer's instructions as the system prompt, Writer's tools plus `WebSearch` and `WebFetch` (see the table above), and the passage as the user message. |
+| A tool handler spawns and awaits a second agent | Works. `delegate_task` ran on the Nanocode thread, spawned a child agent, awaited its answer, and the parent used it in its reply. |
+| Ollama (0.40.22) through Pi's Responses endpoint | Works at `http://127.0.0.1:11434/v1` with `qwen3:1.7b`, except models whose names start `gemma` (above). |
+| LM Studio (0.4.31) through Pi's Responses endpoint | Works at `http://127.0.0.1:1234/v1` with `qwen/qwen3-1.7b`. |
+
+**What Nanocode costs.** Measured on a 6-core Apple M5 Pro virtual Mac, macOS 27.3, Rust 1.97.0, with the app's release profile (`lto`, `opt-level = "s"`, `strip`). "With Nanocode" links a runtime with the Claude, Codex and Pi harnesses and one typed tool into the app.
+
+| Measure | App today | With Nanocode | Change |
+|---|---|---|---|
+| Release binary | 4.3 MB | 40.7 MB | +36.5 MB |
+| Release binary, gzip -9 (about what a DMG adds) | | 18.7 MB | |
+| Clean release build | 58 s | 3 min 57 s | +3 min |
+| Clean debug build (what CI's clippy and tests compile) | 20 s | 48 s | +28 s |
+| Crates compiled | | +88 (68 of them Nanocode's own) | |
+
+The largest pieces of the binary are the Claude backend (2.7 MB of code), the Codex backend and its client (2.8 MB together), the JavaScript engine `djs_core` (1.3 MB) and Code Mode (0.9 MB), with durability, gates and SQLite after them. Leaving out the `codex` feature, and reaching OpenAI through Pi instead, would save roughly 3 MB at the price of Pi's coding preamble for OpenAI models. GitHub's `macos-15` runner has 3 cores, so CI's clean builds will take about twice the times above; its cache keeps later runs closer to the debug figure.
+
+Until Greg accepts this cost, `writer-ai` is its own Cargo workspace with its own lockfile, so the app's build, lockfile and `cargo audit` are unchanged.
 
 ## 14. What Writer takes from Textus
 
