@@ -5685,6 +5685,15 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
+ "writer-rules",
+]
+
+[[package]]
+name = "writer-rules"
+version = "0.1.0"
+dependencies = [
+ "regex",
+ "unicode-segmentation",
 ]
 
 [[package]]

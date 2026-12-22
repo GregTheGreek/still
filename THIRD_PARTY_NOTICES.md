@@ -13,6 +13,8 @@ Each file adapted from Textus starts with a header naming its original path. Ada
 - `src/editor/source-preserving.ts` from `src/editor/markdown/source-preserving.ts`
 - `src/editor/focus-plugin.ts` from `src/editor/modes/zen-focus-plugin.ts`
 - `src/editor/typewriter-plugin.ts` from `src/editor/modes/typewriter-plugin.ts`
+- `src-tauri/crates/writer-rules/src/{lib,registry,text,detect,shared,en}.rs` from `src-tauri/crates/ai/src/rules/{mod,registry,text,detect,shared,en,en/style}.rs`
+- `src-tauri/crates/writer-rules/data/en-plain-words.csv` (public domain, plainlanguage.gov) from `src-tauri/crates/ai/src/rules/data/en-plain-words.csv`
 - `src/editor/fixtures/roundtrip/` (most fixtures) from `src/shell/document-view/save-roundtrip-snippets.ts`
 - `src/review/change-kind.ts` from `src/panels/ai/revision/change-kind.ts` and `src/platform/utils/lcs.ts`
 - `src/review/learning.ts` from `src/panels/ai/revision/revision-learning.ts`

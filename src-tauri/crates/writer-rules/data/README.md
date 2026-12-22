@@ -1,0 +1,1 @@
+`en-plain-words.csv` is the plain-words list from the plainlanguage.gov archive (public domain), as Textus ships it at `src-tauri/crates/ai/src/rules/data/en-plain-words.csv`, commit e25b701. Each row is a word or phrase to avoid and its plainer alternatives.

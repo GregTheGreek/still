@@ -1,0 +1,13 @@
+[package]
+name = "writer-rules"
+version = "0.1.0"
+description = "Writer's Style check: deterministic English style rules, adapted from Textus"
+license = "Apache-2.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[dependencies]
+# Pinned exactly and justified in ARCHITECTURE.md section 15.
+regex = "=1.13.2"
+unicode-segmentation = "=1.14.0"

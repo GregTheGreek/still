@@ -70,6 +70,8 @@ pub fn run() {
             commands::windows::focus_document_window,
             commands::windows::open_settings,
             commands::windows::ready_to_quit,
+            // The Style check (group A).
+            commands::style::check_style,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Writer");
