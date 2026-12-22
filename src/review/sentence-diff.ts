@@ -31,11 +31,16 @@ export function diffSentenceLists(a: string[], b: string[]): SentenceHunk[] {
   const m = b.length;
   const same = (i: number, j: number) => norm(a[i]) === norm(b[j]);
   const hunks: SentenceHunk[] = [];
-  let before = "";
-  let after = "";
+  let before: string[] = [];
+  let after: string[] = [];
+  // A run rewriting as many sentences as it had is one change per sentence,
+  // so each can be taken or kept; otherwise the run is one change.
   const flush = () => {
-    if (before || after) hunks.push({ kind: "change", before, after });
-    before = after = "";
+    if (before.length === after.length)
+      before.forEach((b, k) => hunks.push({ kind: "change", before: b, after: after[k] }));
+    else hunks.push({ kind: "change", before: before.join(""), after: after.join("") });
+    before = [];
+    after = [];
   };
   if (n * m > LCS_MAX_CELLS) {
     hunks.push({ kind: "change", before: a.join(""), after: b.join("") });
@@ -55,9 +60,9 @@ export function diffSentenceLists(a: string[], b: string[]): SentenceHunk[] {
       i++;
       j++;
     } else if (j >= m || (i < n && keep[i + 1][j] >= keep[i][j + 1])) {
-      before += a[i++];
+      before.push(a[i++]);
     } else {
-      after += b[j++];
+      after.push(b[j++]);
     }
   }
   flush();

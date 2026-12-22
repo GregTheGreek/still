@@ -1,0 +1,449 @@
+/** The review layer's entry point, loaded lazily by the app only when AI is
+ *  on: `const { startReview } = await import("../review")`. It attaches to
+ *  the editor through `EditorHandle` alone (ARCHITECTURE.md, sections 3, 7-12). */
+
+import { createElement } from "react";
+import { createRoot } from "react-dom/client";
+import type { EditorHandle } from "../editor/editor-handle";
+import {
+  type CardDecision,
+  type DocKey,
+  type Dossier,
+  type Feedback,
+  type PauseReason,
+  type ReviewContext,
+} from "../platform/commands";
+import { AmbientTrigger, reviewContext } from "./ambient-trigger";
+import { defaultBackend, type AiBackend } from "./backend";
+import { describeSuggestion, editDecisions, suggestion, type Suggestion } from "./learning";
+import { notesMeta, notesOf, notesPlugin, type PlacedNote } from "./notes-plugin";
+import { findUnique, locateOwnNotes } from "./own-notes";
+import { createProposals, type PendingProposal } from "./proposals-plugin";
+import { Store } from "./store";
+import { ReviewUI } from "./ReviewUI";
+import "./review.css";
+
+export interface ReviewOptions {
+  editor: EditorHandle;
+  /** The document's key now: it changes when the file is renamed. */
+  doc: () => DocKey;
+  /** The document's title, sent as context. */
+  title: () => string;
+  /** Ambient review (settings `ai.ambient.enabled`); on-demand works either way. */
+  ambient: boolean;
+  /** Research (settings `ai.research.enabled`). */
+  research: boolean;
+  /** Where "Save as document" puts a dossier: the library folder in view. */
+  libraryFolder?: () => string;
+  backend?: AiBackend;
+}
+
+export interface ReviewSession {
+  /** Menu and shortcut actions (see `MENU_ACTIONS`). */
+  action(id: MenuAction): void;
+  setOptions(options: Partial<Pick<ReviewOptions, "ambient" | "research">>): void;
+  /** Stops the trigger, cancels the document's work and removes the UI. The
+   *  editor keeps the plugins' (empty) state until it is recreated. */
+  stop(): void;
+}
+
+/** The `menu-action` ids the review layer handles, with their shortcuts. */
+export const MENU_ACTIONS = {
+  "ai-review": "⌘⇧R",
+  "ai-propose": "⌘J",
+  "ai-research": "⌘⇧E",
+  "ai-toggle-margin": "⌘⇧M",
+  "ai-past-research": "",
+} as const;
+export type MenuAction = keyof typeof MENU_ACTIONS;
+
+export interface ReviewState {
+  feedback: Record<string, Feedback>;
+  notes: PlacedNote[];
+  hot: string | null;
+  proposals: PendingProposal[];
+  status: { running: number; queued: number; paused: PauseReason | null };
+  /** A passing message: a provider error or a proposal that failed. */
+  notice: string | null;
+  marginHidden: boolean;
+  suggestion: (Suggestion & ReturnType<typeof describeSuggestion>) | null;
+  /** The ⌘J prompt, open under the selection. */
+  prompt: { top: number; left: number; selection: string } | null;
+  /** A proposal on its way. */
+  waiting: number | null;
+  research: { open: boolean; asking: string | null; dossier: Dossier | null; past: Dossier[] | null };
+}
+
+export type ReviewStore = Store<ReviewState>;
+
+/** What the UI can ask of the session. */
+export interface ReviewActions {
+  decide(id: string, decision: CardDecision): void;
+  showEdit(id: string): void;
+  copy(id: string): void;
+  hover(id: string | null): void;
+  answer(remember: boolean): void;
+  propose(instruction: string): void;
+  closePrompt(): void;
+  accept(id: string): void;
+  reject(id: string): void;
+  decideSentence(id: string, index: number, take: boolean | null): void;
+  research: {
+    start(question: string): void;
+    cancel(): void;
+    open(id: string): void;
+    close(): void;
+    insert(sources: number[]): void;
+    save(): void;
+    past(): void;
+  };
+  openUrl(url: string): void;
+}
+
+const isMac = /Mac/.test(navigator.platform);
+
+export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
+  const backend = opts.backend ?? (await defaultBackend());
+  const { commands } = backend;
+  const { editor } = opts;
+  const { view } = editor;
+  let options = { ambient: opts.ambient, research: opts.research };
+
+  const store = new Store<ReviewState>({
+    feedback: {},
+    notes: [],
+    hot: null,
+    proposals: [],
+    status: { running: 0, queued: 0, paused: null },
+    notice: null,
+    marginHidden: false,
+    suggestion: null,
+    prompt: null,
+    waiting: null,
+    research: { open: false, asking: null, dossier: null, past: null },
+  });
+
+  let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  const notice = (message: string) => {
+    clearTimeout(noticeTimer);
+    store.set({ notice: message });
+    noticeTimer = setTimeout(() => store.set({ notice: null }), 6000);
+  };
+  const fail = (what: string) => (e: unknown) => notice(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+
+  editor.addPlugin(notesPlugin((notes, hot) => store.set({ notes, hot })));
+  const proposals = createProposals(editor, (list) => store.set({ proposals: list }));
+  editor.addPlugin(proposals.plugin);
+
+  const blockIndexAt = (pos: number) => editor.blocks().findIndex((b) => b.from <= pos && pos < b.to);
+  const contextAt = (index: number): ReviewContext => reviewContext(view.state.doc, editor.blocks(), index, opts.title());
+
+  // Cards that came back: placed on their quote in the reviewed block, or
+  // dropped when the quote is gone or no longer unique.
+  function place(blockId: string, items: Feedback[]) {
+    const { doc } = view.state;
+    const pending = notesOf(view.state).pending.find((p) => p.blockId === blockId);
+    const block = pending ?? editor.blocks().find((b) => b.id === blockId);
+    const placed: PlacedNote[] = [];
+    if (block)
+      for (const item of items) {
+        const range = findUnique(doc, block.from, block.to, item.quote);
+        if (range) placed.push({ id: item.id, ...range, quote: item.quote, changed: false });
+      }
+    store.set({ feedback: { ...store.get().feedback, ...Object.fromEntries(items.map((f) => [f.id, f])) } });
+    const tr = notesMeta(view.state.tr, { type: "add", notes: placed });
+    view.dispatch(notesMeta(tr, { type: "settled", blockId }));
+  }
+
+  // Saved cards, placed again by their quote and its surroundings.
+  async function reopen() {
+    const items = (await commands.feedback(opts.doc())).filter((f) => f.status !== "dismissed");
+    const found = locateOwnNotes(view.state.doc, items);
+    const placed = items.flatMap((f, i) => (found[i] ? [{ id: f.id, ...found[i]!, quote: f.quote, changed: false }] : []));
+    store.set({ feedback: Object.fromEntries(items.map((f) => [f.id, f])) });
+    view.dispatch(notesMeta(view.state.tr, { type: "add", notes: placed }));
+  }
+
+  let requestSeq = 0;
+  const unlisten = await backend.onEvent((event) => {
+    if ("doc" in event && event.doc !== opts.doc()) return;
+    switch (event.type) {
+      case "feedback":
+        place(event.blockId, event.items);
+        break;
+      case "feedback_removed":
+        view.dispatch(notesMeta(view.state.tr, { type: "remove", ids: event.ids }));
+        break;
+      case "proposal":
+        if (event.requestId !== store.get().waiting) break;
+        store.set({ waiting: null });
+        if (!proposals.show(event.proposal, event.requestId)) notice("The text changed while the edit was prepared.");
+        break;
+      case "proposal_failed":
+        if (event.requestId !== store.get().waiting) break;
+        store.set({ waiting: null });
+        notice(event.message);
+        break;
+      case "status":
+        store.set({ status: { running: event.running, queued: event.queued, paused: event.paused } });
+        break;
+      case "provider_error":
+        notice(`${event.provider}: ${event.message}`);
+        break;
+      case "research": {
+        const { research } = store.get();
+        if (research.dossier?.id === event.dossier.id) store.set({ research: { ...research, dossier: event.dossier } });
+        break;
+      }
+    }
+  });
+
+  const submitBlock = (block: { id: string; from: number; to: number; markdown: string }, trigger: "sentence" | "paragraph" | "on_demand", context: ReviewContext) => {
+    view.dispatch(notesMeta(view.state.tr, { type: "pending", review: { blockId: block.id, from: block.from, to: block.to } }));
+    const node = view.state.doc.nodeAt(block.from);
+    return commands.submit({ doc: opts.doc(), blockId: block.id, markdown: block.markdown, text: node?.textContent ?? "", trigger, context });
+  };
+
+  let trigger: AmbientTrigger | null = null;
+  const setTrigger = () => {
+    trigger?.stop();
+    trigger = options.ambient ? new AmbientTrigger({ editor, title: opts.title, submit: submitBlock }) : null;
+  };
+  setTrigger();
+
+  async function checkLearning() {
+    const s = suggestion(await commands.decisions(), Date.now());
+    store.set({ suggestion: s && { ...s, ...describeSuggestion(s) } });
+  }
+
+  const removeNotes = (ids: string[]) => view.dispatch(notesMeta(view.state.tr, { type: "remove", ids }));
+
+  function selectionBlocks() {
+    const { from, to, empty } = view.state.selection;
+    const blocks = editor.blocks();
+    const touched = blocks.filter((b) => b.to > from && b.from < (empty ? from + 1 : to));
+    return { blocks: touched, selection: empty ? null : view.state.doc.textBetween(from, to, " "), index: blocks.indexOf(touched[0]) };
+  }
+
+  function requestProposal(instruction: string, feedbackId: string | null, blockIndex?: number) {
+    const sel = blockIndex === undefined ? selectionBlocks() : { blocks: [editor.blocks()[blockIndex]], selection: null, index: blockIndex };
+    if (sel.blocks.length === 0 || sel.index < 0) return;
+    const requestId = ++requestSeq;
+    store.set({ waiting: requestId, prompt: null });
+    commands
+      .propose({
+        doc: opts.doc(),
+        requestId,
+        instruction,
+        blocks: sel.blocks.map((b) => ({ id: b.id, markdown: b.markdown })),
+        selection: sel.selection,
+        feedbackId,
+        context: contextAt(sel.index),
+      })
+      .catch((e) => {
+        store.set({ waiting: null });
+        fail("The edit request failed")(e);
+      });
+  }
+
+  function logEdit(changes: { before: string; after: string; take: boolean | null }[]) {
+    const entries = editDecisions(changes.map((c) => ({ before: c.before, after: c.after, taken: c.take === true })));
+    if (entries.length) commands.record(opts.doc(), entries).then(checkLearning, fail("Couldn't record the decision"));
+  }
+
+  const research = (patch: Partial<ReviewState["research"]>) => store.set({ research: { ...store.get().research, ...patch } });
+
+  const actions: ReviewActions = {
+    decide(id, decision) {
+      const f = store.get().feedback[id];
+      if (!f) return;
+      commands.decide(opts.doc(), id, decision).then(checkLearning, fail("Couldn't record the decision"));
+      if (decision === "helpful") {
+        store.set({ feedback: { ...store.get().feedback, [id]: { ...f, status: "helpful" } } });
+        return;
+      }
+      // "Don't flag this kind again" clears that kind's open cards too.
+      const gone =
+        decision === "never"
+          ? store.get().notes.filter((n) => {
+              const g = store.get().feedback[n.id];
+              return g && g.reviewer === f.reviewer && g.kind === f.kind;
+            })
+          : store.get().notes.filter((n) => n.id === id);
+      removeNotes(gone.map((n) => n.id));
+    },
+    showEdit(id) {
+      const note = store.get().notes.find((n) => n.id === id);
+      if (!note) return;
+      const index = blockIndexAt(note.from);
+      if (index >= 0) requestProposal("Reword this passage to address the comment.", id, index);
+    },
+    copy(id) {
+      const f = store.get().feedback[id];
+      if (!f) return;
+      const sources = f.sources.map((s) => `- ${s.title} (${s.url}): “${s.excerpt}”`).join("\n");
+      void navigator.clipboard?.writeText(sources ? `${f.comment}\n\n${sources}` : f.comment);
+    },
+    hover(id) {
+      if (notesOf(view.state).hot !== id) view.dispatch(notesMeta(view.state.tr, { type: "hot", id }));
+    },
+    answer(remember) {
+      const s = store.get().suggestion;
+      if (!s) return;
+      store.set({ suggestion: null });
+      const entry = { reviewer: s.reviewer, kind: s.kind, decision: remember ? ("remembered" as const) : ("later" as const) };
+      commands.record(opts.doc(), [entry]).catch(fail("Couldn't record the answer"));
+      if (remember)
+        commands
+          .memoryAdd({ kind: "requirement", scope: "personal", text: s.rule, source: "decision" })
+          .then(() => notice("Remembered. You can see and edit it in Settings › AI › Memory."), fail("Couldn't save the memory"));
+    },
+    propose: (instruction) => requestProposal(instruction, null),
+    closePrompt: () => {
+      store.set({ prompt: null });
+      view.focus();
+    },
+    accept(id) {
+      logEdit(proposals.accept(id));
+      view.focus();
+    },
+    reject(id) {
+      logEdit(proposals.reject(id));
+      view.focus();
+    },
+    decideSentence: (id, index, take) => proposals.decide(id, index, take),
+    research: {
+      start(question) {
+        const index = Math.max(0, blockIndexAt(view.state.selection.from));
+        const { selection } = selectionBlocks();
+        research({ asking: null, dossier: null, past: null });
+        commands
+          .researchStart(question, { ...contextAt(index), selection })
+          .then(async (id) => research({ dossier: await commands.researchGet(id) }), fail("Research couldn't start"));
+      },
+      cancel() {
+        const d = store.get().research.dossier;
+        if (d) commands.researchCancel(d.id).catch(fail("Couldn't cancel"));
+      },
+      async open(id) {
+        research({ dossier: await commands.researchGet(id), past: null, asking: null });
+      },
+      close: () => {
+        research({ open: false });
+        view.focus();
+      },
+      insert(sources) {
+        const d = store.get().research.dossier;
+        const index = blockIndexAt(view.state.selection.from);
+        if (!d || index < 0) return;
+        const block = editor.blocks()[index];
+        const cites = sources
+          .map((n) => d.sources.find((s) => s.n === n))
+          .flatMap((s) => (s ? [`[${s.title}](${s.url})`] : []))
+          .join("; ");
+        // Through a proposal like any other change to the text: the citation
+        // goes at the end of the block holding the caret.
+        const after = block.markdown.replace(/\s*$/, (end) => ` (${cites})${end}`);
+        const requestId = ++requestSeq;
+        if (!proposals.show({ id: `cite-${requestId}`, note: "Insert citation", edits: [{ blockId: block.id, before: block.markdown, after }] }, requestId))
+          notice("Put the caret in a paragraph to insert a citation.");
+      },
+      save() {
+        const d = store.get().research.dossier;
+        if (d)
+          commands
+            .researchSave(d.id, opts.libraryFolder?.() ?? "")
+            .then((path) => notice(`Saved as ${path.split("/").pop()}`), fail("Couldn't save the dossier"));
+      },
+      async past() {
+        research({ open: true, past: await commands.researchList() });
+      },
+    },
+    openUrl(url) {
+      // Sources open in the default browser through Rust; in a plain browser, a new tab.
+      window.open(url, "_blank", "noopener");
+    },
+  };
+
+  function action(id: MenuAction) {
+    switch (id) {
+      case "ai-review": {
+        const index = blockIndexAt(view.state.selection.from);
+        const block = editor.blocks()[index];
+        if (block) submitBlock(block, "on_demand", contextAt(index)).catch(fail("The review failed"));
+        break;
+      }
+      case "ai-propose": {
+        const { from, to } = view.state.selection;
+        if (from === to) {
+          notice("Select the text you want edited first.");
+          break;
+        }
+        const end = view.coordsAtPos(to);
+        const start = view.coordsAtPos(from);
+        store.set({ prompt: { top: end.bottom + 8, left: Math.min(start.left, window.innerWidth - 380), selection: view.state.doc.textBetween(from, to, " ") } });
+        break;
+      }
+      case "ai-research":
+        if (!options.research) {
+          notice("Turn on research in Settings › AI first.");
+          break;
+        }
+        research({ open: true, asking: selectionBlocks().selection ?? "", past: null });
+        break;
+      case "ai-toggle-margin":
+        store.set({ marginHidden: !store.get().marginHidden });
+        break;
+      case "ai-past-research":
+        void actions.research.past();
+        break;
+    }
+  }
+
+  const onKey = (e: KeyboardEvent) => {
+    const mod = isMac ? e.metaKey : e.ctrlKey;
+    if (!mod || e.altKey) return;
+    const key = e.key.toLowerCase();
+    const id: MenuAction | null =
+      e.shiftKey && key === "r" ? "ai-review" : !e.shiftKey && key === "j" ? "ai-propose" : e.shiftKey && key === "e" ? "ai-research" : e.shiftKey && key === "m" ? "ai-toggle-margin" : null;
+    if (!id) return;
+    e.preventDefault();
+    action(id);
+  };
+  window.addEventListener("keydown", onKey, true);
+
+  // The margin lives beside the editor's column, inside the element the
+  // editor is mounted in, so it scrolls with the text.
+  const column = view.dom.parentElement!;
+  if (getComputedStyle(column).position === "static") column.style.position = "relative";
+  const host = document.createElement("div");
+  host.className = "review-host";
+  column.append(host);
+  const root = createRoot(host);
+  root.render(createElement(ReviewUI, { store, actions, view, column }));
+
+  await reopen().catch(fail("Couldn't load saved feedback"));
+  void checkLearning().catch(() => {});
+
+  return {
+    action,
+    setOptions(next) {
+      const ambientChanged = next.ambient !== undefined && next.ambient !== options.ambient;
+      options = { ...options, ...next };
+      if (ambientChanged) setTrigger();
+      if (!options.research) research({ open: false });
+    },
+    stop() {
+      trigger?.stop();
+      unlisten();
+      window.removeEventListener("keydown", onKey, true);
+      clearTimeout(noticeTimer);
+      commands.cancel(opts.doc()).catch(() => {});
+      root.unmount();
+      host.remove();
+      column.style.transform = "";
+      view.dispatch(notesMeta(view.state.tr, { type: "remove", ids: notesOf(view.state).notes.map((n) => n.id) }));
+    },
+  };
+}
+

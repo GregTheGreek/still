@@ -1,0 +1,106 @@
+/* Decorations the review layer draws inside the editor, and the margin's
+   motion. The chrome around them uses Tailwind classes. */
+
+:root {
+  --review-accent: #b4532a;
+  --review-del: #9a9a9e;
+  --review-ins: #2f6f4f;
+  --review-card: #ffffff;
+  --review-line: #e4e4e0;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --review-accent: #e08a5e;
+    --review-del: #6e6e73;
+    --review-ins: #7fc09b;
+    --review-card: #242427;
+    --review-line: #3a3a3e;
+  }
+}
+
+/* A card's words, only while its card is under the pointer or selected. */
+.review-anchor-hot {
+  text-decoration: underline;
+  text-decoration-color: var(--review-accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+/* A proposed edit, drawn in place. */
+.proposal-del {
+  color: var(--review-del);
+  text-decoration: line-through;
+  text-decoration-color: var(--review-del);
+}
+.proposal-ins {
+  color: var(--review-ins);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--review-ins) 50%, transparent);
+  text-underline-offset: 3px;
+}
+.proposal-ins-block {
+  display: block;
+  margin-top: 0.5em;
+}
+.proposal-picks {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: 4px;
+  vertical-align: 2px;
+  font-family: var(--font-sans);
+}
+.proposal-pick {
+  font-size: 11px;
+  line-height: 16px;
+  width: 18px;
+  border-radius: 4px;
+  border: 1px solid var(--review-line);
+  background: var(--review-card);
+  color: var(--color-ink-faint);
+  cursor: pointer;
+}
+.proposal-pick-on {
+  border-color: var(--review-ins);
+  color: var(--review-ins);
+}
+
+/* The margin sits just right of the editor's column and moves with it. */
+.review-host {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  width: 0;
+  height: 0;
+  overflow: visible;
+}
+.review-card {
+  transition:
+    top 180ms ease,
+    opacity 180ms ease;
+}
+.review-card-enter {
+  animation: review-in 200ms ease;
+}
+@keyframes review-in {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+.review-panel-enter {
+  animation: review-panel-in 220ms ease;
+}
+@keyframes review-panel-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .review-card,
+  .review-card-enter,
+  .review-panel-enter {
+    transition: none;
+    animation: none;
+  }
+}

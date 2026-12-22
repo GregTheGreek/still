@@ -26,6 +26,12 @@ describe("sentence diff", () => {
     expect(composeSentences(hunks, [true, false])).toBe("Uno. Two. Three. Four.");
   });
 
+  it("pairs a run of rewritten sentences one to one", () => {
+    const hunks = diffSentences("Keep. Alpha one. Beta two. End.", "Keep. Alpha 1. Beta 2. End.");
+    expect(hunks.filter((h) => h.kind === "change").map((h) => h.kind === "change" && h.before)).toEqual(["Alpha one. ", "Beta two. "]);
+    expect(composeSentences(hunks, [false, true])).toBe("Keep. Alpha one. Beta 2. End.");
+  });
+
   it("keeps added and removed sentences as changes", () => {
     const hunks = diffSentences("Keep. Drop this. End.", "Keep. End. Added.");
     expect(composeSentences(hunks, [false, false])).toBe("Keep. Drop this. End.");

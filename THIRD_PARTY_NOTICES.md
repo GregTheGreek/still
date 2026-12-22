@@ -13,6 +13,9 @@ Each file adapted from Textus starts with a header naming its original path. Ada
 - `src/review/change-kind.ts` from `src/panels/ai/revision/change-kind.ts` and `src/platform/utils/lcs.ts`
 - `src/review/learning.ts` from `src/panels/ai/revision/revision-learning.ts`
 - `src/review/margin-layout.ts` from `src/panels/ai/margin/margin-layout.ts`
+- `src/review/notes-plugin.ts` from `src/panels/ai/margin/review-notes-plugin.ts` and `src/panels/ai/revision/pending-mapping.ts`
+- `src/review/own-notes.ts` from `src/editor/notes/own-notes.ts` and `src/editor/text-positions.ts`
+- `src/review/proposals-plugin.ts` from `src/panels/ai/revision/pending-mapping.ts`
 - `src/review/sentence-diff.ts` from `src/panels/ai/revision/sentence-diff.ts` and `src/platform/utils/lcs.ts`
 
 The name "Textus" and its logo are trademarks of CatVinci Studio and are not used by Writer.
