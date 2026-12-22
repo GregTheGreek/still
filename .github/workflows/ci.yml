@@ -22,10 +22,11 @@ jobs:
       - run: npm audit --audit-level=moderate
       - run: npm run typecheck
       - run: npm test
-      - run: npm run build
       - name: Rust toolchain
         working-directory: src-tauri
         run: rustup show active-toolchain || rustup toolchain install
+      # The build lists bundled Rust crates with `cargo metadata`, so it runs after the toolchain.
+      - run: npm run build
       - uses: actions/cache@v4
         with:
           path: |

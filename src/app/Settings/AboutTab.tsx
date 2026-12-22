@@ -78,6 +78,85 @@ export function AboutTab({ settings, update, version }: TabProps) {
           Plex fonts (SIL Open Font License 1.1).
         </p>
       </Row>
+      <Row label="Dependencies">
+        <Dependencies />
+      </Row>
     </div>
+  );
+}
+
+interface Dependency {
+  name: string;
+  version: string;
+  license: string;
+}
+
+/** Written into the app bundle at build time by scripts/licenses.mjs. */
+interface Licenses {
+  npm: Dependency[];
+  rust: Dependency[];
+}
+
+function Dependencies() {
+  const [licenses, setLicenses] = useState<Licenses | null | undefined>(undefined);
+  useEffect(() => {
+    fetch("/licenses.json")
+      .then((r) => (r.ok ? r.json() : null))
+      .then(setLicenses, () => setLicenses(null));
+  }, []);
+  if (licenses === undefined) return null;
+  if (licenses === null) {
+    return <p className="pt-1 text-ink-faint">The list is added when Writer is built.</p>;
+  }
+  const all = [...licenses.npm, ...licenses.rust];
+  const counts = new Map<string, number>();
+  for (const d of all) counts.set(d.license, (counts.get(d.license) ?? 0) + 1);
+  // The most common licenses, then the rest as one line; the full list is below.
+  const sorted = [...counts].sort((a, b) => b[1] - a[1]);
+  const summary = sorted.slice(0, 4);
+  const others = sorted.slice(4).reduce((n, [, c]) => n + c, 0);
+  return (
+    <div className="pt-1 text-ink/80">
+      <p>
+        Writer ships with {licenses.npm.length} JavaScript packages and {licenses.rust.length} Rust
+        crates from other authors:
+      </p>
+      <ul className="mt-1 text-[12px]">
+        {summary.map(([license, n]) => (
+          <li key={license}>
+            <span className="tabular-nums">{n}</span> under {license}
+          </li>
+        ))}
+        {others > 0 && (
+          <li>
+            <span className="tabular-nums">{others}</span> under {sorted.length - 4} other licenses
+          </li>
+        )}
+      </ul>
+      <details className="mt-2">
+        <summary className="cursor-default text-ink">Show every dependency</summary>
+        <DependencyList title="JavaScript" items={licenses.npm} />
+        <DependencyList title="Rust" items={licenses.rust} />
+      </details>
+    </div>
+  );
+}
+
+function DependencyList(props: { title: string; items: Dependency[] }) {
+  return (
+    <>
+      <p className="mt-2 font-medium text-ink">{props.title}</p>
+      <table className="w-full text-[12px]">
+        <tbody>
+          {props.items.map((d) => (
+            <tr key={`${d.name}@${d.version}`}>
+              <td className="py-px pr-3 font-mono">{d.name}</td>
+              <td className="py-px pr-3 text-ink-faint tabular-nums">{d.version}</td>
+              <td className="py-px">{d.license}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </>
   );
 }
