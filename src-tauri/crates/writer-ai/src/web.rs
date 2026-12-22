@@ -139,6 +139,14 @@ async fn pinned_client(url: &reqwest::Url) -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
+/// Whether `fetch_page` follows a redirect: on the same site, or out of a
+/// DOI link, whose purpose is to send readers to the publisher. Every hop
+/// still has to pass the public-address check.
+fn may_follow(from: &reqwest::Url, to: &reqwest::Url) -> bool {
+    let doi = matches!(from.host_str(), Some("doi.org" | "dx.doi.org"));
+    doi || same_site(from, to)
+}
+
 fn same_site(a: &reqwest::Url, b: &reqwest::Url) -> bool {
     let host = |u: &reqwest::Url| {
         u.host_str()
@@ -211,7 +219,7 @@ async fn fetch_now(raw: &str) -> Result<Page, String> {
                 .and_then(|l| url.join(l).ok())
                 .ok_or_else(|| format!("The page redirected without saying where ({status})."))?;
             let next = target(next.as_str())?;
-            if !same_site(&url, &next) {
+            if !may_follow(&url, &next) {
                 return Err(format!("The page moved to another site: {next}. Fetch that address if it is the source."));
             }
             url = next;
@@ -1143,6 +1151,28 @@ mod tests {
         );
         assert!(target("file:///etc/passwd").is_err());
         assert!(target("https://user:pw@example.com").is_err());
+    }
+
+    #[test]
+    fn redirects_stay_on_the_site_except_out_of_a_doi_link() {
+        let u = |s: &str| reqwest::Url::parse(s).unwrap();
+        assert!(may_follow(
+            &u("https://example.com/a"),
+            &u("https://www.example.com/b")
+        ));
+        assert!(!may_follow(
+            &u("https://example.com/a"),
+            &u("https://other.org/b")
+        ));
+        assert!(may_follow(
+            &u("https://doi.org/10.1/x"),
+            &u("https://www.tandfonline.com/doi/abs/10.1/x")
+        ));
+        // Only out of the DOI link itself, not onward from the publisher.
+        assert!(!may_follow(
+            &u("https://www.tandfonline.com/doi/abs/10.1/x"),
+            &u("https://other.org/b")
+        ));
     }
 
     #[test]
