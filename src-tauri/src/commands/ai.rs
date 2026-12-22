@@ -444,16 +444,11 @@ pub fn ai_memory_list(state: State<'_, AppState>) -> Vec<MemoryInfo> {
     memory_store(&state).list()
 }
 
-/// Opens the memory's file in the Mac's text editor. (Writer's own windows
-/// only open files inside the library; memory lives in the app data folder.)
+/// Opens the memory's file in a Writer window, like any document.
 #[tauri::command]
-pub fn ai_memory_open(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+pub fn ai_memory_open(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
     let path = memory_store(&state).path(&id).map_err(invalid)?;
-    std::process::Command::new("/usr/bin/open")
-        .arg("-t")
-        .arg(&path)
-        .status()?;
-    Ok(())
+    crate::windows::open_document_window(&app, &path)
 }
 
 #[tauri::command]

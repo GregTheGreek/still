@@ -669,7 +669,7 @@ Prefers British spelling.
 ```
 
 - Personal memory is in `memory/personal/`. A project is a top-level folder in the library, and its memory is in `memory/projects/<folder name>/` (moved along when the folder is renamed in Writer). A style profile, written by the writer or drafted from samples on request, is `style.md` in either folder.
-- Settings › AI › Memory lists every memory with Open and Delete. Open shows the file in the Mac's text editor for now; a Writer window can't open it yet, because document windows only open files inside the library and memory lives in the app data folder. Writer never shows a memory to the model that the writer can't see here.
+- Settings › AI › Memory lists every memory with Open and Delete. Open shows the file in a normal Writer window, so the writer edits memory with the same editor. The library watcher doesn't cover the memory folder, so a change made by another app while the window is open shows up as a conflict at the next save. Writer never shows a memory to the model that the writer can't see here.
 - Selection for a request is adapted from Textus's `memory/select.rs`: requirements always go; the rest are ranked by word overlap with the passage and by recency, up to 4,000 characters.
 - New memories come from three places only: the writer writing one, the writer answering "Remember this?" after repeated dismissals (below), and the writer asking for one in an on-demand request. Writer does not run Textus's automatic after-every-exchange memory pass in ambient review, because it would double the number of model calls.
 
