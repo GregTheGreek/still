@@ -150,6 +150,27 @@ export const library = {
   setFolder: (path: string) => invoke<Settings>("set_library_folder", { path }),
 };
 
+export const links = {
+  /** Opens an http(s) or mailto link in the default app, through /usr/bin/open. */
+  open: (url: string) => invoke<void>("open_url", { url }),
+};
+
+/** One Style check underline; offsets count Unicode scalar values in the text sent. */
+export interface StyleFinding {
+  rule: string;
+  label: string;
+  start: number;
+  end: number;
+  original: string;
+  suggestion: string | null;
+  message: string;
+}
+
+export const style = {
+  /** The Style check for one paragraph (writer-rules). */
+  check: (text: string, language = "en") => invoke<StyleFinding[]>("check_style", { text, language }),
+};
+
 export const settings = {
   get: () => invoke<Settings>("get_settings"),
   /** Merges `patch`, saves, and broadcasts `settings-changed`. */

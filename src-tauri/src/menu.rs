@@ -161,6 +161,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             "Typewriter Mode",
             Some("CmdOrCtrl+Shift+T"),
         )?)
+        .item(&item(app, "style-check", "Style Check", None)?)
         .item(&sep()?)
         .item(&item(
             app,

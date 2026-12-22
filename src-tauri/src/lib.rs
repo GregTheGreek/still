@@ -72,6 +72,7 @@ pub fn run() {
             commands::windows::ready_to_quit,
             // The Style check (group A).
             commands::style::check_style,
+            commands::links::open_url,
             // AI (group C).
             commands::ai::ai_submit,
             commands::ai::ai_cancel,
