@@ -1,0 +1,291 @@
+// One tab of a document window (ARCHITECTURE.md sections 2, 5 and 6): its
+// document session, its editor, the bars for changes made on disk, and the
+// status line. Every tab stays mounted, so each keeps its own undo history;
+// only the tab in front is shown. Saving rules live in document.ts.
+
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import {
+  adoptFeedback,
+  errorMessage,
+  files,
+  links,
+  style,
+  type Settings,
+  type TabDoc,
+} from "../platform/commands";
+import { onDocumentChangedOnDisk, onDocumentMoved } from "../platform/events";
+import { DocumentSession, type DocState } from "./document";
+import { FormatBar } from "./FormatBar";
+import { StatusLine, count } from "./StatusLine";
+import { createEditor, type Editor } from "../editor/editor-handle";
+import type { Modes } from "../editor/modes";
+import { useReview } from "./useReview";
+
+const WIDTHS = { narrow: "56ch", medium: "64ch", wide: "76ch" } as const;
+const FONTS = { mono: "font-mono", sans: "font-sans", serif: "font-serif" } as const;
+
+/** What the window asks of a tab. */
+export interface TabHandle {
+  save(): Promise<void>;
+  /** What windows.json keeps for this tab, including text a conflict kept from saving. */
+  snapshot(): TabDoc;
+  /** An untitled tab nothing has been typed into, which an opened document may replace. */
+  blank(): boolean;
+  modes(): Modes | undefined;
+  toggleMode(key: "focus" | "typewriter" | "styleCheck"): void;
+  format(name: string): void;
+  insertImages(paths: string[]): Promise<void>;
+  setFolder(path: string): void;
+  showError(message: string): void;
+  focus(): void;
+}
+
+export interface TabProps {
+  id: number;
+  init: TabDoc;
+  folder: string;
+  settings: Settings;
+  active: boolean;
+  typing: boolean;
+  /** The AI feedback key before the first save: "untitled:<window label>:<tab id>". */
+  untitledKey: string;
+  onState(id: number, state: DocState): void;
+  /** The writer typed; the window hides its chrome. */
+  onTyping(): void;
+  /** A mode changed, for the View menu's checkmarks. */
+  onModes(): void;
+  ref?: Ref<TabHandle>;
+}
+
+export function DocumentTab(props: TabProps) {
+  const { id, init, settings, active, untitledKey } = props;
+  const [doc, setDoc] = useState<DocState>({ path: init.path, autoName: init.autoName, notice: null });
+  const [counts, setCounts] = useState({ counts: count(""), selection: false });
+  const [error, setError] = useState<string | null>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const session = useRef<DocumentSession | null>(null);
+  const surface = useRef<Editor | null>(null);
+  const mount = useRef<HTMLDivElement>(null);
+  const latest = useRef(props);
+  latest.current = props;
+
+  const updateCounts = useCallback(() => {
+    const stats = surface.current?.stats();
+    if (stats) setCounts({ counts: { words: stats.words, characters: stats.characters }, selection: stats.selection });
+  }, []);
+
+  // Create the session and the editor once.
+  useEffect(() => {
+    // Until its first save, an untitled document's feedback is kept under
+    // this tab's key; the save hands it to the new path (section 9).
+    let untitled = init.path === null;
+    const s = new DocumentSession(files, { path: init.path, autoName: init.autoName, folder: props.folder }, (st) => {
+      if (untitled && st.path) {
+        untitled = false;
+        void adoptFeedback(untitledKey, st.path).catch((e) => setError(errorMessage(e)));
+      }
+      setDoc(st);
+      latest.current.onState(id, st);
+    });
+    session.current = s;
+    const surf = createEditor(mount.current!, {
+      smartPunctuation: () => latest.current.settings.writing.smartPunctuation,
+      openLink: (href) => void links.open(href).catch((e) => setError(errorMessage(e))),
+      checkStyle: (text) => style.check(text),
+      resolveImage(src) {
+        const docPath = session.current?.path;
+        const base = docPath ? docPath.slice(0, docPath.lastIndexOf("/")) : session.current?.folder;
+        return base && !src.startsWith("/") ? convertFileSrc(`${base}/${src}`) : convertFileSrc(src);
+      },
+      onChange(text, typed) {
+        session.current?.edit(text);
+        // Only keys count as typing: a format bar button or an AI edit doesn't hide the chrome.
+        if (typed) latest.current.onTyping();
+        updateCounts();
+      },
+      onSelection: updateCounts,
+    });
+    surface.current = surf;
+    setEditor(surf);
+    let disposed = false;
+    s.load()
+      .catch((e) => {
+        // The file is gone; keep whatever text was left from the last quit.
+        if (!init.unsaved) throw e;
+        s.moved(null, false);
+        return "";
+      })
+      .then((text) => {
+        // StrictMode and fast tab changes can destroy this editor before the file arrives.
+        if (disposed) return;
+        if (init.unsaved) s.restoreUnsaved(init.unsaved);
+        surf.setText(init.unsaved ?? text, init.caret);
+        updateCounts();
+      })
+      .catch((e) => !disposed && setError(errorMessage(e)))
+      .finally(() => !disposed && latest.current.active && surf.focus());
+    return () => {
+      disposed = true;
+      void s.save();
+      s.dispose();
+      setEditor(null);
+      surf.destroy();
+    };
+    // The tab's document is fixed at creation; the window gives an opened document a new tab.
+  }, [init]);
+
+  useEffect(() => {
+    // StrictMode replays this effect after the editor's own cleanup destroyed it.
+    if (!editor || editor.view.isDestroyed) return;
+    editor.setModes({ focusUnit: settings.writing.focusUnit, typewriterHeight: settings.writing.typewriterHeight });
+  }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight]);
+
+  // The tab coming to the front takes the keyboard.
+  useEffect(() => {
+    if (active && editor && !editor.view.isDestroyed) editor.focus();
+  }, [active, editor]);
+
+  useReview(editor, settings, {
+    key: () => session.current?.path ?? untitledKey,
+    title: () => editor?.blocks()[0]?.markdown.replace(/^#+\s*/, "").slice(0, 80) ?? "",
+    folder: () => settings.library.folder,
+    active: () => latest.current.active,
+  });
+
+  // Changes made on disk, and renames and moves made through Writer.
+  useEffect(() => {
+    const subs = [
+      onDocumentChangedOnDisk(async (path) => {
+        const s = session.current;
+        if (!s || s.path !== path) return;
+        const text = await s.changedOnDisk();
+        if (text !== null) {
+          const caret = surface.current?.caret() ?? 0;
+          surface.current?.setText(text, Math.min(caret, text.length));
+          updateCounts();
+        }
+      }),
+      onDocumentMoved((from, to, renamed) => {
+        const s = session.current;
+        if (s && s.path === from) s.moved(to, renamed);
+      }),
+    ];
+    return () => subs.forEach((p) => void p.then((un) => un()));
+  }, [updateCounts]);
+
+  useImperativeHandle(
+    props.ref,
+    (): TabHandle => ({
+      save: async () => {
+        await session.current?.save();
+      },
+      snapshot: () => {
+        const s = session.current;
+        return {
+          path: s?.path ?? null,
+          caret: surface.current?.caret() ?? 0,
+          autoName: s?.autoName ?? false,
+          unsaved: s?.unsavedText() ?? null,
+        };
+      },
+      blank: () => !session.current?.path && !session.current?.current().trim(),
+      modes: () => surface.current?.modes(),
+      toggleMode(key) {
+        const ed = surface.current;
+        if (ed) ed.setModes({ [key]: !ed.modes()[key] });
+        latest.current.onModes();
+      },
+      format: (name) => surface.current?.format(name),
+      async insertImages(paths) {
+        const s = session.current;
+        if (!s) return;
+        if (!s.path) await s.save();
+        if (!s.path) return setError("Type something first, so the document has a folder for its images.");
+        for (const p of paths) {
+          try {
+            const rel = await files.copyImage(s.path, p);
+            surface.current?.insertImage(rel, p.slice(p.lastIndexOf("/") + 1).replace(/\.[^.]+$/, ""));
+          } catch (e) {
+            setError(errorMessage(e));
+          }
+        }
+      },
+      setFolder(path) {
+        if (session.current) session.current.folder = path;
+      },
+      showError: setError,
+      focus: () => surface.current?.focus(),
+    }),
+    [],
+  );
+
+  const notice = doc.notice;
+  const w = settings.writing;
+
+  return (
+    <main
+      role="tabpanel"
+      aria-hidden={!active}
+      className={`relative min-w-0 flex-1 flex-col ${active ? "flex" : "hidden"}`}
+    >
+      <div data-tauri-drag-region className="h-11 shrink-0" />
+      {notice?.kind === "conflict" && (
+        <Bar text="This document was changed by another app.">
+          <BarButton onClick={() => void session.current?.keepMine()}>Keep mine</BarButton>
+          <BarButton
+            onClick={() =>
+              void session.current?.useDisk().then((t) => {
+                surface.current?.setText(t, 0);
+                updateCounts();
+              })
+            }
+          >
+            Use the file on disk
+          </BarButton>
+        </Bar>
+      )}
+      {notice?.kind === "deleted" && (
+        <Bar text="This document was deleted or moved away. Your text is still here.">
+          <BarButton onClick={() => void session.current?.saveAgain()}>Save it again</BarButton>
+        </Bar>
+      )}
+      {notice?.kind === "read-only" && <Bar text="This file isn't UTF-8 text, so Writer opened it read-only." />}
+      {(notice?.kind === "error" || error) && (
+        <Bar text={notice?.kind === "error" ? `Couldn't save: ${notice.message}` : error!}>
+          {error && <BarButton onClick={() => setError(null)}>Dismiss</BarButton>}
+        </Bar>
+      )}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div
+          ref={mount}
+          style={{ maxWidth: WIDTHS[w.width], fontSize: w.size }}
+          className={`mx-auto min-h-full px-6 pb-32 pt-12 leading-[1.6] ${FONTS[w.font]}`}
+        />
+      </div>
+      <FormatBar editor={editor} typing={props.typing}>
+        <StatusLine counts={counts.counts} selection={counts.selection} hidden={props.typing} note={null} />
+      </FormatBar>
+    </main>
+  );
+}
+
+function Bar(props: { text: string; children?: React.ReactNode }) {
+  return (
+    <div
+      role="status"
+      className="mx-auto mb-2 flex w-fit max-w-[min(92%,48rem)] items-center gap-3 rounded-lg bg-ink/5 px-3 py-1.5 font-sans text-[12px] text-ink/80"
+    >
+      <span className="flex-1">{props.text}</span>
+      {props.children}
+    </div>
+  );
+}
+
+function BarButton(props: { onClick(): void; children: React.ReactNode }) {
+  return (
+    <button type="button" onClick={props.onClick} className="rounded-md px-2 py-0.5 font-medium text-ink hover:bg-ink/10">
+      {props.children}
+    </button>
+  );
+}

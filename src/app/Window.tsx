@@ -1,298 +1,310 @@
-// A document window (ARCHITECTURE.md sections 2, 5 and 6): the writing
-// column, the library sidebar, the status line, and the bars for changes
-// made on disk. Saving rules live in document.ts.
+// A document window (ARCHITECTURE.md sections 2, 5 and 6): tabs of
+// documents, the tab bar and the library sidebar that reveal near the
+// window's edges, and everything that acts on the window as a whole: menu
+// commands, opening documents, dropped files and quitting. Each tab's
+// document and editor live in DocumentTab.tsx.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
-  adoptFeedback,
   errorMessage,
   files,
   library,
-  links,
   settings as settingsApi,
-  style,
   windows,
   type Settings,
+  type TabDoc,
   type WindowInit,
 } from "../platform/commands";
-import {
-  onAppWillQuit,
-  onDocumentChangedOnDisk,
-  onDocumentMoved,
-  onMenuAction,
-  onSettingsChanged,
-} from "../platform/events";
-import { DocumentSession, type DocState } from "./document";
+import { onAppWillQuit, onMenuAction, onOpenRequests, onSettingsChanged } from "../platform/events";
+import { IMAGE_FILE } from "../editor/editor-handle";
+import { DocumentTab, type TabHandle } from "./DocumentTab";
+import type { DocState } from "./document";
 import { Sidebar, type SidebarProps } from "./Sidebar";
-import { StatusLine, count } from "./StatusLine";
-import { createEditor, IMAGE_FILE, type Editor } from "../editor/editor-handle";
-import { useReview } from "./useReview";
+import { TabBar } from "./TabBar";
+import { useEdgeReveal } from "./useEdgeReveal";
 
 type DocInit = Extract<WindowInit, { kind: "document" }>;
 
-const WIDTHS = { narrow: "56ch", medium: "64ch", wide: "76ch" } as const;
-const FONTS = { mono: "font-mono", sans: "font-sans", serif: "font-serif" } as const;
+interface Tab {
+  id: number;
+  /** What the tab opened with; a new value would make it a different document. */
+  init: TabDoc;
+  path: string | null;
+  autoName: boolean;
+}
+
+const LABEL = getCurrentWindow().label;
 const TYPING_IDLE_MS = 1500;
-/** The document key before a first save: "untitled:<window label>". */
-const UNTITLED_KEY = `untitled:${getCurrentWindow().label}`;
+/** The tab bar reveals when the pointer is this close to the top. */
+const TOP_ZONE = 40;
+/** The sidebar reveals when the pointer rests this close to the left edge… */
+const LEFT_ZONE = 12;
+/** …for this long, so crossing the edge on the way elsewhere doesn't open it. */
+const LEFT_DWELL_MS = 150;
+const SIDEBAR_WIDTH = 256;
+const UNTITLED: TabDoc = { path: null, caret: 0, autoName: true };
+
+function titleOf(path: string | null): string {
+  if (!path) return "Untitled";
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.(md|markdown|txt)$/i, "");
+}
 
 export function DocumentWindow({ init, initialSettings }: { init: DocInit; initialSettings: Settings }) {
+  const nextId = useRef(1);
+  const makeTab = (doc: TabDoc): Tab => ({ id: nextId.current++, init: doc, path: doc.path, autoName: doc.autoName });
+  const [state, setState] = useState(() => {
+    const tabs = (init.tabs.length ? init.tabs : [UNTITLED]).map(makeTab);
+    return { tabs, activeId: tabs[Math.min(init.active, tabs.length - 1)].id };
+  });
+  const cur = useRef(state);
+  cur.current = state;
+  const { tabs, activeId } = state;
+  const handles = useRef(new Map<number, TabHandle>());
+  const active = () => handles.current.get(cur.current.activeId);
+
   const [settings, setSettings] = useState(initialSettings);
-  const [doc, setDoc] = useState<DocState>({ path: init.path, autoName: init.autoName, notice: null });
   const [folder, setFolder] = useState(init.folder);
-  const [sidebar, setSidebar] = useState(false);
+  const folderRef = useRef(folder);
+  folderRef.current = folder;
+  const [pinned, setPinned] = useState(false);
+  const [sidebarBusy, setSidebarBusy] = useState(false);
   const [focusSearch, setFocusSearch] = useState(0);
   const [request, setRequest] = useState<SidebarProps["request"]>(null);
   const [typing, setTyping] = useState(false);
-  const [counts, setCounts] = useState({ counts: count(""), selection: false });
-  const [error, setError] = useState<string | null>(null);
   const [modesVersion, setModesVersion] = useState(0);
-  const session = useRef<DocumentSession | null>(null);
-  const surface = useRef<Editor | null>(null);
-  const writing = useRef(initialSettings.writing);
-  writing.current = settings.writing;
-  const [editor, setEditor] = useState<Editor | null>(null);
-  const mount = useRef<HTMLDivElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const report = useCallback(() => {
-    const s = session.current;
-    if (!s) return;
-    void windows
-      .setDocument({ path: s.path, caret: surface.current?.caret() ?? 0, autoName: s.autoName, folder: s.folder })
-      .catch(() => {});
-  }, []);
-
-  const updateCounts = useCallback(() => {
-    const stats = surface.current?.stats();
-    if (stats) setCounts({ counts: { words: stats.words, characters: stats.characters }, selection: stats.selection });
-  }, []);
-
-  // Create the session and the editing surface once.
-  useEffect(() => {
-    // Until its first save, an untitled document's feedback is kept under
-    // this window's key; the save hands it to the new path (section 9).
-    let untitled = init.path === null;
-    const s = new DocumentSession(files, { path: init.path, autoName: init.autoName, folder: init.folder }, (st) => {
-      if (untitled && st.path) {
-        untitled = false;
-        void adoptFeedback(UNTITLED_KEY, st.path).catch((e) => setError(errorMessage(e)));
-      }
-      setDoc(st);
-      report();
-    });
-    session.current = s;
-    const surf = createEditor(mount.current!, {
-      smartPunctuation: () => writing.current.smartPunctuation,
-      openLink: (href) => void links.open(href).catch((e) => setError(errorMessage(e))),
-      checkStyle: (text) => style.check(text),
-      resolveImage(src) {
-        const docPath = session.current?.path;
-        const base = docPath ? docPath.slice(0, docPath.lastIndexOf("/")) : session.current?.folder;
-        return base && !src.startsWith("/") ? convertFileSrc(`${base}/${src}`) : convertFileSrc(src);
-      },
-      onChange(text) {
-        session.current?.edit(text);
-        setTyping(true);
-        if (typingTimer.current) clearTimeout(typingTimer.current);
-        typingTimer.current = setTimeout(() => setTyping(false), TYPING_IDLE_MS);
-        updateCounts();
-      },
-      onSelection: updateCounts,
-    });
-    surface.current = surf;
-    setEditor(surf);
-    let disposed = false;
-    s.load()
-      .catch((e) => {
-        // The file is gone; keep whatever text was left from the last quit.
-        if (!init.unsaved) throw e;
-        s.moved(null, false);
-        return "";
-      })
-      .then((text) => {
-        // StrictMode and fast window changes can destroy this editor before the file arrives.
-        if (disposed) return;
-        if (init.unsaved) s.restoreUnsaved(init.unsaved);
-        surf.setText(init.unsaved ?? text, init.caret);
-        updateCounts();
-      })
-      .catch((e) => !disposed && setError(errorMessage(e)))
-      .finally(() => !disposed && surf.focus());
-    return () => {
-      disposed = true;
-      void s.save();
-      s.dispose();
-      setEditor(null);
-      surf.destroy();
-    };
-  }, [init, report, updateCounts]);
-
-  useEffect(() => {
-    // StrictMode replays this effect after the editor's own cleanup destroyed it.
-    if (!editor || editor.view.isDestroyed) return;
-    editor.setModes({ focusUnit: settings.writing.focusUnit, typewriterHeight: settings.writing.typewriterHeight });
-  }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight]);
-
-  useReview(editor, settings, {
-    key: () => session.current?.path ?? UNTITLED_KEY,
-    title: () => editor?.blocks()[0]?.markdown.replace(/^#+\s*/, "").slice(0, 80) ?? "",
-    folder: () => settings.library.folder,
+  // The tab bar and the traffic lights reveal near the top; the sidebar near the left edge.
+  const [barShown, flashBar] = useEdgeReveal({ near: (e) => e.clientY <= TOP_ZONE, blocked: typing });
+  const [peek, flashSidebar] = useEdgeReveal({
+    near: (e, shown) => (shown ? e.clientX <= SIDEBAR_WIDTH : e.clientX <= LEFT_ZONE),
+    dwellMs: LEFT_DWELL_MS,
+    blocked: typing || pinned,
+    hold: sidebarBusy,
   });
+  const sidebarShown = pinned || peek;
 
-  const save = useCallback(async () => {
-    await session.current?.save();
-    report();
+  useEffect(() => {
+    void windows.setChrome(barShown).catch(() => {});
+  }, [barShown]);
+
+  /** Tells Rust what the tabs show, for windows.json, the window title and change events. */
+  const report = useCallback(async () => {
+    const { tabs, activeId } = cur.current;
+    const docs = tabs.map(
+      (t) => handles.current.get(t.id)?.snapshot() ?? { path: t.path, caret: t.init.caret, autoName: t.autoName },
+    );
+    const index = Math.max(0, tabs.findIndex((t) => t.id === activeId));
+    await windows.setTabs(docs, index, folderRef.current).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    void report();
+  }, [tabs, activeId, folder, report]);
+
+  // Remember carets now and then, for restoring the window.
+  useEffect(() => {
+    const t = setInterval(() => void report(), 10_000);
+    return () => clearInterval(t);
   }, [report]);
 
-  /** Shows `path` in this window, or in its own window. */
-  const openDocument = useCallback(
-    async (path: string, newWindow: boolean) => {
-      const s = session.current;
-      if (!s || path === s.path) return;
-      if (newWindow) return void windows.open(path).catch((e) => setError(errorMessage(e)));
-      if (await windows.focusDocument(path)) return;
-      await s.save();
-      const next = new DocumentSession(files, { path, autoName: false, folder: s.folder }, (st) => {
-        setDoc(st);
-        report();
-      });
-      try {
-        const text = await next.load();
-        s.dispose();
-        session.current = next;
-        surface.current?.setText(text, 0);
-        surface.current?.focus();
-        updateCounts();
-        report();
-      } catch (e) {
-        setError(errorMessage(e));
-      }
+  const onTabState = useCallback((id: number, st: DocState) => {
+    setState((s) => {
+      const t = s.tabs.find((t) => t.id === id);
+      if (!t || (t.path === st.path && t.autoName === st.autoName)) return s;
+      return { ...s, tabs: s.tabs.map((t) => (t.id === id ? { ...t, path: st.path, autoName: st.autoName } : t)) };
+    });
+  }, []);
+
+  const onTyping = useCallback(() => {
+    setTyping(true);
+    if (typingTimer.current) clearTimeout(typingTimer.current);
+    typingTimer.current = setTimeout(() => setTyping(false), TYPING_IDLE_MS);
+  }, []);
+
+  const select = useCallback(
+    (id: number, fromKeyboard = false) => {
+      setState((s) => (s.tabs.some((t) => t.id === id) ? { ...s, activeId: id } : s));
+      // Switching from the keyboard shows the bar briefly, so the writer sees where they are.
+      if (fromKeyboard) flashBar();
     },
-    [report, updateCounts],
+    [flashBar],
   );
 
-  const insertImages = useCallback(async (paths: string[]) => {
-    const s = session.current;
-    if (!s) return;
-    if (!s.path) await s.save();
-    if (!s.path) return setError("Type something first, so the document has a folder for its images.");
-    for (const p of paths) {
-      try {
-        const rel = await files.copyImage(s.path, p);
-        surface.current?.insertImage(rel, p.slice(p.lastIndexOf("/") + 1).replace(/\.[^.]+$/, ""));
-      } catch (e) {
-        setError(errorMessage(e));
+  const newTab = useCallback(() => {
+    const t = makeTab(UNTITLED);
+    setState((s) => {
+      const at = s.tabs.findIndex((x) => x.id === s.activeId) + 1;
+      return { tabs: [...s.tabs.slice(0, at), t, ...s.tabs.slice(at)], activeId: t.id };
+    });
+    flashBar();
+  }, [flashBar]);
+
+  /** Shows each document: selects the tab that has it, or opens it in a new tab after the current one. */
+  const openPaths = useCallback((paths: string[]) => {
+    let { tabs, activeId } = cur.current;
+    for (const path of paths) {
+      const open = tabs.find((t) => t.path === path);
+      if (open) {
+        activeId = open.id;
+        continue;
       }
+      const t = makeTab({ path, caret: 0, autoName: false });
+      const at = tabs.findIndex((x) => x.id === activeId);
+      // An empty untitled tab in front gives way to the document instead of piling up.
+      const replace = tabs[at] && handles.current.get(tabs[at].id)?.blank();
+      tabs = replace ? tabs.map((x, i) => (i === at ? t : x)) : [...tabs.slice(0, at + 1), t, ...tabs.slice(at + 1)];
+      activeId = t.id;
     }
+    setState({ tabs, activeId });
+  }, []);
+
+  /** Closes a tab after saving it; the last tab closes the window. */
+  const closeTab = useCallback(async (id: number) => {
+    const h = handles.current.get(id);
+    await h?.save();
+    if (h?.snapshot().unsaved != null) {
+      setState((s) => ({ ...s, activeId: id }));
+      h.showError("Choose which version to keep before closing this tab.");
+      return;
+    }
+    if (cur.current.tabs.length === 1) {
+      await getCurrentWindow().close();
+      return;
+    }
+    setState((s) => {
+      const i = s.tabs.findIndex((t) => t.id === id);
+      if (i < 0) return s;
+      const tabs = s.tabs.filter((t) => t.id !== id);
+      const activeId = s.activeId === id ? tabs[Math.min(i, tabs.length - 1)].id : s.activeId;
+      return { tabs, activeId };
+    });
   }, []);
 
   const importFiles = useCallback(
     async (paths: string[]) => {
       if (!paths.length) return;
       try {
-        const copies = await library.import(paths, session.current?.folder ?? folder);
-        for (const [i, p] of copies.entries()) await openDocument(p, i > 0 || !!session.current?.path);
+        openPaths(await library.import(paths, folderRef.current));
       } catch (e) {
-        setError(errorMessage(e));
+        active()?.showError(errorMessage(e));
       }
     },
-    [folder, openDocument],
+    [openPaths],
   );
+
+  const saveAll = useCallback(async () => {
+    await Promise.all([...handles.current.values()].map((h) => h.save()));
+  }, []);
 
   // Events from Rust.
   useEffect(() => {
+    const take = () =>
+      void windows
+        .takeOpenRequests()
+        .then((paths) => paths.length && openPaths(paths))
+        .catch(() => {});
     const subs = [
       onSettingsChanged(setSettings),
-      onDocumentChangedOnDisk(async (path) => {
-        const s = session.current;
-        if (!s || s.path !== path) return;
-        const text = await s.changedOnDisk();
-        if (text !== null) {
-          const caret = surface.current?.caret() ?? 0;
-          surface.current?.setText(text, Math.min(caret, text.length));
-          updateCounts();
-        }
-      }),
-      onDocumentMoved((from, to, renamed) => {
-        const s = session.current;
-        if (s && s.path === from) s.moved(to, renamed);
-      }),
+      // Requests made before this window loaded wait in Rust; read them once subscribed.
+      onOpenRequests(take).then((un) => (take(), un)),
       onAppWillQuit(async () => {
-        await session.current?.save();
-        await windows.readyToQuit(surface.current?.caret() ?? null, session.current?.unsavedText() ?? null);
+        await saveAll();
+        await report();
+        await windows.readyToQuit();
       }),
-      // Closing a window saves it; one whose text can't be saved stays open.
+      // Closing a window saves every tab; one whose text can't be saved keeps the window open.
       getCurrentWindow().onCloseRequested(async (e) => {
-        await session.current?.save();
-        if (session.current?.unsavedText() != null) {
+        await saveAll();
+        const stuck = cur.current.tabs.find((t) => handles.current.get(t.id)?.snapshot().unsaved != null);
+        if (stuck) {
           e.preventDefault();
-          setError("Choose which version to keep before closing this window.");
+          setState((s) => ({ ...s, activeId: stuck.id }));
+          handles.current.get(stuck.id)?.showError("Choose which version to keep before closing this window.");
         }
       }),
-      onMenuAction((action) => {
-        switch (action) {
-          case "save":
-            return void save();
-          case "toggle-library":
-            return setSidebar((v) => !v);
-          case "search-library":
-            setSidebar(true);
-            return setFocusSearch((n) => n + 1);
-          case "import":
-            return void library.chooseImportFiles().then(importFiles);
-          case "rename":
-          case "move":
-          case "new-folder":
-            setSidebar(true);
-            return setRequest({ action, nonce: Date.now() });
-          case "trash": {
-            const p = session.current?.path;
-            if (p) void files.trash(p).catch((e) => setError(errorMessage(e)));
-            return;
-          }
-          case "focus-mode":
-          case "typewriter-mode":
-          case "style-check": {
-            const ed = surface.current;
-            const key = action === "focus-mode" ? "focus" : action === "typewriter-mode" ? "typewriter" : "styleCheck";
-            if (ed) ed.setModes({ [key]: !ed.modes()[key] });
-            return setModesVersion((n) => n + 1);
-          }
-          case "text-bigger":
-          case "text-smaller": {
-            const size = settings.writing.size + (action === "text-bigger" ? 1 : -1);
-            if (size >= 12 && size <= 32) void settingsApi.set({ writing: { size } });
-            return;
-          }
-          default:
-            if (action.startsWith("format:")) surface.current?.format(action.slice("format:".length));
-        }
-      }),
+      onMenuAction((action) => runAction(action)),
       getCurrentWebview().onDragDropEvent((e) => {
         if (e.payload.type !== "drop") return;
         // Images go into the document, copied next to it; Markdown files are imported.
         const images = e.payload.paths.filter((p) => IMAGE_FILE.test(p));
         void importFiles(e.payload.paths.filter((p) => !IMAGE_FILE.test(p)));
-        if (images.length) void insertImages(images);
+        if (images.length) void active()?.insertImages(images);
       }),
     ];
-    const blur = () => void save();
+    // macOS keeps ⌃Tab for moving focus, so the menu's ⌃Tab and ⌃⇧Tab never
+    // fire; the window catches them itself.
+    const keys = (e: KeyboardEvent) => {
+      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") {
+        e.preventDefault();
+        runAction(e.shiftKey ? "previous-tab" : "next-tab");
+      }
+    };
+    window.addEventListener("keydown", keys, true);
+    function runAction(action: string) {
+      const h = active();
+      switch (action) {
+        case "new-tab":
+          return newTab();
+        case "close-tab":
+          return void closeTab(cur.current.activeId);
+        case "next-tab":
+        case "previous-tab": {
+          const { tabs, activeId } = cur.current;
+          const i = tabs.findIndex((t) => t.id === activeId);
+          const step = action === "next-tab" ? 1 : -1;
+          return select(tabs[(i + step + tabs.length) % tabs.length].id, true);
+        }
+        case "save":
+          return void h?.save().then(report);
+        case "toggle-library":
+          return setPinned((v) => !v);
+        case "search-library":
+          flashSidebar();
+          return setFocusSearch((n) => n + 1);
+        case "import":
+          return void library.chooseImportFiles().then(importFiles);
+        case "rename":
+        case "move":
+        case "new-folder":
+          flashSidebar();
+          return setRequest({ action, nonce: Date.now() });
+        case "trash": {
+          const p = cur.current.tabs.find((t) => t.id === cur.current.activeId)?.path;
+          if (p) void files.trash(p).catch((e) => h?.showError(errorMessage(e)));
+          return;
+        }
+        case "focus-mode":
+        case "typewriter-mode":
+        case "style-check":
+          return h?.toggleMode(action === "focus-mode" ? "focus" : action === "typewriter-mode" ? "typewriter" : "styleCheck");
+        case "text-bigger":
+        case "text-smaller": {
+          const size = settings.writing.size + (action === "text-bigger" ? 1 : -1);
+          if (size >= 12 && size <= 32) void settingsApi.set({ writing: { size } });
+          return;
+        }
+        default:
+          if (action.startsWith("select-tab:")) {
+            const { tabs } = cur.current;
+            const n = action.slice("select-tab:".length);
+            const t = n === "last" ? tabs[tabs.length - 1] : tabs[Number(n) - 1];
+            if (t) select(t.id, true);
+          } else if (action.startsWith("format:")) {
+            h?.format(action.slice("format:".length));
+          }
+      }
+    }
+    const blur = () => void saveAll();
     window.addEventListener("blur", blur);
     return () => {
       window.removeEventListener("blur", blur);
+      window.removeEventListener("keydown", keys, true);
       subs.forEach((p) => void p.then((un) => un()));
     };
-  }, [save, importFiles, insertImages, settings.writing.size, updateCounts]);
-
-  // Remember the caret now and then, for restoring the window.
-  useEffect(() => {
-    const t = setInterval(report, 10_000);
-    return () => clearInterval(t);
-  }, [report]);
+  }, [closeTab, flashSidebar, importFiles, newTab, openPaths, report, saveAll, select, settings.writing.size]);
 
   // Chrome fades while typing and comes back when the pointer moves.
   useEffect(() => {
@@ -308,13 +320,13 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     return () => window.removeEventListener("mousemove", wake);
   }, [typing]);
 
-  // The View menu's checkmarks follow this window's modes while it is focused.
+  // The View menu's checkmarks follow this window while it is focused.
   useEffect(() => {
     const sync = () => {
-      const m = surface.current?.modes();
+      const m = active()?.modes();
       void windows
         .setMenuChecks({
-          "toggle-library": sidebar,
+          "toggle-library": pinned,
           "focus-mode": !!m?.focus,
           "typewriter-mode": !!m?.typewriter,
           "style-check": !!m?.styleCheck,
@@ -324,7 +336,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     if (document.hasFocus()) sync();
     window.addEventListener("focus", sync);
     return () => window.removeEventListener("focus", sync);
-  }, [sidebar, modesVersion, editor, settings]);
+  }, [pinned, modesVersion, activeId, settings]);
 
   // Theme, applied to the whole window.
   useEffect(() => {
@@ -335,86 +347,70 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
 
   const selectFolder = (path: string) => {
     setFolder(path);
-    if (session.current) session.current.folder = path;
-    report();
+    handles.current.forEach((h) => h.setFolder(path));
   };
 
+  const openFromSidebar = (path: string, newWindow: boolean) => {
+    const open = cur.current.tabs.find((t) => t.path === path);
+    if (open && !newWindow) return select(open.id);
+    // Rust selects the tab if another window has it, or sends it back here as a new tab.
+    void windows.open(path, null, newWindow).catch((e) => active()?.showError(errorMessage(e)));
+  };
 
-  const notice = doc.notice;
-  const w = settings.writing;
+  const activePath = tabs.find((t) => t.id === activeId)?.path ?? null;
 
   return (
     <div className="flex h-screen bg-paper text-ink">
-      {sidebar && (
+      <TabBar
+        tabs={tabs.map((t) => ({ id: t.id, title: titleOf(t.path) }))}
+        activeId={activeId}
+        shown={barShown}
+        onSelect={(id) => select(id)}
+        onClose={(id) => void closeTab(id)}
+        onNew={newTab}
+      />
+      {/* Pinned (⌘⇧L), the sidebar takes its place beside the text; revealed by
+          the pointer at the left edge, it slides in over the text. */}
+      <div
+        inert={!sidebarShown}
+        className={
+          pinned
+            ? "relative h-full shrink-0"
+            : `fixed inset-y-0 left-0 z-30 h-full transition-transform duration-200 ease-out ${
+                peek ? "translate-x-0 shadow-xl" : "-translate-x-full"
+              }`
+        }
+      >
         <Sidebar
-          current={doc.path}
+          current={activePath}
           folder={folder}
           onSelectFolder={selectFolder}
-          onOpen={(p, n) => void openDocument(p, n)}
+          onOpen={openFromSidebar}
           focusSearch={focusSearch}
           request={request}
-          onError={setError}
+          onError={(m) => active()?.showError(m)}
+          onBusyChange={setSidebarBusy}
         />
-      )}
-      <main className="relative flex min-w-0 flex-1 flex-col">
-        <div data-tauri-drag-region className="h-11 shrink-0" />
-        {notice?.kind === "conflict" && (
-          <Bar text="This document was changed by another app.">
-            <BarButton onClick={() => void session.current?.keepMine()}>Keep mine</BarButton>
-            <BarButton
-              onClick={() =>
-                void session.current?.useDisk().then((t) => {
-                  surface.current?.setText(t, 0);
-                  updateCounts();
-                })
-              }
-            >
-              Use the file on disk
-            </BarButton>
-          </Bar>
-        )}
-        {notice?.kind === "deleted" && (
-          <Bar text="This document was deleted or moved away. Your text is still here.">
-            <BarButton onClick={() => void session.current?.saveAgain()}>Save it again</BarButton>
-          </Bar>
-        )}
-        {notice?.kind === "read-only" && (
-          <Bar text="This file isn't UTF-8 text, so Writer opened it read-only." />
-        )}
-        {(notice?.kind === "error" || error) && (
-          <Bar text={notice?.kind === "error" ? `Couldn't save: ${notice.message}` : error!}>
-            {error && <BarButton onClick={() => setError(null)}>Dismiss</BarButton>}
-          </Bar>
-        )}
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <div
-            ref={mount}
-            style={{ maxWidth: WIDTHS[w.width], fontSize: w.size }}
-            className={`mx-auto min-h-full px-6 pb-32 pt-12 leading-[1.6] ${FONTS[w.font]}`}
-          />
-        </div>
-        <StatusLine counts={counts.counts} selection={counts.selection} hidden={typing} note={null} />
-      </main>
+      </div>
+      {tabs.map((t) => (
+        <DocumentTab
+          key={t.id}
+          ref={(h) => {
+            if (h) handles.current.set(t.id, h);
+            else handles.current.delete(t.id);
+          }}
+          id={t.id}
+          init={t.init}
+          folder={folder}
+          settings={settings}
+          active={t.id === activeId}
+          typing={typing}
+          untitledKey={`untitled:${LABEL}:${t.id}`}
+          onState={onTabState}
+          onTyping={onTyping}
+          onModes={() => setModesVersion((n) => n + 1)}
+        />
+      ))}
     </div>
-  );
-}
-
-function Bar(props: { text: string; children?: React.ReactNode }) {
-  return (
-    <div
-      role="status"
-      className="mx-auto mb-2 flex w-fit max-w-[min(92%,48rem)] items-center gap-3 rounded-lg bg-ink/5 px-3 py-1.5 font-sans text-[12px] text-ink/80"
-    >
-      <span className="flex-1">{props.text}</span>
-      {props.children}
-    </div>
-  );
-}
-
-function BarButton(props: { onClick(): void; children: React.ReactNode }) {
-  return (
-    <button type="button" onClick={props.onClick} className="rounded-md px-2 py-0.5 font-medium text-ink hover:bg-ink/10">
-      {props.children}
-    </button>
   );
 }

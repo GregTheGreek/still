@@ -95,19 +95,24 @@ export interface UpdateInfo {
   notes: string | null;
 }
 
+/** One tab of a document window, as `windows.json` keeps it. */
+export interface TabDoc {
+  /** Null for a new, untitled document. */
+  path: string | null;
+  caret: number;
+  autoName: boolean;
+  /** Text left unsaved at the last quit because of a conflict. */
+  unsaved?: string | null;
+}
+
 export type WindowInit =
   | {
       kind: "document";
-      /** Null for a new, untitled document. */
-      path: string | null;
-      caret: number;
-      autoName: boolean;
+      tabs: TabDoc[];
+      /** Index of the tab in front. */
+      active: number;
       /** Where a new document in this window is created. */
       folder: string;
-      /** First launch: show where the library is and offer another folder. */
-      welcome: boolean;
-      /** Text left unsaved at the last quit because of a conflict. */
-      unsaved: string | null;
     }
   | { kind: "settings"; tab: string; version: string };
 
@@ -183,20 +188,25 @@ export const settings = {
 
 export const windows = {
   init: () => invoke<WindowInit>("window_init"),
-  /** Tells Rust what this window shows, for windows.json and change events. */
-  setDocument: (doc: { path: string | null; caret: number; autoName: boolean; folder: string | null }) =>
-    invoke<void>("set_window_document", doc),
-  /** Opens a document in its own window (or focuses it); null opens an untitled one. */
-  open: (path: string | null, folder: string | null = null) =>
-    invoke<void>("open_window", { path, folder }),
-  /** Focuses another window showing `path`; false when there is none. */
-  focusDocument: (path: string) => invoke<boolean>("focus_document_window", { path }),
+  /** Tells Rust what this window's tabs show, for windows.json, the title and change events. */
+  setTabs: (tabs: TabDoc[], active: number, folder: string | null) =>
+    invoke<void>("set_window_tabs", { tabs, active, folder }),
+  /**
+   * Shows a document: selects its tab in whichever window has it, or opens
+   * it in a new tab of the window used last (`newWindow`: a window of its
+   * own). Null opens a new window with an untitled tab.
+   */
+  open: (path: string | null, folder: string | null = null, newWindow = false) =>
+    invoke<void>("open_window", { path, folder, newWindow }),
+  /** Documents Writer asked this window to show; see the `open-requests` event. */
+  takeOpenRequests: () => invoke<string[]>("take_open_requests"),
+  /** Shows or hides the traffic lights, which follow the tab bar. */
+  setChrome: (visible: boolean) => invoke<void>("set_window_chrome", { visible }),
   openSettings: (tab: string | null = null) => invoke<void>("open_settings", { tab }),
   /** Checkmarks for the View menu's mode items, from the focused window. */
   setMenuChecks: (checks: Record<string, boolean>) => invoke<void>("set_menu_checks", { checks }),
-  /** Answers `app-will-quit` once this window has saved; `unsaved` is text a conflict kept from saving. */
-  readyToQuit: (caret: number | null, unsaved: string | null) =>
-    invoke<void>("ready_to_quit", { caret, unsaved }),
+  /** Answers `app-will-quit` once this window has saved and reported its tabs with `setTabs`. */
+  readyToQuit: () => invoke<void>("ready_to_quit"),
 };
 
 // ---------------------------------------------------------------------------
@@ -258,7 +268,7 @@ export function aiSettings(raw: unknown): AiSettings {
   };
 }
 
-/** A document's absolute path; "untitled:<window label>" before its first save. */
+/** A document's absolute path; "untitled:<window label>:<tab id>" before its first save. */
 export type DocKey = string;
 export type FeedbackId = string;
 

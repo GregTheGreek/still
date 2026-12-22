@@ -214,7 +214,7 @@ fn move_library(app: &AppHandle, new: &Path) -> CmdResult<Value> {
         .lock()
         .unwrap()
         .values()
-        .filter_map(|d| d.path.clone())
+        .flat_map(|d| d.tabs.iter().filter_map(|t| t.path.clone()))
         .collect();
     for path in open {
         if let Ok(rel) = Path::new(&path).strip_prefix(&old) {

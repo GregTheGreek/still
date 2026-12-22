@@ -28,6 +28,8 @@ export interface SidebarProps {
   /** A request from the menu bar for the current document. */
   request: { action: "rename" | "move" | "new-folder"; nonce: number } | null;
   onError(message: string): void;
+  /** True while the search field has focus or a rename, move, new folder or menu is open. */
+  onBusyChange?(busy: boolean): void;
 }
 
 function allFolders(root: FolderEntry): FolderEntry[] {
@@ -53,6 +55,9 @@ export function Sidebar(props: SidebarProps) {
   const [moving, setMoving] = useState<string | null>(null);
   const [newFolderIn, setNewFolderIn] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const busy = searchFocused || !!menu || !!renaming || !!moving || !!newFolderIn;
+  useEffect(() => props.onBusyChange?.(busy), [busy]);
 
   const refresh = () =>
     library
@@ -228,6 +233,8 @@ export function Sidebar(props: SidebarProps) {
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => e.key === "Escape" && setQuery("")}
+          onFocus={() => setSearchFocused(true)}
+          onBlur={() => setSearchFocused(false)}
           placeholder="Search library"
           autoCorrect="off"
           autoCapitalize="off"

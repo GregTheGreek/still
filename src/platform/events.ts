@@ -35,14 +35,20 @@ export function onSettingsChanged(cb: (settings: Settings) => void): Promise<Unl
 /**
  * A menu item for the focused window: "save", "import", "rename", "move",
  * "trash", "new-folder", "search-library", "toggle-library", "focus-mode",
- * "typewriter-mode", "text-bigger", "text-smaller", "format:<name>", and
- * "tab:<name>" for the Settings window.
+ * "typewriter-mode", "text-bigger", "text-smaller", "format:<name>",
+ * "new-tab", "close-tab", "next-tab", "previous-tab", "select-tab:<1–8|last>",
+ * and "tab:<name>" for the Settings window.
  */
 export function onMenuAction(cb: (action: string) => void): Promise<UnlistenFn> {
   return getCurrentWebviewWindow().listen<string>("menu-action", (e) => cb(e.payload));
 }
 
-/** Writer is quitting: save, then call `windows.readyToQuit`. */
+/** Writer asked this window to show documents; read them with `windows.takeOpenRequests`. */
+export function onOpenRequests(cb: () => void): Promise<UnlistenFn> {
+  return getCurrentWebviewWindow().listen("open-requests", () => cb());
+}
+
+/** Writer is quitting: save, report the tabs, then call `windows.readyToQuit`. */
 export function onAppWillQuit(cb: () => void): Promise<UnlistenFn> {
   return listen("app-will-quit", () => cb());
 }

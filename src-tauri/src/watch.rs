@@ -107,7 +107,11 @@ fn handle(
         .lock()
         .unwrap()
         .iter()
-        .filter_map(|(l, d)| d.path.clone().map(|p| (l.clone(), p)))
+        .flat_map(|(l, d)| {
+            d.tabs
+                .iter()
+                .filter_map(|t| t.path.clone().map(|p| (l.clone(), p)))
+        })
         .collect();
     for (label, path) in open {
         if paths.iter().any(|p| p == Path::new(&path)) {

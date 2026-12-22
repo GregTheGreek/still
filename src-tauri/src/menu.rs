@@ -11,6 +11,9 @@ use tauri::{AppHandle, Emitter, Manager, Runtime, Wry};
 use crate::state::{AppState, WindowDoc};
 use crate::windows;
 
+/// The key that shows and hides the library sidebar. One place to change it.
+const LIBRARY_KEY: &str = "CmdOrCtrl+Shift+L";
+
 const HELP_URL: &str = "https://github.com/gregthegreek/writer#readme";
 
 fn item<R: Runtime>(
@@ -89,11 +92,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .build()?;
 
     let file = SubmenuBuilder::new(app, "File")
-        .item(&item(app, "new", "New", Some("CmdOrCtrl+N"))?)
+        .item(&item(app, "new-tab", "New Tab", Some("CmdOrCtrl+T"))?)
+        .item(&item(app, "new-window", "New Window", None)?)
         .item(&item(app, "new-folder", "New Folder…", None)?)
         .item(&item(app, "import", "Import…", Some("CmdOrCtrl+Shift+I"))?)
         .item(&sep()?)
-        .item(&PredefinedMenuItem::close_window(app, None)?)
+        .item(&item(app, "close", "Close Tab", Some("CmdOrCtrl+W"))?)
         .item(&item(app, "save", "Save", Some("CmdOrCtrl+S"))?)
         .item(&item(app, "rename", "Rename…", None)?)
         .item(&item(app, "move", "Move To…", None)?)
@@ -169,7 +173,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         app,
         "toggle-library",
         "Library",
-        Some("CmdOrCtrl+Shift+L"),
+        Some(LIBRARY_KEY),
     )?);
     if ai {
         view = view.item(&item(
@@ -211,9 +215,31 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&PredefinedMenuItem::fullscreen(app, None)?)
         .build()?;
 
-    let window = SubmenuBuilder::new(app, "Window")
+    let mut window = SubmenuBuilder::new(app, "Window")
         .item(&PredefinedMenuItem::minimize(app, None)?)
         .item(&PredefinedMenuItem::maximize(app, None)?)
+        .item(&sep()?)
+        .item(&item(app, "next-tab", "Show Next Tab", Some("Ctrl+Tab"))?)
+        .item(&item(
+            app,
+            "previous-tab",
+            "Show Previous Tab",
+            Some("Ctrl+Shift+Tab"),
+        )?)
+        .item(&sep()?);
+    // ⌃1–⌃8 pick a tab by position and ⌃9 the last one, as ⌘1–⌘9 do in
+    // browsers; ⌘1–⌘6 stay with the headings. macOS's "Switch to Desktop N"
+    // shortcuts also use ⌃1–⌃9 but are off by default; when turned on they win.
+    for n in 1..=8 {
+        window = window.item(&item(
+            app,
+            &format!("select-tab:{n}"),
+            &format!("Tab {n}"),
+            Some(&format!("Ctrl+{n}")),
+        )?);
+    }
+    let window = window
+        .item(&item(app, "select-tab:last", "Last Tab", Some("Ctrl+9"))?)
         .build()?;
 
     let help = SubmenuBuilder::new(app, "Help")
@@ -271,6 +297,20 @@ fn headings(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
     b.build()
 }
 
+/// A new window with an untitled tab, creating documents in the folder the
+/// current window has selected.
+fn new_window(app: &AppHandle) -> tauri::Result<()> {
+    let folder = windows::focused_document_window(app).and_then(|l| {
+        app.state::<AppState>()
+            .windows
+            .lock()
+            .unwrap()
+            .get(&l)
+            .and_then(|d| d.folder.clone())
+    });
+    windows::open_window(app, WindowDoc::with_path(None, folder)).map(|_| ())
+}
+
 pub fn handle(app: &AppHandle, event: MenuEvent) {
     let id = event.id().as_ref();
     let result = match id {
@@ -280,24 +320,33 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
             windows::request_quit(app);
             Ok(())
         }
-        "new" => {
-            // New documents go to the folder the current window has selected.
-            let folder = windows::focused_document_window(app).and_then(|l| {
-                app.state::<AppState>()
-                    .windows
-                    .lock()
-                    .unwrap()
-                    .get(&l)
-                    .and_then(|d| d.folder.clone())
-            });
-            windows::open_window(
-                app,
-                WindowDoc {
-                    folder,
-                    ..WindowDoc::default()
+        "new-window" => new_window(app),
+        // A new tab needs a document window; without one it opens a window.
+        "new-tab" => match windows::focused_document_window(app) {
+            Some(label) => app.emit_to(label.as_str(), "menu-action", id),
+            None => new_window(app),
+        },
+        // ⌘W closes a tab in a document window (the window with its last
+        // tab) and closes any other window, such as Settings.
+        "close" => {
+            let other = app
+                .webview_windows()
+                .into_values()
+                .find(|w| w.is_focused().unwrap_or(false))
+                .filter(|w| {
+                    !app.state::<AppState>()
+                        .windows
+                        .lock()
+                        .unwrap()
+                        .contains_key(w.label())
+                });
+            match other {
+                Some(w) => w.close(),
+                None => match windows::focused_document_window(app) {
+                    Some(label) => app.emit_to(label.as_str(), "menu-action", "close-tab"),
+                    None => Ok(()),
                 },
-            )
-            .map(|_| ())
+            }
         }
         "print" => {
             match windows::focused_document_window(app).and_then(|l| app.get_webview_window(&l)) {

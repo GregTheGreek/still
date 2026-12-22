@@ -65,9 +65,10 @@ pub fn run() {
             commands::settings::check_for_update,
             commands::settings::install_update,
             commands::windows::window_init,
-            commands::windows::set_window_document,
+            commands::windows::set_window_tabs,
+            commands::windows::take_open_requests,
+            commands::windows::set_window_chrome,
             commands::windows::open_window,
-            commands::windows::focus_document_window,
             commands::windows::open_settings,
             commands::windows::set_menu_checks,
             commands::windows::ready_to_quit,
@@ -130,7 +131,7 @@ pub fn run() {
             has_visible_windows: false,
             ..
         } => {
-            let _ = windows::open_window(app, WindowDoc::default());
+            let _ = windows::open_window(app, WindowDoc::with_path(None, None));
         }
         _ => {}
     });
@@ -161,11 +162,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         }
         windows::open_window(
             app,
-            WindowDoc {
-                path: Some(welcome.to_string_lossy().into_owned()),
-                welcome: true,
-                ..WindowDoc::default()
-            },
+            WindowDoc::with_path(Some(welcome.to_string_lossy().into_owned()), None),
         )?;
         commands::library::open_launch_drops(app);
     } else {
@@ -173,7 +170,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         // Files dropped on the Dock icon to launch Writer open as well.
         let dropped = commands::library::open_launch_drops(app);
         if restored == 0 && !dropped {
-            windows::open_window(app, WindowDoc::default())?;
+            windows::open_window(app, WindowDoc::with_path(None, None))?;
         }
     }
     // The first menu was built before settings loaded; show the AI menu if on.

@@ -13,7 +13,8 @@ const AI_ACTIONS = new Set<string>(["ai-review", "ai-propose", "ai-research", "a
 export function useReview(
   editor: EditorHandle | null,
   settings: Settings,
-  doc: { key: () => string; title: () => string; folder: () => string },
+  /** `active`: whether this editor's tab is in front; only that tab answers the AI menu. */
+  doc: { key: () => string; title: () => string; folder: () => string; active?: () => boolean },
 ) {
   const ai = aiSettings(settings.ai);
   const on = ai.enabled;
@@ -39,7 +40,9 @@ export function useReview(
       else session.current = s;
     }).catch((e) => console.error("The review layer failed to start", e));
     const unlisten = onMenuAction((action) => {
-      if (AI_ACTIONS.has(action)) session.current?.action(action as MenuAction);
+      if (AI_ACTIONS.has(action) && (latest.current.doc.active?.() ?? true)) {
+        session.current?.action(action as MenuAction);
+      }
     });
     return () => {
       stopped = true;
