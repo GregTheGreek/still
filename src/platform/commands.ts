@@ -185,6 +185,56 @@ export const windows = {
 //   rename_all_fields = "camelCase")]`, sent on the Tauri event `ai`.
 // ---------------------------------------------------------------------------
 
+/** The `ai` section of settings.json (section 6). Secrets are never here. */
+export interface AiSettings {
+  enabled: boolean;
+  providers: { id: string; kind: ProviderKind; auth: "api_key" | "none" | "sign_in"; label: string }[];
+  ambientModel: { provider: string; model: string };
+  onDemandModel: { provider: string; model: string };
+  reviewers: Record<ReviewerId, boolean>;
+  ambient: { enabled: boolean; maxRunsPerHour: number; maxConcurrent: number; dailyTokenBudget: number };
+  research: {
+    enabled: boolean;
+    webSearch: "none" | "brave" | "tavily" | "exa" | "searxng";
+    /** A key for the search service is in the Keychain. */
+    webSearchKey: boolean;
+    /** The SearXNG server's address. */
+    webSearchUrl: string;
+    maxResearchersAtOnce: number;
+  };
+  memory: { enabled: boolean; learnFromDecisions: boolean };
+  /** Shows ChatGPT and Claude subscription sign-in (section 13). */
+  showSubscriptionSignIn: boolean;
+}
+
+export const AI_DEFAULTS: AiSettings = {
+  enabled: false,
+  providers: [],
+  ambientModel: { provider: "", model: "" },
+  onDemandModel: { provider: "", model: "" },
+  reviewers: { claims: false, sources: false, citations: false, counterpoints: false, reasoning: false },
+  ambient: { enabled: false, maxRunsPerHour: 30, maxConcurrent: 2, dailyTokenBudget: 300000 },
+  research: { enabled: false, webSearch: "none", webSearchKey: false, webSearchUrl: "", maxResearchersAtOnce: 3 },
+  memory: { enabled: true, learnFromDecisions: true },
+  showSubscriptionSignIn: false,
+};
+
+/** Settings' `ai` section with defaults for anything missing. */
+export function aiSettings(raw: unknown): AiSettings {
+  const ai = (raw ?? {}) as Partial<AiSettings>;
+  const d = AI_DEFAULTS;
+  return {
+    ...d,
+    ...ai,
+    ambientModel: { ...d.ambientModel, ...ai.ambientModel },
+    onDemandModel: { ...d.onDemandModel, ...ai.onDemandModel },
+    reviewers: { ...d.reviewers, ...ai.reviewers },
+    ambient: { ...d.ambient, ...ai.ambient },
+    research: { ...d.research, ...ai.research },
+    memory: { ...d.memory, ...ai.memory },
+  };
+}
+
 /** A document's absolute path; "untitled:<window label>" before its first save. */
 export type DocKey = string;
 export type FeedbackId = string;
