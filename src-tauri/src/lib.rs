@@ -1,18 +1,138 @@
-use tauri::{TitleBarStyle, WebviewUrl, WebviewWindowBuilder};
+mod commands;
+mod error;
+mod files;
+mod library;
+mod menu;
+mod settings;
+mod state;
+mod trash;
+mod updater;
+mod watch;
+mod windows;
+
+use std::fs;
+
+use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
+
+use crate::settings::Settings;
+use crate::state::{AppState, WindowDoc};
+
+const WELCOME: &str = include_str!("welcome.md");
 
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
-            // One window per document from phase 1 on; phase 0 opens one empty window.
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
-                .title("Writer")
-                .inner_size(900.0, 760.0)
-                .min_inner_size(420.0, 320.0)
-                .title_bar_style(TitleBarStyle::Overlay)
-                .hidden_title(true)
-                .build()?;
+            setup(app.handle())?;
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Writer");
+        .menu(menu::build)
+        .on_menu_event(menu::handle)
+        .on_window_event(|window, event| {
+            let app = window.app_handle();
+            match event {
+                WindowEvent::Focused(true) => {
+                    let state = app.state::<AppState>();
+                    if state.windows.lock().unwrap().contains_key(window.label()) {
+                        *state.last_focused.lock().unwrap() = Some(window.label().to_string());
+                    }
+                }
+                WindowEvent::Destroyed => windows::forget(app, window.label()),
+                _ => {}
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            // Files, library, settings and windows (group B).
+            commands::files::open_document,
+            commands::files::save_document,
+            commands::files::create_document,
+            commands::files::rename_document,
+            commands::files::retitle_document,
+            commands::files::move_document,
+            commands::files::trash_document,
+            commands::files::copy_image,
+            commands::library::list_library,
+            commands::library::search_library,
+            commands::library::import_files,
+            commands::library::choose_import_files,
+            commands::library::choose_folder,
+            commands::library::create_folder,
+            commands::library::reveal_in_finder,
+            commands::library::set_library_folder,
+            commands::settings::get_settings,
+            commands::settings::set_settings,
+            commands::settings::check_for_update,
+            commands::settings::install_update,
+            commands::windows::window_init,
+            commands::windows::set_window_document,
+            commands::windows::open_window,
+            commands::windows::focus_document_window,
+            commands::windows::open_settings,
+            commands::windows::ready_to_quit,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Writer");
+
+    app.run(|app, event| match event {
+        // Closing the last window keeps Writer running, as Mac apps do;
+        // quitting goes through `request_quit` so every window saves first.
+        RunEvent::ExitRequested {
+            code: None, api, ..
+        } => {
+            let state = app.state::<AppState>();
+            if !state.quitting.load(std::sync::atomic::Ordering::SeqCst) {
+                api.prevent_exit();
+                if !state.windows.lock().unwrap().is_empty() {
+                    windows::request_quit(app);
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen {
+            has_visible_windows: false,
+            ..
+        } => {
+            let _ = windows::open_window(app, WindowDoc::default());
+        }
+        _ => {}
+    });
+}
+
+fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
+    let data_dir = app.path().app_data_dir()?;
+    let home = app.path().home_dir()?;
+    fs::create_dir_all(&data_dir)?;
+    let settings = Settings::load(&data_dir, &home);
+    let first_launch = settings.first_launch;
+    app.manage(AppState::new(settings, data_dir));
+    let state = app.state::<AppState>();
+
+    let library = state.library();
+    fs::create_dir_all(&library)?;
+    let library = library.canonicalize()?;
+    commands::library::allow_assets(app, &library);
+    if let Err(e) = watch::start(app) {
+        eprintln!("Writer: couldn't watch the library: {e}");
+    }
+
+    if first_launch {
+        state.settings.save()?;
+        let welcome = library.join("Welcome to Writer.md");
+        if !welcome.exists() {
+            files::write_atomic(&welcome, WELCOME.as_bytes())?;
+        }
+        windows::open_window(
+            app,
+            WindowDoc {
+                path: Some(welcome.to_string_lossy().into_owned()),
+                welcome: true,
+                ..WindowDoc::default()
+            },
+        )?;
+    } else if windows::restore(app) == 0 {
+        windows::open_window(app, WindowDoc::default())?;
+    }
+    updater::start_automatic(app);
+    Ok(())
 }
