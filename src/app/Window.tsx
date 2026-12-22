@@ -10,7 +10,9 @@ import {
   errorMessage,
   files,
   library,
+  links,
   settings as settingsApi,
+  style,
   windows,
   type Settings,
   type WindowInit,
@@ -75,8 +77,8 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     session.current = s;
     const surf = createEditor(mount.current!, {
       smartPunctuation: () => writing.current.smartPunctuation,
-      // Until Rust has a command to open URLs, the webview asks for a new window.
-      openLink: (href) => void window.open(href, "_blank"),
+      openLink: (href) => void links.open(href).catch((e) => setError(errorMessage(e))),
+      checkStyle: (text) => style.check(text),
       resolveImage(src) {
         const docPath = session.current?.path;
         const base = docPath ? docPath.slice(0, docPath.lastIndexOf("/")) : session.current?.folder;
@@ -237,9 +239,10 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
             return;
           }
           case "focus-mode":
-          case "typewriter-mode": {
+          case "typewriter-mode":
+          case "style-check": {
             const ed = surface.current;
-            const key = action === "focus-mode" ? "focus" : "typewriter";
+            const key = action === "focus-mode" ? "focus" : action === "typewriter-mode" ? "typewriter" : "styleCheck";
             if (ed) ed.setModes({ [key]: !ed.modes()[key] });
             return;
           }
@@ -274,6 +277,20 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     const t = setInterval(report, 10_000);
     return () => clearInterval(t);
   }, [report]);
+
+  // Chrome fades while typing and comes back when the pointer moves.
+  useEffect(() => {
+    document.documentElement.toggleAttribute("data-typing", typing);
+    if (!typing) return;
+    // Scrolling under a still pointer also fires mousemove; only real movement counts.
+    let from: [number, number] | null = null;
+    const wake = (e: MouseEvent) => {
+      from ??= [e.screenX, e.screenY];
+      if (Math.abs(e.screenX - from[0]) + Math.abs(e.screenY - from[1]) > 4) setTyping(false);
+    };
+    window.addEventListener("mousemove", wake);
+    return () => window.removeEventListener("mousemove", wake);
+  }, [typing]);
 
   // Theme, applied to the whole window.
   useEffect(() => {

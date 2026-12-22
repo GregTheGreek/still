@@ -38,3 +38,28 @@ body {
   --color-ink-faint: #6e6e73;
   color-scheme: dark;
 }
+
+/* Printing shows only the editor: everything that doesn't hold it is hidden,
+   and what holds it grows to its full height so every page prints. */
+@media print {
+  :root,
+  :root[data-theme="dark"] {
+    --color-paper: #ffffff;
+    --color-ink: #000000;
+    --color-ink-faint: #666666;
+    color-scheme: light;
+  }
+
+  body :not(:has(.writer-editor)):not(.writer-editor, .writer-editor *) {
+    display: none !important;
+  }
+
+  :has(> * .writer-editor),
+  :has(> .writer-editor) {
+    height: auto !important;
+    min-height: 0 !important;
+    overflow: visible !important;
+    display: block !important;
+    padding-top: 0 !important;
+  }
+}

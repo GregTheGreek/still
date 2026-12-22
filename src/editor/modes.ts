@@ -6,9 +6,11 @@ export interface Modes {
   /** Where the caret line sits in typewriter mode, as a fraction of the
    *  scroll container's height from its top. */
   typewriterHeight: number;
+  /** The Style check's underlines (View › Style Check). */
+  styleCheck: boolean;
 }
 
-export const defaultModes: Modes = { focus: false, focusUnit: "sentence", typewriter: false, typewriterHeight: 0.4 };
+export const defaultModes: Modes = { focus: false, focusUnit: "sentence", typewriter: false, typewriterHeight: 0.4, styleCheck: false };
 
 /** Transaction meta set when the modes change, so plugins redraw. */
 export const MODES_CHANGED = "writerModesChanged";

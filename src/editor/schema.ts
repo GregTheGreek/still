@@ -69,7 +69,7 @@ const nodes: Record<string, NodeSpec> = {
     ],
     toDOM: (node) => [
       "pre",
-      { class: "source-block", "data-kind": node.attrs.kind, spellcheck: "false" },
+      { class: "source-block", "data-kind": node.attrs.kind, "aria-label": `${node.attrs.kind}, as Markdown source`, spellcheck: "false" },
       ["code", 0],
     ],
   },

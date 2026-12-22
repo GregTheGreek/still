@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { TextSelection } from "prosemirror-state";
 import { createEditor, type Editor } from "./editor";
 
@@ -33,11 +33,12 @@ function type(text: string) {
 }
 
 /** Presses a key; `mod` is ⌘ on macOS and Ctrl elsewhere, as the keymap reads it. */
-function press(key: string, mods: { mod?: boolean; shift?: boolean } = {}) {
+function press(key: string, mods: { mod?: boolean; shift?: boolean; alt?: boolean } = {}) {
   const { view } = editor;
   const event = new KeyboardEvent("keydown", {
     key,
     shiftKey: !!mods.shift,
+    altKey: !!mods.alt,
     metaKey: !!mods.mod && mac,
     ctrlKey: !!mods.mod && !mac,
     bubbles: true,
@@ -335,5 +336,69 @@ describe("links and images", () => {
     expect(srcs).toEqual(["asset://doc-folder/images/my cat.png", "https://example.com/a.png"]);
     editor.insertImage("images/new one.png", "New");
     expect(md()).toBe("![New](images/new%20one.png)![A cat](images/my%20cat.png) and ![remote](https://example.com/a.png)\n");
+  });
+});
+
+describe("Style check", () => {
+  // A stand-in for Rust's check_style: flags "basically", and records what it was sent.
+  const sent: string[] = [];
+  const check = async (text: string) => {
+    sent.push(text);
+    const at = [...text].join("").indexOf("basically");
+    return at < 0 ? [] : [{ label: "Filler", start: [...text.slice(0, at)].length, end: [...text.slice(0, at)].length + 9, suggestion: null, message: "Filler." }];
+  };
+  const flags = () => [...editor.view.dom.querySelectorAll(".style-flag")].map((el) => el.textContent);
+  const settle = () => vi.advanceTimersByTimeAsync(1100);
+
+  afterEach(() => vi.useRealTimers());
+
+  it("underlines every paragraph when turned on, and nothing when off", async () => {
+    vi.useFakeTimers();
+    sent.length = 0;
+    const place = document.createElement("div");
+    document.body.append(place);
+    editor = createEditor(place, { checkStyle: check });
+    editor.setText("It is basically done.\n\n🎉 Café, `basically` basically.\n", 0);
+    expect(flags()).toEqual([]);
+    editor.setModes({ styleCheck: true });
+    await settle();
+    // Offsets count scalars, so the emoji and é don't shift the underline;
+    // inline code is hidden from the rules.
+    expect(flags()).toEqual(["basically", "basically"]);
+    expect(sent[1]).toBe("🎉 Café, ￼￼￼￼￼￼￼￼￼ basically.");
+    expect(editor.view.dom.querySelector(".style-flag")!.getAttribute("title")).toBe("Filler. Filler.");
+    editor.setModes({ styleCheck: false });
+    expect(flags()).toEqual([]);
+    expect(editor.markdown()).toBe("It is basically done.\n\n🎉 Café, `basically` basically.\n");
+  });
+
+  it("drops an edited paragraph's underlines and checks it again once typing pauses", async () => {
+    vi.useFakeTimers();
+    const place = document.createElement("div");
+    document.body.append(place);
+    editor = createEditor(place, { checkStyle: check });
+    editor.setText("First is basically fine.\n\nSecond basically too.\n", 0);
+    editor.setModes({ styleCheck: true });
+    await settle();
+    expect(flags()).toEqual(["basically", "basically"]);
+    sent.length = 0;
+    editor.view.dispatch(editor.view.state.tr.insertText("Now ", 1));
+    expect(flags()).toEqual(["basically"]);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(sent).toEqual([]);
+    await settle();
+    expect(sent).toEqual(["Now First is basically fine."]);
+    expect(flags()).toEqual(["basically", "basically"]);
+  });
+});
+
+describe("performance overlay", () => {
+  it("Mod-Alt-Shift-p shows keystroke timings and hides them again", () => {
+    open("Text");
+    press("p", { mod: true, shift: true, alt: true });
+    const overlay = document.querySelector(".perf-overlay");
+    expect(overlay?.textContent).toContain("Keystrokes");
+    press("p", { mod: true, shift: true, alt: true });
+    expect(document.querySelector(".perf-overlay")).toBeNull();
   });
 });

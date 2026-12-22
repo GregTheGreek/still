@@ -1,7 +1,8 @@
 import "./editor.css";
 import { history } from "prosemirror-history";
 import type { Node } from "prosemirror-model";
-import { EditorState, TextSelection, type Plugin, type Transaction } from "prosemirror-state";
+import { EditorState, Plugin, TextSelection, type Transaction } from "prosemirror-state";
+import { keymap } from "prosemirror-keymap";
 import { EditorView } from "prosemirror-view";
 import { blockIds } from "./blocks";
 import type { Block, EditorHandle } from "./editor-handle";
@@ -14,6 +15,8 @@ import { headingMarkers } from "./heading-marker-plugin";
 import { defaultModes, MODES_CHANGED, type Modes } from "./modes";
 import { countText, docText, LARGE_DOCUMENT_WORDS, type Stats } from "./stats";
 import { formatCommands } from "./keymap";
+import { KeystrokeTimer } from "./perf-overlay";
+import { lastTransaction, styleCheckPlugin, type CheckStyle } from "./style-check";
 import { linkPopover } from "./link-popover";
 import { imagesPlugin, insertImage } from "./images";
 import { parseMarkdown } from "./markdown";
@@ -30,7 +33,9 @@ export interface EditorOptions {
   openLink?(href: string): void;
   /** Turns an image's `src` as written into a URL the webview can load. */
   resolveImage?(src: string): string;
-  /** Plugins of the window's own (writing modes, the style check). */
+  /** Runs the Style check on one paragraph (Rust's check_style). */
+  checkStyle?: CheckStyle;
+  /** Plugins of the window's own. */
   plugins?: Plugin[];
 }
 
@@ -61,6 +66,7 @@ export interface Editor extends EditorHandle {
 export function createEditor(parent: HTMLElement, options: EditorOptions = {}): Editor {
   let source: Source | null = null;
   let modes: Modes = { ...defaultModes };
+  const timer = new KeystrokeTimer();
   const own = [
     buildInputRules(options.smartPunctuation ?? (() => true)),
     ...buildKeymap(),
@@ -71,6 +77,17 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     typewriterPlugin(() => modes),
     linkPopover((href) => options.openLink?.(href)),
     imagesPlugin(options.resolveImage ?? ((src) => src)),
+    styleCheckPlugin(() => modes, options.checkStyle ?? (async () => [])),
+    keymap({ "Mod-Alt-Shift-p": () => (timer.toggle(), true) }),
+    new Plugin({
+      props: {
+        handleDOMEvents: {
+          keydown: () => (timer.start(), false),
+          beforeinput: () => (timer.start(), false),
+          keyup: () => (timer.cancel(), false),
+        },
+      },
+    }),
     ...(options.plugins ?? []),
   ];
   const added: Plugin[] = [];
@@ -94,7 +111,9 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     dispatchTransaction(tr) {
       const docChanged = tr.docChanged;
       const selectionChanged = !tr.selection.eq(view.state.selection);
+      lastTransaction.set(view, tr);
       view.updateState(view.state.apply(tr));
+      if (docChanged) timer.finish();
       for (const cb of changeListeners) cb(tr);
       if (docChanged) {
         options.onChange?.(handle.markdown());
@@ -177,6 +196,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       else if (docStats && docStats.stats.words > LARGE_DOCUMENT_WORDS) {
         // A long document: keep the last count until typing pauses.
         if (recount) clearTimeout(recount);
+      timer.destroy();
         recount = setTimeout(() => {
           recount = null;
           docStats = { doc: view.state.doc, stats: countText(docText(view.state.doc)) };
@@ -205,6 +225,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     focus: () => view.focus(),
     destroy() {
       if (recount) clearTimeout(recount);
+      timer.destroy();
       for (const idle of idleListeners) if (idle.timer) clearTimeout(idle.timer);
       idleListeners.clear();
       changeListeners.clear();

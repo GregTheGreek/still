@@ -291,3 +291,69 @@
 .link-popover button:hover {
   background: color-mix(in srgb, var(--color-ink) 8%, transparent);
 }
+
+/* Style check: a dotted underline; the title shows the suggestion on hover. */
+.writer-editor .style-flag {
+  text-decoration: underline dotted color-mix(in srgb, #c98a1a 85%, transparent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.22em;
+  cursor: help;
+}
+
+/* The performance overlay (⌘⌥⇧P). */
+.perf-overlay {
+  position: fixed;
+  top: 3rem;
+  right: 1rem;
+  z-index: 50;
+  min-width: 10rem;
+  padding: 0.5rem 0.7rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--color-paper) 92%, var(--color-ink));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--color-ink) 12%, transparent);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--color-ink);
+  pointer-events: none;
+}
+
+.perf-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.perf-row.over {
+  color: #c0392b;
+  font-weight: 700;
+}
+
+/* Printing (⌘P) prints the document alone, in light colours, as laid out. */
+@media print {
+  .writer-editor[data-typewriter] {
+    padding: 0;
+  }
+
+  .writer-editor[data-focus],
+  .writer-editor[data-focus] .focus-current {
+    color: inherit;
+  }
+
+  .writer-editor .heading-marker,
+  .writer-editor .style-flag {
+    text-decoration: none;
+  }
+
+  .writer-editor .heading-marker,
+  .link-popover,
+  .perf-overlay {
+    display: none;
+  }
+
+  .writer-editor pre,
+  .writer-editor blockquote,
+  .writer-editor img {
+    break-inside: avoid;
+  }
+}

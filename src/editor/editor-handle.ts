@@ -3,6 +3,7 @@ import type { EditorView } from "prosemirror-view";
 
 export { createEditor, type Editor, type EditorOptions } from "./editor";
 export { IMAGE_FILE } from "./images";
+export type { StyleFinding } from "./style-check";
 
 /**
  * The only thing the rest of the app may import from src/editor/. It knows
