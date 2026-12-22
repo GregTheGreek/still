@@ -891,7 +891,7 @@ IBM Plex Mono, Sans and Serif (regular, italic, bold, bold italic) as `woff2` fi
 - **Data files**: `en-plain-words.csv` is public domain (plainlanguage.gov); its origin is noted. Textus's skill packs carry other licenses (OGL, CC BY, W3C) and are not copied.
 - **Nanocode** is a dependency under MIT or Apache-2.0; nothing is copied.
 - **IBM Plex** is under the SIL Open Font License 1.1; `OFL.txt` ships next to the font files and is listed in `THIRD_PARTY_NOTICES.md`.
-- **Dependency licenses**: the About tab lists every bundled npm and Rust dependency's license, generated at build time by a small script over `package-lock.json` and `cargo metadata` (`scripts/licenses.mjs`, run by `npm run build`, writes `dist/licenses.json`).
+- **Dependency licenses**: the About tab lists every bundled npm and Rust dependency's license, generated at build time by a small script over `package-lock.json` and `cargo metadata` (`scripts/licenses.mjs`, run by `npm run build`, writes `dist/licenses.json`; without `cargo` it leaves the Rust crates out with a warning, except in CI, where it fails).
 
 ## 17. Quality, testing and performance
 

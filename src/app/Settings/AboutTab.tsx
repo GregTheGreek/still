@@ -95,6 +95,8 @@ interface Dependency {
 interface Licenses {
   npm: Dependency[];
   rust: Dependency[];
+  /** Built without cargo, so the Rust crates weren't listed. */
+  rustMissing?: boolean;
 }
 
 function Dependencies() {
@@ -121,6 +123,9 @@ function Dependencies() {
         Writer ships with {licenses.npm.length} JavaScript packages and {licenses.rust.length} Rust
         crates from other authors:
       </p>
+      {licenses.rustMissing && (
+        <p className="text-[12px] text-ink-faint">This build was made without Rust, so its crates aren't listed.</p>
+      )}
       <ul className="mt-1 text-[12px]">
         {summary.map(([license, n]) => (
           <li key={license}>
