@@ -1,12 +1,22 @@
-// The AI tab belongs to the review group (ARCHITECTURE.md sections 7 and 13).
-// This placeholder holds its place in the tab bar until that tab lands; it
-// receives the same TabProps as the other tabs.
+// Settings › AI (ARCHITECTURE.md sections 6, 11 and 13), shown in the
+// Settings window's tab bar with the same TabProps as the other tabs.
+import { useEffect, useState } from "react";
+import { ai, aiSettings, type AiCommands } from "../../platform/commands";
+import { AiSettings } from "./AiSettings";
 import type { TabProps } from "./SettingsWindow";
 
-export function AiTab(_props: TabProps) {
-  return (
-    <p className="pt-2 text-ink/70">
-      AI is off. Providers, reviewers and memory will be set up here.
-    </p>
-  );
+/** The fake AI backend in development (VITE_FAKE_AI=1), else the real commands. */
+function useCommands(): AiCommands | null {
+  const fake = import.meta.env.VITE_FAKE_AI === "1";
+  const [commands, setCommands] = useState<AiCommands | null>(fake ? null : ai);
+  useEffect(() => {
+    if (fake) void import("../../review/fake-ai").then((m) => setCommands(m.fakeBackend().commands));
+  }, [fake]);
+  return commands;
+}
+
+export function AiTab({ settings, update }: TabProps) {
+  const commands = useCommands();
+  if (!commands) return null;
+  return <AiSettings ai={aiSettings(settings.ai)} commands={commands} onChange={(patch) => void update({ ai: patch })} />;
 }
