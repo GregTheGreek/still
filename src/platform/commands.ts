@@ -22,6 +22,15 @@ export type CardDecision = "helpful" | "dismiss" | "never";
 
 export type ReviewerId = "claims" | "sources" | "citations" | "counterpoints" | "reasoning";
 
+/** Each reviewer's name, as its prompt file in `writer-ai/prompts/` gives it. */
+export const REVIEWER_NAMES: Record<ReviewerId, string> = {
+  claims: "Needs evidence",
+  sources: "Finds sources",
+  citations: "Checks citations",
+  counterpoints: "Other views",
+  reasoning: "Reasoning check",
+};
+
 export interface Source {
   url: string;
   title: string;

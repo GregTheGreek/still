@@ -8,7 +8,10 @@ Source: https://github.com/CatVinci-Studio/Textus, commit `e25b70172b3e4f505bfa3
 
 Each file adapted from Textus starts with a header naming its original path. Adapted files:
 
-- None yet. Files are added to this list as they are adapted (see `ARCHITECTURE.md`, section 14).
+- `src/review/change-kind.ts` from `src/panels/ai/revision/change-kind.ts` and `src/platform/utils/lcs.ts`
+- `src/review/learning.ts` from `src/panels/ai/revision/revision-learning.ts`
+- `src/review/margin-layout.ts` from `src/panels/ai/margin/margin-layout.ts`
+- `src/review/sentence-diff.ts` from `src/panels/ai/revision/sentence-diff.ts` and `src/platform/utils/lcs.ts`
 
 The name "Textus" and its logo are trademarks of CatVinci Studio and are not used by Writer.
 
