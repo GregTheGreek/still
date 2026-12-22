@@ -1,0 +1,7 @@
+# cargo audit settings (ARCHITECTURE.md section 13, "A clean cargo audit").
+[advisories]
+# libsqlite3-sys 0.36 comes in through Nanocode 1.0.0 (nanocode-store-sqlite ->
+# rusqlite 0.38), which no lockfile change can lift. Writer never opens a
+# SQLite file: Nanocode's durability is its in-memory store. Greg accepted
+# this on 2026-12-22; remove the line once Nanocode moves to rusqlite 0.41.
+ignore = ["RUSTSEC-2026-0459"]

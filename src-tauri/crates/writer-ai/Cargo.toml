@@ -7,10 +7,6 @@ edition = "2021"
 rust-version = "1.97"
 publish = false
 
-# Its own workspace until Greg accepts Nanocode's cost (ARCHITECTURE.md section 13), so the
-# app's lockfile, build and audit stay as they were during the spike.
-[workspace]
-
 [dependencies]
 # Every dependency is pinned exactly and justified in ARCHITECTURE.md section 15.
 nanocode = { version = "=1.0.0", default-features = false, features = ["codex", "pi"] }
@@ -22,8 +18,3 @@ tokio = { version = "=1.55.0", features = ["sync"] }
 [dev-dependencies]
 tokio = { version = "=1.55.0", features = ["sync", "rt-multi-thread", "macros"] }
 
-[profile.release]
-strip = true
-lto = true
-codegen-units = 1
-opt-level = "s"

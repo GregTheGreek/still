@@ -35,13 +35,13 @@ jobs:
           key: cargo-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
       - name: cargo fmt
         working-directory: src-tauri
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: cargo clippy
         working-directory: src-tauri
-        run: cargo clippy --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: cargo test
         working-directory: src-tauri
-        run: cargo test --locked
+        run: cargo test --workspace --locked
       - name: cargo audit
         working-directory: src-tauri
         run: |

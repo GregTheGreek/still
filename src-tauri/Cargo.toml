@@ -7,6 +7,9 @@ license = "Apache-2.0"
 edition = "2021"
 rust-version = "1.85"
 
+[workspace]
+members = ["crates/writer-ai"]
+
 [lib]
 # The `_lib` suffix keeps the library name distinct from the binary's.
 name = "writer_lib"

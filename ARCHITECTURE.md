@@ -715,7 +715,7 @@ Nanocode is a dependency like any other: `nanocode = { version = "=1.0.0", defau
 | Only Writer's tools reach the model | The Claude harness adds Anthropic's `WebSearch` and `WebFetch` to every agent that uses direct tools, even with `without_defaults()`; they would bypass Writer's search budget | A `ClaudeToolHooks` hook, installed through `ClaudeHarness::configure`, refuses both. They still appear in the tool list. |
 | Writer's own system prompt | Claude uses Writer's instructions as the system prompt, plus an environment block (working directory, OS version). Pi puts them inside its coding-agent preamble ("You are a coding assistant running inside pi…"); its `custom_prompt` option is hard-coded off | Point the harness workspace at Writer's `nanocode/` folder so no document path leaks. Reviewer prompts say plainly what the task is; both local models tested followed them. Worth an upstream request to expose `custom_prompt`. |
 | Local models with any name | Pi picks the wire protocol from the model name: names starting `claude`, `gemini` or `gemma` go to Anthropic's or Google's endpoint, so Ollama's `gemma3` fails ("requires a Google endpoint") | Writer sends such models through `local_chat.rs` instead of Pi, or the writer gives the model another name in Ollama (`ollama cp`). |
-| A clean `cargo audit` | `nanocode-store-sqlite` requires `rusqlite 0.38`, which bundles SQLite 3.53 with advisory RUSTSEC-2026-0459 (medium: reading a crafted database and `-wal` pair can return stale memory). The fix needs `libsqlite3-sys 0.39`, which no lockfile change can reach | Writer never opens a SQLite file: durability is `MemoryStore`, so Nanocode's SQLite code is linked but unused. Ignore this one advisory in `cargo audit` with that reason, and ask upstream to move to `rusqlite 0.41`. Needs Greg's approval. |
+| A clean `cargo audit` | `nanocode-store-sqlite` requires `rusqlite 0.38`, which bundles SQLite 3.53 with advisory RUSTSEC-2026-0459 (medium: reading a crafted database and `-wal` pair can return stale memory). The fix needs `libsqlite3-sys 0.39`, which no lockfile change can reach | Writer never opens a SQLite file: durability is `MemoryStore`, so Nanocode's SQLite code is linked but unused. `src-tauri/.cargo/audit.toml` ignores this one advisory with that reason, as Greg approved; ask upstream to move to `rusqlite 0.41`. |
 
 None of these needs a fork. If a future need does, the plan is to raise it upstream and keep the feature off until it lands.
 
@@ -744,7 +744,7 @@ The spike is `writer-ai/examples/spike.rs`. Its caller runs on Tokio, as Tauri d
 
 The largest pieces of the binary are the Claude backend (2.7 MB of code), the Codex backend and its client (2.8 MB together), the JavaScript engine `djs_core` (1.3 MB) and Code Mode (0.9 MB), with durability, gates and SQLite after them. Leaving out the `codex` feature, and reaching OpenAI through Pi instead, would save roughly 3 MB at the price of Pi's coding preamble for OpenAI models. GitHub's `macos-15` runner has 3 cores, so CI's clean builds will take about twice the times above; its cache keeps later runs closer to the debug figure.
 
-Until Greg accepts this cost, `writer-ai` is its own Cargo workspace with its own lockfile, so the app's build, lockfile and `cargo audit` are unchanged.
+Greg accepted this cost, Codex included, and the SQLite advisory ignore, on 2026-12-22. `writer-ai` is a member of the app's Cargo workspace; `src-tauri/.cargo/audit.toml` ignores RUSTSEC-2026-0459 with its reason, and CI checks the whole workspace.
 
 ## 14. What Writer takes from Textus
 
@@ -828,6 +828,7 @@ Opening links in the browser uses `/usr/bin/open` through `std::process::Command
 | Crate | Version | Why |
 |---|---|---|
 | `nanocode` (`default-features = false`, features `codex`, `pi`) | 1.0.0 | Brief's agent harness. About 76 of its own crates plus a JavaScript engine and SQLite (section 13). |
+| `nanocode-executor` | 1.0.0 | Nanocode's own async runtime, which `harness.rs` runs on its dedicated thread. `nanocode` lists it only as a dev-dependency, so Writer names it. |
 | `reqwest` (`rustls-tls`, `json`, no defaults) | 0.13.5 | Web search, page fetches and the Chat Completions fallback. Nanocode's own HTTP client is not public API. |
 | `dom_query` | 0.30.1 | Readable text from fetched HTML. Built on `html5ever`, which Tauri's tree already contains. |
 | `regex` | 1.13.2 | Prefilter triggers and grounding's number matching. Already in Tauri's tree. |
