@@ -184,6 +184,16 @@ pub fn ai_feedback(slot: State<'_, AiState>, doc: String) -> Vec<Feedback> {
     with_ai(&slot, |ai| ai.feedback(&doc)).unwrap_or_default()
 }
 
+/// An untitled window's first save: its feedback moves from `from`
+/// ("untitled:<label>") to the document's path. Nothing to do while AI is off.
+#[tauri::command]
+pub fn ai_adopt_feedback(slot: State<'_, AiState>, from: String, to: String) -> CmdResult<()> {
+    match with_ai(&slot, |ai| ai.adopt_feedback(&from, &to)) {
+        Ok(result) => result.map_err(invalid),
+        Err(_) => Ok(()),
+    }
+}
+
 #[tauri::command]
 pub fn ai_decide(
     slot: State<'_, AiState>,

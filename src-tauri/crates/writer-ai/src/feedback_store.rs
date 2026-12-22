@@ -107,6 +107,24 @@ impl FeedbackStore {
         self.with(doc, |items| items.extend_from_slice(new))
     }
 
+    /// Hands an untitled document's cards to the path it was first saved
+    /// under (ARCHITECTURE.md section 9), merged with any the file holds.
+    pub fn adopt(&self, from: &str, to: &str) -> Result<()> {
+        if !untitled(from) || untitled(to) {
+            return Ok(());
+        }
+        let Some(cards) = self.docs.lock().unwrap().remove(from) else {
+            return Ok(());
+        };
+        self.with(to, |items| {
+            for card in cards {
+                if !items.iter().any(|f| f.id == card.id) {
+                    items.push(card);
+                }
+            }
+        })
+    }
+
     /// Replaces a card by id; false when it's gone.
     pub fn update(&self, doc: &str, card: &Feedback) -> Result<bool> {
         self.with(doc, |items| {
@@ -175,6 +193,30 @@ mod tests {
         store.add("untitled:w1", &[card("f3", "x")]).unwrap();
         assert_eq!(store.list("untitled:w1").len(), 1);
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn untitled_cards_move_to_the_first_saved_path() {
+        let dir = std::env::temp_dir().join(format!("writer-ai-fb-adopt-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let store = FeedbackStore::new(dir.clone());
+        store
+            .add("untitled:w2", &[card("f1", "one"), card("f2", "two")])
+            .unwrap();
+        store
+            .decide("untitled:w2", "f2", Decision::Dismiss)
+            .unwrap();
+        store.adopt("untitled:w2", "/lib/Draft.md").unwrap();
+        assert!(store.all("untitled:w2").is_empty());
+        // Read back from disk by a fresh store: the cards, dismissed one included.
+        let again = FeedbackStore::new(dir.clone());
+        assert_eq!(again.list("/lib/Draft.md").len(), 1);
+        assert_eq!(again.all("/lib/Draft.md").len(), 2);
+        // Adopting again, or from a real path, changes nothing.
+        store.adopt("untitled:w2", "/lib/Draft.md").unwrap();
+        store.adopt("/lib/Draft.md", "/lib/Other.md").unwrap();
+        assert_eq!(again.all("/lib/Draft.md").len(), 2);
+        assert!(again.all("/lib/Other.md").is_empty());
     }
 
     #[test]

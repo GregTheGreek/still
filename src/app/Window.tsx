@@ -7,6 +7,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  adoptFeedback,
   errorMessage,
   files,
   library,
@@ -35,6 +36,8 @@ type DocInit = Extract<WindowInit, { kind: "document" }>;
 const WIDTHS = { narrow: "56ch", medium: "64ch", wide: "76ch" } as const;
 const FONTS = { mono: "font-mono", sans: "font-sans", serif: "font-serif" } as const;
 const TYPING_IDLE_MS = 1500;
+/** The document key before a first save: "untitled:<window label>". */
+const UNTITLED_KEY = `untitled:${getCurrentWindow().label}`;
 
 export function DocumentWindow({ init, initialSettings }: { init: DocInit; initialSettings: Settings }) {
   const [settings, setSettings] = useState(initialSettings);
@@ -70,7 +73,14 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
 
   // Create the session and the editing surface once.
   useEffect(() => {
+    // Until its first save, an untitled document's feedback is kept under
+    // this window's key; the save hands it to the new path (section 9).
+    let untitled = init.path === null;
     const s = new DocumentSession(files, { path: init.path, autoName: init.autoName, folder: init.folder }, (st) => {
+      if (untitled && st.path) {
+        untitled = false;
+        void adoptFeedback(UNTITLED_KEY, st.path).catch((e) => setError(errorMessage(e)));
+      }
       setDoc(st);
       report();
     });
@@ -122,7 +132,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight]);
 
   useReview(editor, settings, {
-    key: () => session.current?.path ?? "",
+    key: () => session.current?.path ?? UNTITLED_KEY,
     title: () => editor?.blocks()[0]?.markdown.replace(/^#+\s*/, "").slice(0, 80) ?? "",
     folder: () => settings.library.folder,
   });

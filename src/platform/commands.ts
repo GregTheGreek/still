@@ -462,6 +462,9 @@ export interface Threshold {
   current: number;
 }
 
+/** After an untitled window's first save, moves its feedback to the new path. */
+export const adoptFeedback = (from: DocKey, to: string) => invoke<void>("ai_adopt_feedback", { from, to });
+
 export const ai = {
   submit: (request: ReviewRequest) => invoke<void>("ai_submit", { request }),
   cancel: (doc: DocKey) => invoke<void>("ai_cancel", { doc }),

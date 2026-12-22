@@ -77,6 +77,7 @@ pub fn run() {
             commands::ai::ai_submit,
             commands::ai::ai_cancel,
             commands::ai::ai_feedback,
+            commands::ai::ai_adopt_feedback,
             commands::ai::ai_decide,
             commands::ai::ai_propose,
             commands::ai::ai_record,

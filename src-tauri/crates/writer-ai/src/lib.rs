@@ -457,6 +457,11 @@ impl Ai {
         self.ctx.feedback.list(doc)
     }
 
+    /// Moves an untitled document's feedback to its path after its first save.
+    pub fn adopt_feedback(&self, from: &str, to: &str) -> Result<()> {
+        self.ctx.feedback.adopt(from, to)
+    }
+
     /// Records the writer's decision on a card and learns from it.
     pub fn decide(&self, doc: &str, id: &str, decision: Decision) -> Result<()> {
         let Some(card) = self.ctx.feedback.decide(doc, id, decision)? else {
