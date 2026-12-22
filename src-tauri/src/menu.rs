@@ -3,7 +3,8 @@
 //! the rest are handled here.
 
 use tauri::menu::{
-    Menu, MenuEvent, MenuItem, MenuItemBuilder, PredefinedMenuItem, Submenu, SubmenuBuilder,
+    CheckMenuItem, CheckMenuItemBuilder, Menu, MenuEvent, MenuItem, MenuItemBuilder,
+    PredefinedMenuItem, Submenu, SubmenuBuilder,
 };
 use tauri::{AppHandle, Emitter, Manager, Runtime, Wry};
 
@@ -23,6 +24,37 @@ fn item<R: Runtime>(
         b = b.accelerator(a);
     }
     b.build(app)
+}
+
+/// A View item that shows a checkmark while its mode is on. The focused
+/// window reports its state with `set_menu_checks`.
+fn check<R: Runtime>(
+    app: &AppHandle<R>,
+    id: &str,
+    text: &str,
+    accelerator: Option<&str>,
+) -> tauri::Result<CheckMenuItem<R>> {
+    let mut b = CheckMenuItemBuilder::with_id(id, text).checked(false);
+    if let Some(a) = accelerator {
+        b = b.accelerator(a);
+    }
+    b.build(app)
+}
+
+/// Sets the checkmarks of the View menu's check items, by id.
+pub fn set_checks(app: &AppHandle, checks: &std::collections::HashMap<String, bool>) {
+    let Some(menu) = app.menu() else { return };
+    let Ok(items) = menu.items() else { return };
+    for sub in items.iter().filter_map(|i| i.as_submenu()) {
+        for (id, on) in checks {
+            if let Some(c) = sub
+                .get(id.as_str())
+                .and_then(|i| i.as_check_menuitem().cloned())
+            {
+                let _ = c.set_checked(*on);
+            }
+        }
+    }
 }
 
 /// True once the writer has turned AI on (a provider is set up).
@@ -133,7 +165,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         )?)
         .build()?;
 
-    let mut view = SubmenuBuilder::new(app, "View").item(&item(
+    let mut view = SubmenuBuilder::new(app, "View").item(&check(
         app,
         "toggle-library",
         "Library",
@@ -149,19 +181,19 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     }
     let view = view
         .item(&sep()?)
-        .item(&item(
+        .item(&check(
             app,
             "focus-mode",
             "Focus Mode",
             Some("CmdOrCtrl+Shift+F"),
         )?)
-        .item(&item(
+        .item(&check(
             app,
             "typewriter-mode",
             "Typewriter Mode",
             Some("CmdOrCtrl+Shift+T"),
         )?)
-        .item(&item(app, "style-check", "Style Check", None)?)
+        .item(&check(app, "style-check", "Style Check", None)?)
         .item(&sep()?)
         .item(&item(
             app,

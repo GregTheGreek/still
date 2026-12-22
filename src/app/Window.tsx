@@ -49,7 +49,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const [typing, setTyping] = useState(false);
   const [counts, setCounts] = useState({ counts: count(""), selection: false });
   const [error, setError] = useState<string | null>(null);
-  const [welcome, setWelcome] = useState(init.welcome);
+  const [modesVersion, setModesVersion] = useState(0);
   const session = useRef<DocumentSession | null>(null);
   const surface = useRef<Editor | null>(null);
   const writing = useRef(initialSettings.writing);
@@ -260,7 +260,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
             const ed = surface.current;
             const key = action === "focus-mode" ? "focus" : action === "typewriter-mode" ? "typewriter" : "styleCheck";
             if (ed) ed.setModes({ [key]: !ed.modes()[key] });
-            return;
+            return setModesVersion((n) => n + 1);
           }
           case "text-bigger":
           case "text-smaller": {
@@ -308,6 +308,24 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     return () => window.removeEventListener("mousemove", wake);
   }, [typing]);
 
+  // The View menu's checkmarks follow this window's modes while it is focused.
+  useEffect(() => {
+    const sync = () => {
+      const m = surface.current?.modes();
+      void windows
+        .setMenuChecks({
+          "toggle-library": sidebar,
+          "focus-mode": !!m?.focus,
+          "typewriter-mode": !!m?.typewriter,
+          "style-check": !!m?.styleCheck,
+        })
+        .catch(() => {});
+    };
+    if (document.hasFocus()) sync();
+    window.addEventListener("focus", sync);
+    return () => window.removeEventListener("focus", sync);
+  }, [sidebar, modesVersion, editor, settings]);
+
   // Theme, applied to the whole window.
   useEffect(() => {
     const t = settings.writing.theme;
@@ -321,16 +339,6 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     report();
   };
 
-  const useAnotherFolder = async () => {
-    const chosen = await library.chooseFolder("Choose a folder for your library");
-    if (!chosen) return;
-    try {
-      await library.setFolder(chosen);
-      setWelcome(false);
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
 
   const notice = doc.notice;
   const w = settings.writing;
@@ -376,12 +384,6 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         {(notice?.kind === "error" || error) && (
           <Bar text={notice?.kind === "error" ? `Couldn't save: ${notice.message}` : error!}>
             {error && <BarButton onClick={() => setError(null)}>Dismiss</BarButton>}
-          </Bar>
-        )}
-        {welcome && (
-          <Bar text={`Your library is the folder ${settings.library.folder}.`}>
-            <BarButton onClick={() => void useAnotherFolder()}>Use another folder…</BarButton>
-            <BarButton onClick={() => setWelcome(false)}>OK</BarButton>
           </Bar>
         )}
         <div className="min-h-0 flex-1 overflow-y-auto">

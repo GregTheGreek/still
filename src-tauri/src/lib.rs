@@ -69,6 +69,7 @@ pub fn run() {
             commands::windows::open_window,
             commands::windows::focus_document_window,
             commands::windows::open_settings,
+            commands::windows::set_menu_checks,
             commands::windows::ready_to_quit,
             // The Style check (group A).
             commands::style::check_style,

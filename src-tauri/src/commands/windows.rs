@@ -163,3 +163,9 @@ pub fn ready_to_quit(
     }
     state.quit_pending.lock().unwrap().remove(window.label());
 }
+
+/// The focused window's View modes, shown as checkmarks in the menu bar.
+#[tauri::command]
+pub fn set_menu_checks(app: AppHandle, checks: std::collections::HashMap<String, bool>) {
+    crate::menu::set_checks(&app, &checks);
+}

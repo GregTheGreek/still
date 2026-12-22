@@ -192,6 +192,8 @@ export const windows = {
   /** Focuses another window showing `path`; false when there is none. */
   focusDocument: (path: string) => invoke<boolean>("focus_document_window", { path }),
   openSettings: (tab: string | null = null) => invoke<void>("open_settings", { tab }),
+  /** Checkmarks for the View menu's mode items, from the focused window. */
+  setMenuChecks: (checks: Record<string, boolean>) => invoke<void>("set_menu_checks", { checks }),
   /** Answers `app-will-quit` once this window has saved; `unsaved` is text a conflict kept from saving. */
   readyToQuit: (caret: number | null, unsaved: string | null) =>
     invoke<void>("ready_to_quit", { caret, unsaved }),
