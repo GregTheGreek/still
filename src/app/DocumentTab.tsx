@@ -22,7 +22,9 @@ import { createEditor, type Editor } from "../editor/editor-handle";
 import type { Modes } from "../editor/modes";
 import { useReview } from "./useReview";
 
-const WIDTHS = { narrow: "56ch", medium: "64ch", wide: "76ch" } as const;
+/** Characters per line. The column adds its padding (px-6) and the editor's
+ *  heading gutters (1.5rem each side) so the text itself gets the full measure. */
+const WIDTHS = { narrow: "calc(60ch + 6rem)", medium: "calc(72ch + 6rem)", wide: "calc(90ch + 6rem)" } as const;
 const FONTS = { mono: "font-mono", sans: "font-sans", serif: "font-serif" } as const;
 
 /** What the window asks of a tab. */
