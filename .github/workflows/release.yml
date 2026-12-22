@@ -1,0 +1,52 @@
+name: Release
+
+# Pushing a tag such as v0.2.0 builds Writer for Apple Silicon and publishes a
+# GitHub release with the DMG and the updater files (Writer.app.tar.gz, its
+# signature and latest.json). Installed copies that have updates turned on
+# find it through latest.json (ARCHITECTURE.md section 6).
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the app version
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          conf=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          pkg=$(node -p 'require("./package.json").version')
+          cargo=$(sed -n 's/^version = "\(.*\)"/\1/p' src-tauri/Cargo.toml | head -1)
+          if [ "$tag" != "$conf" ] || [ "$tag" != "$pkg" ] || [ "$tag" != "$cargo" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match the version in tauri.conf.json ($conf), package.json ($pkg) and Cargo.toml ($cargo)."
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Rust toolchain
+        working-directory: src-tauri
+        run: rustup show active-toolchain || rustup toolchain install
+      # Updater artifacts are turned on only here, so CI's debug bundle builds
+      # without the private key.
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1.0.1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Writer __VERSION__
+          releaseBody: |
+            For Macs with Apple silicon, macOS 13 or later. Download the DMG and drag Writer to Applications.
+
+            This build isn't signed by Apple, so the first time you open it macOS refuses. Open System Settings › Privacy & Security, scroll down and choose **Open Anyway** next to Writer. Updates installed from Settings › About don't ask again.
+          args: --config '{"bundle":{"createUpdaterArtifacts":true}}'
