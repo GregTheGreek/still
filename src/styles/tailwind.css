@@ -1,0 +1,25 @@
+@import "tailwindcss";
+@import "./fonts.css";
+
+@theme {
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-serif: "IBM Plex Serif", Georgia, serif;
+  --color-paper: #fbfbfa;
+  --color-ink: #1d1d1f;
+  --color-ink-faint: #9a9a9e;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-paper: #1b1b1d;
+    --color-ink: #e6e6e3;
+    --color-ink-faint: #6e6e73;
+  }
+}
+
+html,
+body {
+  background: var(--color-paper);
+  -webkit-font-smoothing: antialiased;
+}

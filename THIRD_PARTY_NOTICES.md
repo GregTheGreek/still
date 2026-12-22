@@ -1,0 +1,41 @@
+# Third-party notices
+
+Writer is licensed under Apache-2.0 (see `LICENSE`). This file lists material in this repository that comes from other projects, with its license.
+
+## Textus
+
+Source: https://github.com/CatVinci-Studio/Textus, commit `e25b70172b3e4f505bfa365cd4b18b58ac23a163`.
+
+Each file adapted from Textus starts with a header naming its original path. Adapted files:
+
+- None yet. Files are added to this list as they are adapted (see `ARCHITECTURE.md`, section 14).
+
+The name "Textus" and its logo are trademarks of CatVinci Studio and are not used by Writer.
+
+```
+MIT License
+
+Copyright (c) 2026 CatVinci Studio and the Textus contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## IBM Plex
+
+Files: `src/styles/fonts/IBMPlex*.woff2`. Source: https://github.com/IBM/plex (Mono 2.5.0, Sans 1.3.6, Serif 2.0.0). Licensed under the SIL Open Font License 1.1; the full license is in `src/styles/fonts/OFL.txt`.
