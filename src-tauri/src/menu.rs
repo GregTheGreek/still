@@ -25,8 +25,22 @@ fn item<R: Runtime>(
     b.build(app)
 }
 
+/// True once the writer has turned AI on (a provider is set up).
+fn ai_enabled(app: &AppHandle) -> bool {
+    app.try_state::<AppState>()
+        .map(|s| s.settings.get()["ai"]["enabled"].as_bool().unwrap_or(false))
+        .unwrap_or(false)
+}
+
+/// Rebuilds the menu bar, for example after AI is turned on or off.
+pub fn refresh(app: &AppHandle) -> tauri::Result<()> {
+    app.set_menu(build(app)?)?;
+    Ok(())
+}
+
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let sep = || PredefinedMenuItem::separator(app);
+    let ai = ai_enabled(app);
 
     let writer = SubmenuBuilder::new(app, "Writer")
         .item(&item(app, "about", "About Writer", None)?)
@@ -119,13 +133,21 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         )?)
         .build()?;
 
-    let view = SubmenuBuilder::new(app, "View")
-        .item(&item(
+    let mut view = SubmenuBuilder::new(app, "View").item(&item(
+        app,
+        "toggle-library",
+        "Library",
+        Some("CmdOrCtrl+Shift+L"),
+    )?);
+    if ai {
+        view = view.item(&item(
             app,
-            "toggle-library",
-            "Library",
-            Some("CmdOrCtrl+Shift+L"),
-        )?)
+            "ai-toggle-margin",
+            "Show/Hide Margin",
+            Some("CmdOrCtrl+Shift+M"),
+        )?);
+    }
+    let view = view
         .item(&sep()?)
         .item(&item(
             app,
@@ -165,9 +187,41 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&item(app, "help", "Writer Help", None)?)
         .build()?;
 
+    if !ai {
+        return Menu::with_items(
+            app,
+            &[&writer, &file, &edit, &format, &view, &window, &help],
+        );
+    }
+    // Section 6: the AI menu appears only once a provider is set up. Its
+    // items go to the focused window as `menu-action` (src/app/useReview.ts).
+    let ai_menu = SubmenuBuilder::new(app, "AI")
+        .item(&item(
+            app,
+            "ai-review",
+            "Review This Paragraph",
+            Some("CmdOrCtrl+Shift+R"),
+        )?)
+        .item(&item(
+            app,
+            "ai-propose",
+            "Edit Selection…",
+            Some("CmdOrCtrl+J"),
+        )?)
+        .item(&sep()?)
+        .item(&item(
+            app,
+            "ai-research",
+            "Research…",
+            Some("CmdOrCtrl+Shift+E"),
+        )?)
+        .item(&item(app, "ai-past-research", "Past Research", None)?)
+        .build()?;
     Menu::with_items(
         app,
-        &[&writer, &file, &edit, &format, &view, &window, &help],
+        &[
+            &writer, &file, &edit, &format, &view, &ai_menu, &window, &help,
+        ],
     )
 }
 

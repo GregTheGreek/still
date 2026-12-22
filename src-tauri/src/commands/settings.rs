@@ -18,6 +18,9 @@ pub fn get_settings(state: State<'_, AppState>) -> Value {
 pub fn set_settings(app: AppHandle, state: State<'_, AppState>, patch: Value) -> CmdResult<Value> {
     let settings = state.settings.apply_patch(&patch)?;
     let _ = app.emit("settings-changed", &settings);
+    if !patch["ai"]["enabled"].is_null() {
+        crate::menu::refresh(&app)?;
+    }
     if !patch["updates"]["automatic"].is_null() {
         updater::start_automatic(&app);
     }

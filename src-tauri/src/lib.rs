@@ -133,6 +133,8 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     } else if windows::restore(app) == 0 {
         windows::open_window(app, WindowDoc::default())?;
     }
+    // The first menu was built before settings loaded; show the AI menu if on.
+    menu::refresh(app)?;
     updater::start_automatic(app);
     Ok(())
 }
