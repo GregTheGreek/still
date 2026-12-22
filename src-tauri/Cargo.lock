@@ -5699,12 +5699,14 @@ version = "0.1.0"
 dependencies = [
  "notify",
  "objc2-foundation",
+ "security-framework",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-updater",
+ "writer-ai",
  "writer-rules",
 ]
 

@@ -72,6 +72,32 @@ pub fn run() {
             commands::windows::ready_to_quit,
             // The Style check (group A).
             commands::style::check_style,
+            // AI (group C).
+            commands::ai::ai_submit,
+            commands::ai::ai_cancel,
+            commands::ai::ai_feedback,
+            commands::ai::ai_decide,
+            commands::ai::ai_propose,
+            commands::ai::ai_record,
+            commands::ai::ai_decisions,
+            commands::ai::ai_thresholds,
+            commands::ai::ai_reset_threshold,
+            commands::ai::ai_providers,
+            commands::ai::ai_add_provider,
+            commands::ai::ai_remove_provider,
+            commands::ai::ai_test_provider,
+            commands::ai::ai_sign_in_start,
+            commands::ai::ai_sign_in_finish,
+            commands::ai::ai_set_search_key,
+            commands::ai::ai_memory_list,
+            commands::ai::ai_memory_open,
+            commands::ai::ai_memory_delete,
+            commands::ai::ai_memory_add,
+            commands::ai::ai_research_start,
+            commands::ai::ai_research_cancel,
+            commands::ai::ai_research_list,
+            commands::ai::ai_research_get,
+            commands::ai::ai_research_save,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Writer");
@@ -137,6 +163,8 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     }
     // The first menu was built before settings loaded; show the AI menu if on.
     menu::refresh(app)?;
+    // Starts AI if it's on, and follows settings changes (group C).
+    commands::ai::init(app);
     updater::start_automatic(app);
     Ok(())
 }

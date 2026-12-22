@@ -669,7 +669,7 @@ Prefers British spelling.
 ```
 
 - Personal memory is in `memory/personal/`. A project is a top-level folder in the library, and its memory is in `memory/projects/<folder name>/` (moved along when the folder is renamed in Writer). A style profile, written by the writer or drafted from samples on request, is `style.md` in either folder.
-- Settings › AI › Memory lists every memory with Open and Delete. Open shows the file in a normal Writer window, so the writer edits memory with the same editor. Writer never shows a memory to the model that the writer can't see here.
+- Settings › AI › Memory lists every memory with Open and Delete. Open shows the file in the Mac's text editor for now; a Writer window can't open it yet, because document windows only open files inside the library and memory lives in the app data folder. Writer never shows a memory to the model that the writer can't see here.
 - Selection for a request is adapted from Textus's `memory/select.rs`: requirements always go; the rest are ranked by word overlap with the passage and by recency, up to 4,000 characters.
 - New memories come from three places only: the writer writing one, the writer answering "Remember this?" after repeated dismissals (below), and the writer asking for one in an on-demand request. Writer does not run Textus's automatic after-every-exchange memory pass in ambient review, because it would double the number of model calls.
 
@@ -704,8 +704,8 @@ A conversation panel for open-ended sparring is not in version 1. The on-demand 
 | OpenAI | API key | `CodexHarness` with `OpenAiAuth::api_key` | |
 | Any OpenAI-compatible endpoint that serves the Responses API (Ollama, LM Studio, OpenRouter, a company gateway) | Base URL and optional key | `PiHarness` with `OpenAiEndpoint` | Phase 4 confirms which local servers work (section 19). |
 | Local servers that only speak Chat Completions | Base URL | Writer's own client, `local_chat.rs`, not Nanocode | Workaround for a Nanocode gap; tool-free reviewers only. |
-| ChatGPT subscription | Device-code sign-in | `CodexHarness` with Nanocode's `ChatGptSubscriptionHost` | Off unless the writer turns on "Show subscription sign-in" in Settings. |
-| Claude subscription | Browser sign-in (PKCE) | `ClaudeHarness` with `ClaudeSubscriptionHost` | Same switch. |
+| ChatGPT subscription | Device-code sign-in | `CodexHarness` with Nanocode's `ChatGptSubscriptionHost` | Off unless the writer turns on "Show subscription sign-in" in Settings. Not built yet: Sign in answers that it isn't available, and suggests an API key. |
+| Claude subscription | The Claude Code sign-in already on this Mac | `ClaudeHarness` with `ClaudeClient::default()`, which reads Claude Code's Keychain item | Same switch. Sign in checks that Claude Code is signed in and tells the writer to run `claude` and `/login` if not. Writer's own browser sign-in through `ClaudeSubscriptionHost` is not built yet. |
 
 Subscription sign-in is behind a switch because both providers may treat third-party clients differently from their own apps; Nanocode's README warns that "subscription access remains subject to each provider's terms and enforcement" and that providers "can distinguish third-party clients." Settings repeats that warning next to the switch. API keys and local models are the supported path.
 
@@ -756,6 +756,7 @@ The spike is `writer-ai/examples/spike.rs`. Its caller runs on Tokio, as Tauri d
 | A tool handler spawns and awaits a second agent | Works. `delegate_task` ran on the Nanocode thread, spawned a child agent, awaited its answer, and the parent used it in its reply. |
 | Ollama (0.40.22) through Pi's Responses endpoint | Works at `http://127.0.0.1:11434/v1` with `qwen3:1.7b`, except models whose names start `gemma` (above). |
 | LM Studio (0.4.31) through Pi's Responses endpoint | Works at `http://127.0.0.1:1234/v1` with `qwen/qwen3-1.7b`. |
+| The built crate end to end, through `Ai::start` | With Ollama's `qwen3:1.7b` on the same Mac's CPU, a "Review this" request went through the scheduler, Nanocode and Pi and came back as `feedback` cards in 72 to 163 s, and a Fix grammar request came back as a `proposal` in about 110 s. The first run showed the model inventing a source on a `claims` card, so `submit_review` now keeps only sources the turn actually read. Cards from a model this small are mostly noise; a 7B-or-larger local model or a hosted one is the realistic minimum. |
 
 **What Nanocode costs.** Measured on a 6-core Apple M5 Pro virtual Mac, macOS 27.3, Rust 1.97.0, with the app's release profile (`lto`, `opt-level = "s"`, `strip`). "With Nanocode" links a runtime with the Claude, Codex and Pi harnesses and one typed tool into the app.
 

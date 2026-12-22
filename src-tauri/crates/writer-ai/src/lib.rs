@@ -540,8 +540,15 @@ impl Ai {
     }
 
     /// One short request to check a provider works, in plain words.
-    pub async fn test_provider(&self, id: &str) -> std::result::Result<String, String> {
-        providers::test(&self.ctx, id).await
+    /// The future owns what it needs, so callers can drop locks first.
+    pub fn test_provider(
+        &self,
+        id: &str,
+    ) -> impl std::future::Future<Output = std::result::Result<String, String>> + Send + 'static
+    {
+        let ctx = self.ctx.clone();
+        let id = id.to_string();
+        async move { providers::test(&ctx, &id).await }
     }
 
     pub fn shutdown(self) {

@@ -27,9 +27,11 @@ tauri-plugin-dialog = "=2.9.0"
 tauri-plugin-updater = "=2.14.1"
 notify = "=9.0.1"
 writer-rules = { path = "crates/writer-rules" }
+writer-ai = { path = "crates/writer-ai" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "=0.3.2", features = ["NSFileManager", "NSURL", "NSString", "NSError"] }
+security-framework = "=3.7.0"
 
 [profile.release]
 strip = true
