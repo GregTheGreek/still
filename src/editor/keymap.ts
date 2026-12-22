@@ -167,8 +167,13 @@ export function buildKeymap(extra: Record<string, Command> = {}): Plugin[] {
     "Shift-Mod-9": formatCommands["task-list"],
     "Shift-Mod-.": formatCommands.quote,
     Enter: chainCommands(enterRules, splitItem),
-    Tab: sinkListItem(nodes.list_item),
-    "Shift-Tab": liftListItem(nodes.list_item),
+    // Outside a list, Tab types a tab and Shift-Tab does nothing, so the
+    // browser never moves focus out of the page.
+    Tab: chainCommands(sinkListItem(nodes.list_item), (state, dispatch) => {
+      dispatch?.(state.tr.insertText("\t").scrollIntoView());
+      return true;
+    }),
+    "Shift-Tab": chainCommands(liftListItem(nodes.list_item), () => true),
     "Shift-Enter": chainCommands(exitCode, (state, dispatch) => {
       dispatch?.(state.tr.replaceSelectionWith(nodes.hard_break.create()).scrollIntoView());
       return true;

@@ -189,6 +189,14 @@ describe("keys", () => {
     expect(md()).toBe("- one\n- two\n");
   });
 
+  it("Tab outside a list types a tab and keeps focus in the page", () => {
+    open("one two", 4);
+    press("Tab");
+    expect(md()).toBe("one\t two\n");
+    press("Tab", { shift: true });
+    expect(md()).toBe("one\t two\n");
+  });
+
   it("Mod-z undoes and Shift-Mod-z redoes", () => {
     open("Text");
     type(" more");
