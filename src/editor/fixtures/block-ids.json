@@ -1,0 +1,61 @@
+{
+  "_": "Top-level Markdown blocks of one document, in order, with the id each must get: FNV-1a (32-bit) over the UTF-8 bytes, four base-36 digits least significant first, and -2, -3 for a repeated hash. Read by src/editor/blocks.test.ts and by writer-ai tests in Rust. The first eight cases come from Textus (src/editor/markdown/block-cases.json, commit e25b701, MIT).",
+  "cases": [
+    {
+      "markdown": "# Notes",
+      "id": "ra51"
+    },
+    {
+      "markdown": "The cat sat. It was warm.",
+      "id": "37em"
+    },
+    {
+      "markdown": "雨下了一整夜，楼道里的灯坏了两盏。",
+      "id": "kohf"
+    },
+    {
+      "markdown": "The cat sat. It was warm.",
+      "id": "37em-2"
+    },
+    {
+      "markdown": "- one\n- two",
+      "id": "n2ts"
+    },
+    {
+      "markdown": "![Cat](cat.png)",
+      "id": "i8n8"
+    },
+    {
+      "markdown": "Emoji 🎉 and ümlauts.",
+      "id": "bhf7"
+    },
+    {
+      "markdown": "The cat sat. It was warm.",
+      "id": "37em-3"
+    },
+    {
+      "markdown": "",
+      "id": "pftn"
+    },
+    {
+      "markdown": "> A quote\n> over two lines",
+      "id": "pjnq"
+    },
+    {
+      "markdown": "```js\nconst a = 1;\n```",
+      "id": "12p5"
+    },
+    {
+      "markdown": "| a | b |\n| - | - |\n| 1 | 2 |",
+      "id": "ft43"
+    },
+    {
+      "markdown": "---\ntitle: Draft\n---",
+      "id": "cn9b"
+    },
+    {
+      "markdown": "Line one\r\nline two",
+      "id": "gorb"
+    }
+  ]
+}

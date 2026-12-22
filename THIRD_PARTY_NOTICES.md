@@ -8,6 +8,8 @@ Source: https://github.com/CatVinci-Studio/Textus, commit `e25b70172b3e4f505bfa3
 
 Each file adapted from Textus starts with a header naming its original path. Adapted files:
 
+- `src/editor/blocks.ts` from `src/editor/markdown/doc-blocks.ts`
+- `src/editor/fixtures/block-ids.json` (first eight cases) from `src/editor/markdown/block-cases.json`
 - `src/review/change-kind.ts` from `src/panels/ai/revision/change-kind.ts` and `src/platform/utils/lcs.ts`
 - `src/review/learning.ts` from `src/panels/ai/revision/revision-learning.ts`
 - `src/review/margin-layout.ts` from `src/panels/ai/margin/margin-layout.ts`
