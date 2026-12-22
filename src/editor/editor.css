@@ -8,6 +8,8 @@
   caret-color: var(--color-accent, #3a7bd5);
   font-variant-ligatures: none;
   min-height: 60vh;
+  /* Room for heading markers beside the column, clear of the sidebar. */
+  margin-inline: 1.5rem;
 }
 
 /* Resets first, without weight, so the spacing rules below win. */
@@ -198,7 +200,11 @@
 /* Heading markers: the level as faint `#`s hanging in the left margin. */
 .writer-editor .heading-marker {
   position: absolute;
-  right: calc(100% + 0.6em);
+  right: calc(100% + 0.5em);
+  /* Small enough that six #s fit in the editor's margin; the line height keeps it on the heading's baseline. */
+  font-size: 0.7em;
+  line-height: calc(1.6 / 0.7);
+  letter-spacing: -0.05em;
   font-family: var(--font-mono);
   font-weight: 400;
   color: color-mix(in srgb, var(--color-ink-faint) 70%, transparent);
