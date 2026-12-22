@@ -6,6 +6,7 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import type { EditorHandle } from "../editor/editor-handle";
 import {
+  errorMessage,
   type CardDecision,
   type DocKey,
   type Dossier,
@@ -129,7 +130,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
     store.set({ notice: message });
     noticeTimer = setTimeout(() => store.set({ notice: null }), 6000);
   };
-  const fail = (what: string) => (e: unknown) => notice(`${what}: ${e instanceof Error ? e.message : String(e)}`);
+  const fail = (what: string) => (e: unknown) => notice(`${what}: ${errorMessage(e)}`);
 
   editor.addPlugin(notesPlugin((notes, hot) => store.set({ notes, hot })));
   const proposals = createProposals(editor, (list) => store.set({ proposals: list }));

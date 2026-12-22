@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import {
   ai as aiCommands,
+  errorMessage,
   REVIEWER_NAMES,
   type AiCommands,
   type AiSettings,
@@ -129,7 +130,7 @@ function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCom
       setCode("");
       onAdded();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     }
   };
   const ready = subscription ? !signIn || signIn.method === "device_code" || code.trim() : spec?.needs === "url" ? url.trim() : spec?.needs === "url+key" ? url.trim() : key.trim();
@@ -167,12 +168,18 @@ function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCom
           aria-label="API key"
         />
       )}
-      {signIn?.method === "device_code" && (
-        <p className="text-[12px]">
-          Open <span className="font-mono">{signIn.verificationUrl}</span> and enter <span className="font-mono font-semibold">{signIn.userCode}</span>, then
-          press Finish.
-        </p>
-      )}
+      {signIn?.method === "device_code" &&
+        (kind === "claude_subscription" ? (
+          <p className="text-[12px]">
+            Writer uses Claude Code's sign-in on this Mac. In Terminal, run <span className="font-mono font-semibold">{signIn.userCode}</span> and sign in, then
+            press Finish.
+          </p>
+        ) : (
+          <p className="text-[12px]">
+            Open <span className="font-mono">{signIn.verificationUrl}</span> and enter <span className="font-mono font-semibold">{signIn.userCode}</span>, then
+            press Finish.
+          </p>
+        ))}
       {signIn?.method === "browser" && (
         <>
           <p className="text-[12px]">Sign in in the browser window that opened, then paste the code it shows.</p>
@@ -209,10 +216,20 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
       setProblem(null);
     } catch (e) {
       setProviders([]);
-      setProblem(`Writer couldn't reach its AI service: ${e instanceof Error ? e.message : String(e)}`);
+      setProblem(`Writer couldn't reach its AI service: ${errorMessage(e)}`);
     }
   }, [commands]);
   useEffect(() => void load(), [load]);
+
+  /** Runs a command, showing its error in the tab instead of dropping it. */
+  const attempt = async (run: () => Promise<unknown>) => {
+    try {
+      await run();
+      setProblem(null);
+    } catch (e) {
+      setProblem(errorMessage(e));
+    }
+  };
 
   const hasProvider = (providers?.length ?? 0) > 0;
   const on = ai.enabled && hasProvider;
@@ -237,18 +254,30 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
                 </option>
               ))}
             </select>
-            <select
-              className={`${input} w-44`}
-              value={current.model || models(provider)[0] || ""}
-              aria-label={`${label}: model`}
-              onChange={(e) => onChange({ [which]: { provider, model: e.target.value } })}
-            >
-              {models(provider).map((m) => (
-                <option key={m} value={m}>
-                  {m}
-                </option>
-              ))}
-            </select>
+            {models(provider).length > 0 ? (
+              <select
+                className={`${input} w-44`}
+                value={current.model || models(provider)[0]}
+                aria-label={`${label}: model`}
+                onChange={(e) => onChange({ [which]: { provider, model: e.target.value } })}
+              >
+                {models(provider).map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              // Local servers have no model list: the writer names the model.
+              <input
+                key={`${which}-${provider}`}
+                className={`${input} w-44`}
+                defaultValue={current.model}
+                placeholder="Model name"
+                aria-label={`${label}: model`}
+                onBlur={(e) => e.target.value.trim() !== current.model && onChange({ [which]: { provider, model: e.target.value.trim() } })}
+              />
+            )}
           </span>
         </div>
         <p className="text-[12px] text-ink-faint">{help}</p>
@@ -288,7 +317,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
                 disabled={test === "running"}
                 onClick={async () => {
                   setTests((t) => ({ ...t, [p.id]: "running" }));
-                  const result = await commands.testProvider(p.id).catch((e) => ({ ok: false, message: String(e) }));
+                  const result = await commands.testProvider(p.id).catch((e) => ({ ok: false, message: errorMessage(e) }));
                   setTests((t) => ({ ...t, [p.id]: result }));
                 }}
               >
@@ -297,10 +326,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
               <button
                 type="button"
                 className={link}
-                onClick={async () => {
-                  await commands.removeProvider(p.id);
-                  void load();
-                }}
+                onClick={() => attempt(() => commands.removeProvider(p.id)).then(load)}
               >
                 Remove
               </button>
@@ -389,11 +415,13 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
               type="button"
               className={button}
               disabled={!searchKey.trim()}
-              onClick={async () => {
-                await commands.setSearchKey(ai.research.webSearch, searchKey.trim());
-                setSearchKey("");
-                onChange({ research: { webSearchKey: true } });
-              }}
+              onClick={() =>
+                attempt(async () => {
+                  await commands.setSearchKey(ai.research.webSearch, searchKey.trim());
+                  setSearchKey("");
+                  onChange({ research: { webSearchKey: true } });
+                })
+              }
             >
               Save key
             </button>
@@ -425,16 +453,13 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
                     {m.kind} · {m.scope === "personal" ? "personal" : m.scope.replace(/^project:/, "project ")} · {m.updated}
                   </span>
                 </span>
-                <button type="button" className={link} onClick={() => commands.memoryOpen(m.id)}>
+                <button type="button" className={link} onClick={() => attempt(() => commands.memoryOpen(m.id))}>
                   Open
                 </button>
                 <button
                   type="button"
                   className={link}
-                  onClick={async () => {
-                    await commands.memoryDelete(m.id);
-                    void load();
-                  }}
+                  onClick={() => attempt(() => commands.memoryDelete(m.id)).then(load)}
                 >
                   Delete
                 </button>
@@ -451,10 +476,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
             <button
               type="button"
               className={link}
-              onClick={async () => {
-                await commands.resetThreshold(t.reviewer, t.kind);
-                void load();
-              }}
+              onClick={() => attempt(() => commands.resetThreshold(t.reviewer, t.kind)).then(load)}
             >
               Reset
             </button>

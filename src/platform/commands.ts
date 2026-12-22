@@ -188,7 +188,7 @@ export const windows = {
 /** The `ai` section of settings.json (section 6). Secrets are never here. */
 export interface AiSettings {
   enabled: boolean;
-  providers: { id: string; kind: ProviderKind; auth: "api_key" | "none" | "sign_in"; label: string }[];
+  providers: { id: string; kind: ProviderKind; auth: "api_key" | "none" | "subscription"; label: string }[];
   ambientModel: { provider: string; model: string };
   onDemandModel: { provider: string; model: string };
   reviewers: Record<ReviewerId, boolean>;
