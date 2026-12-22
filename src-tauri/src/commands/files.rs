@@ -21,9 +21,6 @@ pub struct Moved {
     pub from: String,
     /// `None` when the document went to the Trash.
     pub to: Option<String>,
-    /// True for a rename the writer chose; the name then stops following
-    /// the first line.
-    pub renamed: bool,
 }
 
 #[tauri::command]
@@ -61,7 +58,7 @@ pub fn create_document(
 }
 
 /// Moves the feedback file, repoints windows and tells every window.
-fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>, renamed: bool) {
+fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) {
     if let Some(to) = to {
         if let Err(e) = files::move_feedback(&state.feedback_dir(), from, to) {
             eprintln!("Writer: couldn't move feedback: {e}");
@@ -77,23 +74,9 @@ fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>, rena
         Moved {
             from: from.to_string_lossy().into_owned(),
             to: to.map(|p| p.to_string_lossy().into_owned()),
-            renamed,
         },
     );
     windows::persist(app);
-}
-
-#[tauri::command]
-pub fn rename_document(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    path: String,
-    new_name: String,
-) -> CmdResult<String> {
-    let from = state.inside(&path)?;
-    let to = files::rename_document(&from, &new_name)?;
-    moved(&app, &state, &from, Some(&to), true);
-    Ok(to.to_string_lossy().into_owned())
 }
 
 /// Renames an automatically named document after its first line.
@@ -107,7 +90,7 @@ pub fn retitle_document(
     let from = state.inside(&path)?;
     let to = files::retitle_document(&from, &first_line)?;
     if to != from {
-        moved(&app, &state, &from, Some(&to), false);
+        moved(&app, &state, &from, Some(&to));
     }
     Ok(to.to_string_lossy().into_owned())
 }
@@ -123,7 +106,7 @@ pub fn move_document(
     let folder = state.inside(&folder)?;
     let to = files::move_document(&from, &folder)?;
     if to != from {
-        moved(&app, &state, &from, Some(&to), false);
+        moved(&app, &state, &from, Some(&to));
     }
     Ok(to.to_string_lossy().into_owned())
 }
@@ -139,7 +122,7 @@ pub fn trash_document(app: AppHandle, state: State<'_, AppState>, path: String) 
         ));
     }
     trash::trash(&path)?;
-    moved(&app, &state, &path, None, false);
+    moved(&app, &state, &path, None);
     Ok(())
 }
 

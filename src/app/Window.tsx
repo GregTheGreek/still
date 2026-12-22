@@ -266,7 +266,6 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           return setFocusSearch((n) => n + 1);
         case "import":
           return void library.chooseImportFiles().then(importFiles);
-        case "rename":
         case "move":
         case "new-folder":
           flashSidebar();

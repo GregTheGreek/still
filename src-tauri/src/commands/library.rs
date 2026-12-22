@@ -225,7 +225,6 @@ fn move_library(app: &AppHandle, new: &Path) -> CmdResult<Value> {
                 crate::commands::files::Moved {
                     from: path.clone(),
                     to: Some(to.to_string_lossy().into_owned()),
-                    renamed: false,
                 },
             );
         }

@@ -1,5 +1,5 @@
 // The library sidebar (ARCHITECTURE.md sections 2 and 5): folders as a tree,
-// documents newest first, search over names then contents, and rename,
+// documents newest first, search over names then contents, and
 // move, Trash and new folders, all inside the library.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -26,9 +26,9 @@ export interface SidebarProps {
   /** Set to focus the search field; bumping it again refocuses. */
   focusSearch: number;
   /** A request from the menu bar for the current document. */
-  request: { action: "rename" | "move" | "new-folder"; nonce: number } | null;
+  request: { action: "move" | "new-folder"; nonce: number } | null;
   onError(message: string): void;
-  /** True while the search field has focus or a rename, move, new folder or menu is open. */
+  /** True while the search field has focus or a move, new folder or menu is open. */
   onBusyChange?(busy: boolean): void;
 }
 
@@ -51,12 +51,11 @@ export function Sidebar(props: SidebarProps) {
   const [hits, setHits] = useState<Hit[]>([]);
   const [searching, setSearching] = useState(false);
   const [menu, setMenu] = useState<{ doc: DocumentEntry | null; folder: string; x: number; y: number } | null>(null);
-  const [renaming, setRenaming] = useState<string | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [newFolderIn, setNewFolderIn] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const [searchFocused, setSearchFocused] = useState(false);
-  const busy = searchFocused || !!menu || !!renaming || !!moving || !!newFolderIn;
+  const busy = searchFocused || !!menu || !!moving || !!newFolderIn;
   useEffect(() => props.onBusyChange?.(busy), [busy]);
 
   const refresh = () =>
@@ -81,7 +80,6 @@ export function Sidebar(props: SidebarProps) {
       if (r?.action === "new-folder") setNewFolderIn(props.folder);
       return;
     }
-    if (r.action === "rename") setRenaming(props.current);
     if (r.action === "move") setMoving(props.current);
     if (r.action === "new-folder") setNewFolderIn(props.folder);
   }, [props.request?.nonce]);
@@ -133,20 +131,6 @@ export function Sidebar(props: SidebarProps) {
 
   const renderDoc = (d: DocumentEntry, depth: number): ReactNode => {
     const selected = d.path === props.current;
-    if (renaming === d.path) {
-      return (
-        <NameInput
-          key={d.path}
-          depth={depth}
-          initial={displayName(d)}
-          label="New name"
-          onDone={(name) => {
-            setRenaming(null);
-            if (name && name !== displayName(d)) void act(() => files.rename(d.path, name));
-          }}
-        />
-      );
-    }
     return (
       <li key={d.path}>
         <button
@@ -272,7 +256,6 @@ export function Sidebar(props: SidebarProps) {
           {menu.doc && (
             <>
               <MenuButton onClick={() => props.onOpen(menu.doc!.path, true)}>Open in New Window</MenuButton>
-              <MenuButton onClick={() => setRenaming(menu.doc!.path)}>Rename…</MenuButton>
               <MenuButton onClick={() => setMoving(menu.doc!.path)}>Move To…</MenuButton>
               <MenuButton onClick={() => void act(() => library.revealInFinder(menu.doc!.path))}>
                 Show in Finder

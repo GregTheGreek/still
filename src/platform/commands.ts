@@ -125,7 +125,6 @@ export const files = {
   create: (folder: string, firstLine: string) =>
     invoke<string>("create_document", { folder, firstLine }),
   /** Rejects with `Exists` when the name is taken. Returns the new path. */
-  rename: (path: string, newName: string) => invoke<string>("rename_document", { path, newName }),
   /** Renames an automatically named document after its first line (adds -2… when taken). */
   retitle: (path: string, firstLine: string) =>
     invoke<string>("retitle_document", { path, firstLine }),

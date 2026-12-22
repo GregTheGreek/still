@@ -210,35 +210,7 @@ pub fn create_document(folder: &Path, first_line: &str) -> CmdResult<PathBuf> {
     }
 }
 
-/// Renames a document within its folder. `new_name` may come with or
-/// without an extension; without one the old extension is kept. Fails with
-/// `Exists` when another file has the name.
-pub fn rename_document(path: &Path, new_name: &str) -> CmdResult<PathBuf> {
-    let new_name = new_name.trim();
-    if new_name.is_empty()
-        || new_name.starts_with('.')
-        || new_name.contains('/')
-        || new_name.contains(':')
-    {
-        return Err(CommandError::Invalid(
-            "A name can't be empty, start with a dot, or contain / or :.".into(),
-        ));
-    }
-    let folder = path
-        .parent()
-        .ok_or_else(|| CommandError::Invalid("No folder.".into()))?;
-    let with_ext = if is_document(Path::new(new_name)) {
-        new_name.to_string()
-    } else {
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("md");
-        format!("{new_name}.{ext}")
-    };
-    let target = folder.join(with_ext);
-    move_file(path, &target)?;
-    Ok(target)
-}
-
-/// Gives an automatically named document the name its first line asks for,
+/// Gives a document the name its first line asks for,
 /// adding `-2` and so on when the name is taken. Returns the path unchanged
 /// when it already matches.
 pub fn retitle_document(path: &Path, first_line: &str) -> CmdResult<PathBuf> {
@@ -441,21 +413,6 @@ mod tests {
         assert_eq!(free_path(&dir, "Essay", "md", Some(&own)), own);
         let a = create_document(&dir, "# Essay").unwrap();
         assert_eq!(a, dir.join("Essay-3.md"));
-    }
-
-    #[test]
-    fn rename_refuses_to_replace_another_file() {
-        let dir = tempdir("rename");
-        fs::write(dir.join("a.md"), "a").unwrap();
-        fs::write(dir.join("b.md"), "b").unwrap();
-        assert!(matches!(
-            rename_document(&dir.join("a.md"), "b"),
-            Err(CommandError::Exists(_))
-        ));
-        let c = rename_document(&dir.join("a.md"), "c").unwrap();
-        assert_eq!(c, dir.join("c.md"));
-        assert_eq!(fs::read_to_string(&c).unwrap(), "a");
-        assert_eq!(fs::read_to_string(dir.join("b.md")).unwrap(), "b");
     }
 
     #[test]

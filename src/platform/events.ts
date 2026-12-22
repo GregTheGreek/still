@@ -14,13 +14,13 @@ export function onDocumentChangedOnDisk(cb: (path: string) => void): Promise<Unl
 
 /**
  * A document was renamed or moved through Writer; `to` is null when it went
- * to the Trash. `renamed` is true for a name the writer chose.
+ * to the Trash.
  */
 export function onDocumentMoved(
-  cb: (from: string, to: string | null, renamed: boolean) => void,
+  cb: (from: string, to: string | null) => void,
 ): Promise<UnlistenFn> {
-  return listen<{ from: string; to: string | null; renamed: boolean }>("document-moved", (e) =>
-    cb(e.payload.from, e.payload.to, e.payload.renamed),
+  return listen<{ from: string; to: string | null }>("document-moved", (e) =>
+    cb(e.payload.from, e.payload.to),
   );
 }
 

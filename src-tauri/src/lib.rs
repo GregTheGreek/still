@@ -47,7 +47,6 @@ pub fn run() {
             commands::files::open_document,
             commands::files::save_document,
             commands::files::create_document,
-            commands::files::rename_document,
             commands::files::retitle_document,
             commands::files::move_document,
             commands::files::trash_document,

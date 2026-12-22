@@ -27,6 +27,7 @@ function fakeDisk() {
       return path;
     },
     async retitle(path, firstLine) {
+      if (!path.startsWith("/lib/")) throw err("OutsideLibrary");
       const to = `${path.slice(0, path.lastIndexOf("/"))}/${firstLine.replace(/^#+\s*/, "")}.md`;
       if (to === path) return path;
       disk.set(to, disk.get(path)!);
@@ -56,79 +57,82 @@ describe("DocumentSession", () => {
     expect([...disk.keys()]).toEqual(["/lib/Final essay.md"]);
   });
 
-  it("stops following the first line after a rename the writer chose", async () => {
-    const { disk, backend } = fakeDisk();
-    const s = new DocumentSession(backend, { path: null, autoName: true, folder: "/lib" }, () => {});
-    s.edit("Draft");
-    await s.save();
-    disk.set("/lib/Chosen.md", disk.get("/lib/Draft.md")!);
-    disk.delete("/lib/Draft.md");
-    s.moved("/lib/Chosen.md", true);
-    s.edit("Draft, longer");
-    await s.save();
-    expect([...disk.keys()]).toEqual(["/lib/Chosen.md"]);
-    expect(disk.get("/lib/Chosen.md")?.text).toBe("Draft, longer");
+  it("renames an existing library file to its first line on open, but never a file outside the library", async () => {
+    const { disk, backend, external } = fakeDisk();
+    external("/lib/Welcome to Writer.md", "test\n\nBody");
+    const s = new DocumentSession(backend, { path: "/lib/Welcome to Writer.md", autoName: false, folder: "/lib" }, () => {});
+    await s.load();
+    expect(s.path).toBe("/lib/test.md");
+    expect([...disk.keys()]).toEqual(["/lib/test.md"]);
+
+    external("/mem/style.md", "Prefers British spelling.");
+    const m = new DocumentSession(backend, { path: "/mem/style.md", autoName: true, folder: "/lib" }, () => {});
+    await m.load();
+    m.edit("Prefers American spelling.");
+    await m.save();
+    expect(m.path).toBe("/mem/style.md");
+    expect(disk.get("/mem/style.md")?.text).toBe("Prefers American spelling.");
   });
 
   it("never overwrites another app's change; Keep mine and Use the file on disk resolve it", async () => {
     const { disk, backend, external } = fakeDisk();
-    external("/lib/a.md", "original");
+    external("/lib/a.md", "a\noriginal");
     const s = new DocumentSession(backend, { path: "/lib/a.md", autoName: false, folder: "/lib" }, () => {});
     await s.load();
-    s.edit("mine");
-    external("/lib/a.md", "theirs");
+    s.edit("a\nmine");
+    external("/lib/a.md", "a\ntheirs");
     await s.save();
     expect(s.notice).toEqual({ kind: "conflict" });
-    expect(disk.get("/lib/a.md")?.text).toBe("theirs");
+    expect(disk.get("/lib/a.md")?.text).toBe("a\ntheirs");
     // While the bar is up, autosave doesn't write either.
     await s.save();
-    expect(disk.get("/lib/a.md")?.text).toBe("theirs");
+    expect(disk.get("/lib/a.md")?.text).toBe("a\ntheirs");
     await s.keepMine();
     expect(s.notice).toBeNull();
-    expect(disk.get("/lib/a.md")?.text).toBe("mine");
+    expect(disk.get("/lib/a.md")?.text).toBe("a\nmine");
 
-    s.edit("mine again");
-    external("/lib/a.md", "theirs again");
+    s.edit("a\nmine again");
+    external("/lib/a.md", "a\ntheirs again");
     expect(await s.changedOnDisk()).toBeNull();
     expect(s.notice).toEqual({ kind: "conflict" });
     // Quitting now keeps this window's text; the next launch shows it with the bar.
-    expect(s.unsavedText()).toBe("mine again");
+    expect(s.unsavedText()).toBe("a\nmine again");
     const next = new DocumentSession(backend, { path: "/lib/a.md", autoName: false, folder: "/lib" }, () => {});
     await next.load();
-    next.restoreUnsaved("mine again");
+    next.restoreUnsaved("a\nmine again");
     expect(next.notice).toEqual({ kind: "conflict" });
-    expect(next.current()).toBe("mine again");
+    expect(next.current()).toBe("a\nmine again");
     await next.save();
-    expect(disk.get("/lib/a.md")?.text).toBe("theirs again");
+    expect(disk.get("/lib/a.md")?.text).toBe("a\ntheirs again");
 
-    expect(await s.useDisk()).toBe("theirs again");
+    expect(await s.useDisk()).toBe("a\ntheirs again");
     expect(s.dirty).toBe(false);
     expect(s.unsavedText()).toBeNull();
   });
 
   it("reloads a clean window when the file changes, and ignores its own saves", async () => {
     const { backend, external } = fakeDisk();
-    external("/lib/a.md", "one");
+    external("/lib/a.md", "a\none");
     const s = new DocumentSession(backend, { path: "/lib/a.md", autoName: false, folder: "/lib" }, () => {});
     await s.load();
-    s.edit("two");
+    s.edit("a\ntwo");
     await s.save();
     expect(await s.changedOnDisk()).toBeNull();
-    external("/lib/a.md", "three");
-    expect(await s.changedOnDisk()).toBe("three");
+    external("/lib/a.md", "a\nthree");
+    expect(await s.changedOnDisk()).toBe("a\nthree");
   });
 
   it("keeps the text of a deleted file and can save it again", async () => {
     const { disk, backend, external } = fakeDisk();
-    external("/lib/a.md", "one");
+    external("/lib/a.md", "a\none");
     const s = new DocumentSession(backend, { path: "/lib/a.md", autoName: false, folder: "/lib" }, () => {});
     await s.load();
-    s.edit("two");
+    s.edit("a\ntwo");
     disk.delete("/lib/a.md");
     await s.save();
     expect(s.notice).toEqual({ kind: "deleted" });
     expect(disk.has("/lib/a.md")).toBe(false);
     await s.saveAgain();
-    expect(disk.get("/lib/a.md")?.text).toBe("two");
+    expect(disk.get("/lib/a.md")?.text).toBe("a\ntwo");
   });
 });

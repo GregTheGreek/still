@@ -34,8 +34,9 @@ export function firstLine(text: string): string {
 
 export class DocumentSession {
   path: string | null;
-  /** True while the file name follows the first line. */
-  autoName: boolean;
+  /** True while the file name follows the first line: every library document
+   *  does. Files outside the library (writing memory) keep their names. */
+  autoName = true;
   notice: Notice = null;
   /** The folder a new document is created in. */
   folder: string;
@@ -56,7 +57,6 @@ export class DocumentSession {
     private onState: (s: DocState) => void,
   ) {
     this.path = init.path;
-    this.autoName = init.path === null ? true : init.autoName;
     this.folder = init.folder;
     this.text = "";
     this.savedText = "";
@@ -70,11 +70,31 @@ export class DocumentSession {
     return this.text;
   }
 
-  /** Loads the file; returns its text. */
+  /** Loads the file; returns its text. A file whose name no longer matches
+   *  its first line, such as one edited elsewhere, is renamed now. */
   async load(): Promise<string> {
     if (!this.path) return "";
     this.apply(await this.backend.open(this.path));
+    if (!this.readOnly && this.text.trim()) {
+      try {
+        await this.retitle(this.text);
+      } catch {
+        // Keep the old name; the next save tries again.
+      }
+      this.emit();
+    }
     return this.text;
+  }
+
+  /** Renames the file after the first line of `text`, unless it is outside the library. */
+  private async retitle(text: string) {
+    if (!this.autoName || this.path === null) return;
+    try {
+      this.path = await this.backend.retitle(this.path, firstLine(text));
+    } catch (e) {
+      if (!isCommandError(e, "OutsideLibrary")) throw e;
+      this.autoName = false;
+    }
   }
 
   private apply(doc: DocumentFile) {
@@ -128,9 +148,8 @@ export class DocumentSession {
         this.path = await this.backend.create(this.folder, firstLine(text));
         this.mtime = null;
         this.force = true;
-      } else if (this.autoName) {
-        const renamed = await this.backend.retitle(this.path, firstLine(text));
-        this.path = renamed;
+      } else {
+        await this.retitle(text);
       }
       const { mtime } = await this.backend.save(this.path, text, this.force ? null : this.mtime);
       this.force = false;
@@ -216,12 +235,11 @@ export class DocumentSession {
   }
 
   /** Writer renamed or moved the file. `to` is null when it went to the Trash. */
-  moved(to: string | null, manual: boolean) {
+  moved(to: string | null) {
     if (to === null) {
       this.notice = { kind: "deleted" };
     } else {
       this.path = to;
-      if (manual) this.autoName = false;
     }
     this.emit();
   }

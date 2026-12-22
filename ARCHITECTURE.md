@@ -54,7 +54,7 @@ Formatting appears as it is typed. Typing `## ` at the start of a line turns the
 
 Three panels are hidden by default:
 
-- **The library sidebar** on the left lists the library's folders and documents, newest first, with a search field. It slides in over the text, without moving the column, when the pointer rests within about 12 px of the window's left edge for 150 ms (so crossing the edge on the way to the Dock doesn't open it), and slides away a second after the pointer leaves, unless its search field has focus or a rename or move is in progress. ⌘⇧L (View › Library) pins it open beside the text, or unpins it; the menu's checkmark shows the pinned state.
+- **The library sidebar** on the left lists the library's folders and documents, newest first, with a search field. It slides in over the text, without moving the column, when the pointer rests within about 12 px of the window's left edge for 150 ms (so crossing the edge on the way to the Dock doesn't open it), and slides away a second after the pointer leaves, unless its search field has focus or a move is in progress. ⌘⇧L (View › Library) pins it open beside the text, or unpins it; the menu's checkmark shows the pinned state.
 - **The formatting bar** at the bottom slides up when the pointer nears the bottom edge, with buttons for the Format menu's commands.
 - **The margin** on the right shows AI feedback cards when AI is on and there is feedback. It doesn't appear otherwise.
 
@@ -258,11 +258,11 @@ Writer does not work across the writer's filesystem. It has one library folder, 
 
 Because every file is in a folder Writer watches, the writer has no reason to rename files in Finder. When it happens anyway, Writer usually still keeps the margin feedback (section 9).
 
-### Creating, naming, renaming
+### Creating and naming
 
 - ⌘T opens a new tab with an untitled document (File › New Window opens a window with one, and has no shortcut). Nothing is written until the writer types.
-- On its first autosave, the document is saved in the library folder selected in the sidebar (the library's top level by default) under a name taken from its first line (cut to 60 characters, characters that aren't allowed in file names removed, `-2` added if the name is taken). Until the writer renames the file themselves, the name follows the first line on later saves too; after a manual rename it stays fixed. iA Writer does the same.
-- Rename and move work in the sidebar and stay inside the library. Delete moves the file to the Trash with `NSFileManager trashItemAtURL`, so it can be restored.
+- On its first autosave, the document is saved in the library folder selected in the sidebar (the library's top level by default) under a name taken from its first line (cut to 60 characters, characters that aren't allowed in file names removed, `-2` added if the name is taken). The file name always follows the first line: every save, and opening a document whose first line was changed elsewhere, renames the file to match. This holds for every document in the library, including the welcome document and imported files, so the sidebar's title and the file name stay the same; there is no separate Rename command. Files outside the library (writing memory) keep their names.
+- Move works in the sidebar and stays inside the library. Delete moves the file to the Trash with `NSFileManager trashItemAtURL`, so it can be restored.
 
 ### Saving
 
@@ -360,8 +360,8 @@ The frontend's only way into Rust. Names and payloads, with `src/platform/comman
 | `open_document(path)` → `{ path, text, mtime, readOnly }` | Read a file. `readOnly` is set for a file that isn't UTF-8. |
 | `save_document(path, text, expectedMtime)` → `{ mtime }` | Atomic write; fails with `Conflict` if the file changed on disk since `expectedMtime`, or `NotFound` if it is gone. A null `expectedMtime` always writes (Keep mine, Save it again). |
 | `create_document(folder, firstLine)` → `path` | Pick a free name and create the file. |
-| `rename_document(path, newName)`, `move_document(path, folder)`, `trash_document(path)` | File operations; they also move the document's feedback file. |
-| `retitle_document(path, firstLine)` → path | Rename an automatically named document after its first line. |
+| `move_document(path, folder)`, `trash_document(path)` | File operations; they also move the document's feedback file. |
+| `retitle_document(path, firstLine)` → path | Rename a document after its first line (refuses files outside the library). |
 | `list_library()` → tree | Folders and documents with titles and dates. |
 | `import_files(paths, folder)` → paths | Copy files from elsewhere, with their relative images, into the library. |
 | `set_library_folder(path)` | Move the library (copy, verify, then move the old folder to the Trash). |
@@ -948,7 +948,7 @@ Schema, Markdown in and out, source-preserving save, input rules, keys, undo, li
 
 ### Phase 2: Library
 
-First launch creating `~/Writer`, the sidebar, new-document naming, rename, move, Trash, Import, moving the library, library search, the rename-following watcher, Settings window (Writing and Library tabs), the menu bar.
+First launch creating `~/Writer`, the sidebar, naming from the first line, move, Trash, Import, moving the library, library search, the rename-following watcher, Settings window (Writing and Library tabs), the menu bar.
 
 **Done when** Greg can manage a folder of drafts entirely from Writer.
 

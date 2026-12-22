@@ -113,7 +113,7 @@ export function DocumentTab(props: TabProps) {
       .catch((e) => {
         // The file is gone; keep whatever text was left from the last quit.
         if (!init.unsaved) throw e;
-        s.moved(null, false);
+        s.moved(null);
         return "";
       })
       .then((text) => {
@@ -166,9 +166,9 @@ export function DocumentTab(props: TabProps) {
           updateCounts();
         }
       }),
-      onDocumentMoved((from, to, renamed) => {
+      onDocumentMoved((from, to) => {
         const s = session.current;
-        if (s && s.path === from) s.moved(to, renamed);
+        if (s && s.path === from) s.moved(to);
       }),
     ];
     return () => subs.forEach((p) => void p.then((un) => un()));

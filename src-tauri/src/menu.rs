@@ -99,7 +99,6 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&sep()?)
         .item(&item(app, "close", "Close Tab", Some("CmdOrCtrl+W"))?)
         .item(&item(app, "save", "Save", Some("CmdOrCtrl+S"))?)
-        .item(&item(app, "rename", "Rename…", None)?)
         .item(&item(app, "move", "Move To…", None)?)
         .item(&item(app, "trash", "Move to Trash", None)?)
         .item(&sep()?)
