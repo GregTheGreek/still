@@ -38,3 +38,8 @@ strip = true
 lto = true
 codegen-units = 1
 opt-level = "s"
+
+# Stripping proc-macro dylibs leaves them unloadable on macOS 27 ("mis-aligned
+# LINKEDIT string pool"), which breaks release builds. Strip only the app.
+[profile.release.build-override]
+strip = false
