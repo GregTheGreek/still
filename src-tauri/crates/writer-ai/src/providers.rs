@@ -220,7 +220,11 @@ pub struct Router {
 impl Router {
     pub fn new(dirs: &AiDirs, secrets: Arc<dyn SecretStore>, rt: tokio::runtime::Handle) -> Router {
         Router {
-            harness: crate::harness::Harness::new(dirs.data.join("nanocode"), secrets.clone(), rt.clone()),
+            harness: crate::harness::Harness::new(
+                dirs.data.join("nanocode"),
+                secrets.clone(),
+                rt.clone(),
+            ),
             local: crate::local_chat::LocalChat::new(rt),
             secrets,
         }

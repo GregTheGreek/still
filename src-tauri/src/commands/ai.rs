@@ -241,13 +241,17 @@ pub struct TestResult {
 }
 
 fn subscription(kind: ProviderKind) -> bool {
-    matches!(kind, ProviderKind::ClaudeSubscription | ProviderKind::ChatgptSubscription)
+    matches!(
+        kind,
+        ProviderKind::ClaudeSubscription | ProviderKind::ChatgptSubscription
+    )
 }
 
 /// A provider as Settings shows it; `signed_in` comes from the caller for
 /// subscriptions, whose state needs an async check.
 fn info(p: &ProviderSetting, signed_in: Option<bool>) -> ProviderInfo {
-    let signed_in = signed_in.unwrap_or_else(|| p.auth == "none" || Keychain.get(&provider_account(&p.id)).is_some());
+    let signed_in = signed_in
+        .unwrap_or_else(|| p.auth == "none" || Keychain.get(&provider_account(&p.id)).is_some());
     ProviderInfo {
         id: p.id.clone(),
         kind: p.kind,
@@ -301,7 +305,11 @@ pub async fn ai_providers(app: AppHandle) -> Vec<ProviderInfo> {
     let signin = app.state::<SignInState>();
     let mut out = Vec::new();
     for p in &providers {
-        let signed_in = if subscription(p.kind) { Some(signin.0.signed_in(p.kind).await) } else { None };
+        let signed_in = if subscription(p.kind) {
+            Some(signin.0.signed_in(p.kind).await)
+        } else {
+            None
+        };
         out.push(info(p, signed_in));
     }
     out
@@ -359,7 +367,11 @@ pub async fn ai_remove_provider(app: AppHandle, id: String) -> CmdResult<()> {
     let mut ai = ai_settings(&state);
     if let Some(p) = ai.providers.iter().find(|p| p.id == id) {
         if subscription(p.kind) {
-            app.state::<SignInState>().0.sign_out(p.kind).await.map_err(invalid)?;
+            app.state::<SignInState>()
+                .0
+                .sign_out(p.kind)
+                .await
+                .map_err(invalid)?;
         }
     }
     ai.providers.retain(|p| p.id != id);
@@ -385,17 +397,26 @@ pub async fn ai_test_provider(slot: State<'_, AiState>, id: String) -> CmdResult
 }
 
 fn open_in_browser(url: &str) {
-    let _ = std::process::Command::new("/usr/bin/open").arg(url).status();
+    let _ = std::process::Command::new("/usr/bin/open")
+        .arg(url)
+        .status();
 }
 
 /// Starts a subscription sign-in in Writer and opens the browser: Claude's
 /// sign-in page, or ChatGPT's page for entering the code shown in Settings.
 #[tauri::command]
 pub async fn ai_sign_in_start(app: AppHandle, kind: ProviderKind) -> CmdResult<SignInStart> {
-    let start = app.state::<SignInState>().0.start(kind).await.map_err(invalid)?;
+    let start = app
+        .state::<SignInState>()
+        .0
+        .start(kind)
+        .await
+        .map_err(invalid)?;
     match &start {
         SignInStart::Browser { url, .. } => open_in_browser(url),
-        SignInStart::DeviceCode { verification_url, .. } => open_in_browser(verification_url),
+        SignInStart::DeviceCode {
+            verification_url, ..
+        } => open_in_browser(verification_url),
     }
     Ok(start)
 }
@@ -403,13 +424,29 @@ pub async fn ai_sign_in_start(app: AppHandle, kind: ProviderKind) -> CmdResult<S
 /// Finishes it, with a pasted code or by waiting for the browser for up to
 /// five minutes, and adds the provider unless it's there already.
 #[tauri::command]
-pub async fn ai_sign_in_finish(app: AppHandle, kind: ProviderKind, code: String) -> CmdResult<ProviderInfo> {
-    app.state::<SignInState>().0.finish(kind, &code).await.map_err(invalid)?;
+pub async fn ai_sign_in_finish(
+    app: AppHandle,
+    kind: ProviderKind,
+    code: String,
+) -> CmdResult<ProviderInfo> {
+    app.state::<SignInState>()
+        .0
+        .finish(kind, &code)
+        .await
+        .map_err(invalid)?;
     let state = app.state::<AppState>();
-    if let Some(p) = ai_settings(&state).providers.iter().find(|p| p.kind == kind) {
+    if let Some(p) = ai_settings(&state)
+        .providers
+        .iter()
+        .find(|p| p.kind == kind)
+    {
         return Ok(info(p, Some(true)));
     }
-    let label = if kind == ProviderKind::ClaudeSubscription { "Claude (subscription)" } else { "ChatGPT (subscription)" };
+    let label = if kind == ProviderKind::ClaudeSubscription {
+        "Claude (subscription)"
+    } else {
+        "ChatGPT (subscription)"
+    };
     add(
         &app,
         &state,
