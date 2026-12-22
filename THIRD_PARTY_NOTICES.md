@@ -23,6 +23,13 @@ Each file adapted from Textus starts with a header naming its original path. Ada
 - `src/review/own-notes.ts` from `src/editor/notes/own-notes.ts` and `src/editor/text-positions.ts`
 - `src/review/proposals-plugin.ts` from `src/panels/ai/revision/pending-mapping.ts`
 - `src/review/sentence-diff.ts` from `src/panels/ai/revision/sentence-diff.ts` and `src/platform/utils/lcs.ts`
+- `src-tauri/crates/writer-ai/src/blocks.rs` from `src-tauri/crates/ai/src/doc_blocks.rs`
+- `src-tauri/crates/writer-ai/src/anchors.rs` from `src-tauri/crates/ai/src/doc_blocks.rs` (`check_target`)
+- `src-tauri/crates/writer-ai/src/sentences.rs` from `src-tauri/crates/ai/src/doc_blocks/sentences.rs`
+- `src-tauri/crates/writer-ai/src/grounding.rs` from `src-tauri/crates/ai/src/paper/grounding.rs`
+- `src-tauri/crates/writer-ai/src/memory.rs` from `src-tauri/crates/ai/src/memory.rs` and `memory/select.rs`
+- `src-tauri/crates/writer-ai/src/web.rs` from `src-tauri/crates/ai/src/web/{search,fetch,scholar,sources}.rs`
+- `src-tauri/crates/writer-ai/src/research.rs` from `src-tauri/crates/ai/src/paper/{research,helper,notes,delegate,budget}.rs` and `paper/prompts/research.md`
 
 The name "Textus" and its logo are trademarks of CatVinci Studio and are not used by Writer.
 

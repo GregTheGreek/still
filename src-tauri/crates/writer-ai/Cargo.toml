@@ -11,10 +11,15 @@ publish = false
 # Every dependency is pinned exactly and justified in ARCHITECTURE.md section 15.
 nanocode = { version = "=1.0.0", default-features = false, features = ["codex", "pi"] }
 nanocode-executor = "=1.0.0"
+nanocode-tls = "=1.0.0"
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
-tokio = { version = "=1.55.0", features = ["sync"] }
+tokio = { version = "=1.55.0", features = ["sync", "rt", "time", "net", "macros"] }
+reqwest = { version = "=0.13.5", default-features = false, features = ["rustls-no-provider", "json", "query"] }
+dom_query = "=0.30.1"
+regex = "=1.13.2"
+unicode-segmentation = "=1.14.0"
 
 [dev-dependencies]
-tokio = { version = "=1.55.0", features = ["sync", "rt-multi-thread", "macros"] }
+tokio = { version = "=1.55.0", features = ["sync", "rt", "rt-multi-thread", "time", "net", "macros"] }
 

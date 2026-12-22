@@ -385,27 +385,45 @@ Events from Rust: `document-changed-on-disk`, `document-moved`, `library-changed
 `writer-ai` is a library crate with no Tauri dependency. The app crate creates one `Ai` value at start (only if AI is enabled) and forwards commands to it.
 
 ```rust
-pub struct Ai { /* scheduler, stores, harness handle */ }
+pub struct Ai { /* shared context, scheduler, research runs */ }
 
 impl Ai {
+    // `rt` is the app's Tokio runtime; Nanocode gets a thread of its own.
     pub fn start(dirs: AiDirs, settings: AiSettings, secrets: Arc<dyn SecretStore>,
-                 events: Sender<AiEvent>) -> Result<Ai>;
+                 events: EventSink, rt: tokio::runtime::Handle) -> Result<Ai>;
+    pub fn with_model(/* the same, plus */ model: Arc<dyn ReviewModel>) -> Result<Ai>; // tests
     pub fn update_settings(&self, settings: AiSettings);
     pub fn submit(&self, req: ReviewRequest);          // ambient or on-demand
-    pub fn cancel_document(&self, doc: &DocKey);
-    pub fn feedback(&self, doc: &DocKey) -> Vec<Feedback>;
-    pub fn decide(&self, doc: &DocKey, id: FeedbackId, decision: Decision);
+    pub fn cancel_document(&self, doc: &str);
+    pub fn feedback(&self, doc: &str) -> Vec<Feedback>;
+    pub fn decide(&self, doc: &str, id: &str, decision: Decision) -> Result<()>;
+    pub fn record(&self, doc: &str, entries: Vec<NewEntry>) -> Result<()>;
+    pub fn decisions(&self) -> Vec<DecisionEntry>;
+    pub fn thresholds(&self) -> Vec<Threshold>;
+    pub fn reset_threshold(&self, reviewer: &str, kind: &str) -> Result<()>;
     pub fn propose(&self, req: ProposalRequest);       // on-demand edits, section 12
     pub fn memory(&self) -> &MemoryStore;
+    pub fn research_start(&self, question: String, context: ResearchContext) -> Result<String>;
+    pub fn research_cancel(&self, id: &str);
+    pub fn research_list(&self) -> Vec<Dossier>;
+    pub fn research_get(&self, id: &str) -> Option<Dossier>;
+    pub async fn test_provider(&self, id: &str) -> Result<String, String>;
     pub fn shutdown(self);
 }
 
+pub type EventSink = Arc<dyn Fn(AiEvent) + Send + Sync>;
+
+// Serialized with #[serde(tag = "type", rename_all = "snake_case",
+// rename_all_fields = "camelCase")], as `src/platform/commands.ts` reads it.
 pub enum AiEvent {
+    // An empty `items` says the block's review ended without cards.
     Feedback { doc: DocKey, block_id: String, items: Vec<Feedback> },
     FeedbackRemoved { doc: DocKey, ids: Vec<FeedbackId> },
     Proposal { doc: DocKey, request_id: u64, proposal: Proposal },
+    ProposalFailed { doc: DocKey, request_id: u64, message: String },
     Status { running: usize, queued: usize, paused: Option<PauseReason> },
     ProviderError { provider: String, message: String },
+    Research { dossier: Dossier },                      // the whole dossier each time
 }
 ```
 
@@ -415,7 +433,7 @@ pub enum AiEvent {
 pub trait ReviewModel: Send + Sync {
     // A boxed future so the trait can be used as `dyn ReviewModel`; no async-trait crate.
     fn review(&self, turn: ReviewTurn, cancel: CancelToken)
-        -> Pin<Box<dyn Future<Output = Result<ReviewOutput>> + Send + '_>>;
+        -> Pin<Box<dyn Future<Output = Result<ReviewOutput, ModelError>> + Send + '_>>;
 }
 ```
 
@@ -426,11 +444,17 @@ pub trait ReviewModel: Send + Sync {
 | `ai_submit(request)` | Queue a review of one block (from the ambient trigger or "Review this"). |
 | `ai_cancel(doc)` | Drop queued and running work for a document, for example when its window closes. |
 | `ai_feedback(doc)` | Saved feedback for a document, on open. |
-| `ai_decide(doc, id, decision)` | Helpful, dismiss, "don't flag this kind again", or apply. |
-| `ai_propose(request)` | On-demand edit request (section 12). |
-| `ai_providers()`, `ai_add_provider(...)`, `ai_remove_provider(id)`, `ai_test_provider(id)` | Provider setup (section 13). |
+| `ai_decide(doc, id, decision)` | `helpful`, `dismiss` or `never` ("don't flag this kind again"). |
+| `ai_record(doc, entries)` | Log decisions made outside a card: proposal change kinds and "Remember this?" answers (section 11). |
+| `ai_decisions()`, `ai_thresholds()`, `ai_reset_threshold(reviewer, kind)` | What Writer learned, for Settings › AI. |
+| `ai_propose(request)` | On-demand edit request (section 12); answered by a `proposal` or `proposal_failed` event. |
+| `ai_providers()`, `ai_add_provider(provider)`, `ai_remove_provider(id)`, `ai_test_provider(id)` | Provider setup (section 13). |
 | `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)` | Subscription sign-in. |
-| `ai_memory_list()`, `ai_memory_open(id)`, `ai_memory_delete(id)` | Memory management. |
+| `ai_set_search_key(service, key)` | Store or remove a web search service's key in the Keychain. |
+| `ai_memory_list()`, `ai_memory_open(id)`, `ai_memory_delete(id)`, `ai_memory_add(memory)` | Memory management. |
+| `ai_research_start(question, context)`, `ai_research_cancel(id)`, `ai_research_list()`, `ai_research_get(id)`, `ai_research_save(id, folder)` | Research (section 10). |
+
+A `DocKey` is the document's absolute path, or `untitled:<label>` before its first save; feedback for an untitled document is kept in memory only.
 
 Events go out on one Tauri event, `ai`, carrying `AiEvent` as JSON. Each window ignores events for other documents.
 
@@ -622,7 +646,8 @@ Each question's notes are saved as soon as its researcher ends, so a cancelled o
 | `ai_research_start(question, context)` → `id` | Start a run. |
 | `ai_research_cancel(id)` | Cancel every agent in the run (`Turn::cancel`). |
 | `ai_research_list()`, `ai_research_get(id)` | Past dossiers. |
-| `AiEvent::Research { id, phase, questions, notes, budget }` | Progress and new notes, for the panel. |
+| `ai_research_save(id, folder)` | Write the dossier into the library as Markdown. |
+| `AiEvent::Research { dossier }` | The whole dossier (questions and their states, notes, cited sources, budget) on every change, for the panel. |
 
 **Testing.** Textus's `research_tests.rs` drives the loop with a scripted model. It is ported to Writer's `ReviewModel`-style trait so plan, grounding, budget sharing and delegation are tested without a network.
 
@@ -829,11 +854,12 @@ Opening links in the browser uses `/usr/bin/open` through `std::process::Command
 |---|---|---|
 | `nanocode` (`default-features = false`, features `codex`, `pi`) | 1.0.0 | Brief's agent harness. About 76 of its own crates plus a JavaScript engine and SQLite (section 13). |
 | `nanocode-executor` | 1.0.0 | Nanocode's own async runtime, which `harness.rs` runs on its dedicated thread. `nanocode` lists it only as a dev-dependency, so Writer names it. |
-| `reqwest` (`rustls-tls`, `json`, no defaults) | 0.13.5 | Web search, page fetches and the Chat Completions fallback. Nanocode's own HTTP client is not public API. |
+| `nanocode-tls` | 1.0.0 | Installs Nanocode's rustls crypto provider before Writer builds its own HTTP clients, so both use one TLS stack. Already in Nanocode's tree. |
+| `reqwest` (`rustls-no-provider`, `json`, `query`, no defaults) | 0.13.5 | Web search, page fetches and the Chat Completions fallback. Nanocode's own HTTP client is not public API. Already in the tree through `tauri-plugin-updater`; `query` adds `serde_urlencoded`. The `rustls` feature is avoided because it brings `aws-lc-rs`, a C library built with CMake. |
 | `dom_query` | 0.30.1 | Readable text from fetched HTML. Built on `html5ever`, which Tauri's tree already contains. |
 | `regex` | 1.13.2 | Prefilter triggers and grounding's number matching. Already in Tauri's tree. |
 | `unicode-segmentation` | 1.14.0 | Sentence boundaries that match the ones the frontend labels. |
-| `serde`, `serde_json`, `tokio` (`sync`) | as above | |
+| `serde`, `serde_json`, `tokio` (`sync`, `rt`, `time`, `net`, `macros`) | as above | The scheduler, research runs and web tools run on the app's Tokio runtime. |
 
 ### Rust, `writer-rules`
 
