@@ -116,6 +116,12 @@ pub fn run() {
                 }
             }
         }
+        // Files dropped on the Dock icon (section 5).
+        #[cfg(target_os = "macos")]
+        RunEvent::Opened { urls } => {
+            let paths = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
+            commands::library::open_dropped(app, paths);
+        }
         #[cfg(target_os = "macos")]
         RunEvent::Reopen {
             has_visible_windows: false,
@@ -158,8 +164,14 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
                 ..WindowDoc::default()
             },
         )?;
-    } else if windows::restore(app) == 0 {
-        windows::open_window(app, WindowDoc::default())?;
+        commands::library::open_launch_drops(app);
+    } else {
+        let restored = windows::restore(app);
+        // Files dropped on the Dock icon to launch Writer open as well.
+        let dropped = commands::library::open_launch_drops(app);
+        if restored == 0 && !dropped {
+            windows::open_window(app, WindowDoc::default())?;
+        }
     }
     // The first menu was built before settings loaded; show the AI menu if on.
     menu::refresh(app)?;

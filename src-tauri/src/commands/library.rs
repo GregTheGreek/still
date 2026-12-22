@@ -119,6 +119,49 @@ pub fn reveal_in_finder(state: State<'_, AppState>, path: String) -> CmdResult<(
     Ok(())
 }
 
+/// Files dropped on the Dock icon: a file already in the library opens
+/// as it is; any other document is copied into the folder of the window
+/// the writer used last (or the library's top level) and the copy opens.
+///
+/// A drop that launches Writer arrives before setup has run; those paths
+/// wait in `LAUNCH_DROPS` until `open_launch_drops`.
+pub fn open_dropped(app: &AppHandle, paths: Vec<PathBuf>) {
+    let Some(state) = app.try_state::<AppState>() else {
+        LAUNCH_DROPS.lock().unwrap().extend(paths);
+        return;
+    };
+    let folder = windows::focused_document_window(app)
+        .and_then(|l| state.windows.lock().unwrap().get(&l)?.folder.clone())
+        .and_then(|f| state.inside(&f).ok())
+        .unwrap_or_else(|| state.library());
+    let (mine, outside): (Vec<PathBuf>, Vec<PathBuf>) = paths
+        .into_iter()
+        .filter(|p| files::is_document(p))
+        .partition(|p| state.inside(&p.to_string_lossy()).is_ok());
+    let copies = library::import(&outside, &folder).unwrap_or_else(|e| {
+        eprintln!("Writer: couldn't import dropped files: {e}");
+        Vec::new()
+    });
+    for path in mine.into_iter().chain(copies) {
+        if let Err(e) = windows::open_document_window(app, &path) {
+            eprintln!("Writer: couldn't open {}: {e}", path.display());
+        }
+    }
+}
+
+static LAUNCH_DROPS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Opens files dropped on the Dock icon before setup finished. Returns
+/// false when there were none.
+pub fn open_launch_drops(app: &AppHandle) -> bool {
+    let paths = std::mem::take(&mut *LAUNCH_DROPS.lock().unwrap());
+    if paths.is_empty() {
+        return false;
+    }
+    open_dropped(app, paths);
+    true
+}
+
 /// Lets the webview load images from the library folder.
 pub fn allow_assets(app: &AppHandle, root: &Path) {
     if let Err(e) = app.asset_protocol_scope().allow_directory(root, true) {

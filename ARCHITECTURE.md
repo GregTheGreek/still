@@ -341,7 +341,7 @@ Writer includes Tauri's updater, off by default. Settings › About has **Check 
 
 ### Tauri configuration
 
-- `tauri.conf.json`: `bundle.targets: ["app", "dmg"]`, `macOS.minimumSystemVersion: "13.0"`, no file associations, a strict CSP (`default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'`), and the asset protocol scoped at runtime to the library folder.
+- `tauri.conf.json`: `bundle.targets: ["app", "dmg"]`, `macOS.minimumSystemVersion: "13.0"`, one file association for `.md`, `.markdown` and `.txt` with `LSHandlerRank` None (so the Dock icon accepts dropped files while Finder never picks Writer to open them), a strict CSP (`default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'`), and the asset protocol scoped at runtime to the library folder.
 - `capabilities/default.json` grants windows only Writer's own commands, `core:event` and `core:window`; dialogs are opened from Rust. There is no filesystem plugin: all file access goes through Writer's commands, which refuse any path outside the library folder (imports only read the files the writer picked in the Import panel or dropped).
 - The webview never talks to the network. Model and web requests happen in Rust.
 
@@ -891,7 +891,7 @@ IBM Plex Mono, Sans and Serif (regular, italic, bold, bold italic) as `woff2` fi
 - **Data files**: `en-plain-words.csv` is public domain (plainlanguage.gov); its origin is noted. Textus's skill packs carry other licenses (OGL, CC BY, W3C) and are not copied.
 - **Nanocode** is a dependency under MIT or Apache-2.0; nothing is copied.
 - **IBM Plex** is under the SIL Open Font License 1.1; `OFL.txt` ships next to the font files and is listed in `THIRD_PARTY_NOTICES.md`.
-- **Dependency licenses**: the About tab lists every bundled npm and Rust dependency's license, generated at build time by a small script over `package-lock.json` and `cargo metadata`.
+- **Dependency licenses**: the About tab lists every bundled npm and Rust dependency's license, generated at build time by a small script over `package-lock.json` and `cargo metadata` (`scripts/licenses.mjs`, run by `npm run build`, writes `dist/licenses.json`).
 
 ## 17. Quality, testing and performance
 

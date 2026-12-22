@@ -23,7 +23,16 @@
     "category": "Productivity",
     "copyright": "Copyright 2026 gregthegreek",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.png"],
-    "macOS": { "minimumSystemVersion": "13.0" }
+    "macOS": { "minimumSystemVersion": "13.0" },
+    "fileAssociations": [
+      {
+        "ext": ["md", "markdown", "txt"],
+        "name": "Text",
+        "description": "Lets the Dock icon accept dropped files; rank None keeps Writer from opening them in Finder.",
+        "role": "Viewer",
+        "rank": "None"
+      }
+    ]
   },
   "plugins": {
     "updater": {
