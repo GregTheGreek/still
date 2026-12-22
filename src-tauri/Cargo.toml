@@ -8,7 +8,7 @@ edition = "2021"
 rust-version = "1.85"
 
 [workspace]
-members = ["crates/writer-ai"]
+members = ["crates/writer-ai", "crates/writer-rules"]
 
 [lib]
 # The `_lib` suffix keeps the library name distinct from the binary's.
@@ -30,13 +30,6 @@ writer-rules = { path = "crates/writer-rules" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { version = "=0.3.2", features = ["NSFileManager", "NSURL", "NSString", "NSError"] }
-
-# writer-rules is a member so `cargo test`, `clippy` and `fmt` cover it; writer-ai keeps its
-# own workspace (see its Cargo.toml).
-[workspace]
-members = [".", "crates/writer-rules"]
-default-members = [".", "crates/writer-rules"]
-exclude = ["crates/writer-ai"]
 
 [profile.release]
 strip = true
