@@ -22,9 +22,11 @@ export function useReview(
   latest.current = { doc, ambient: ai.ambient.enabled, research: ai.research.enabled };
 
   useEffect(() => {
-    if (!editor || !on) return;
+    if (!editor || editor.view.isDestroyed || !on) return;
     let stopped = false;
     void import("../review").then(async ({ startReview }) => {
+      // The editor may be gone by the time the chunk loads.
+      if (stopped || editor.view.isDestroyed) return;
       const s = await startReview({
         editor,
         doc: () => latest.current.doc.key(),

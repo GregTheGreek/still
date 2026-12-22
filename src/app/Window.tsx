@@ -105,6 +105,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     });
     surface.current = surf;
     setEditor(surf);
+    let disposed = false;
     s.load()
       .catch((e) => {
         // The file is gone; keep whatever text was left from the last quit.
@@ -113,13 +114,16 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         return "";
       })
       .then((text) => {
+        // StrictMode and fast window changes can destroy this editor before the file arrives.
+        if (disposed) return;
         if (init.unsaved) s.restoreUnsaved(init.unsaved);
         surf.setText(init.unsaved ?? text, init.caret);
         updateCounts();
       })
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => surf.focus());
+      .catch((e) => !disposed && setError(errorMessage(e)))
+      .finally(() => !disposed && surf.focus());
     return () => {
+      disposed = true;
       void s.save();
       s.dispose();
       setEditor(null);
@@ -128,7 +132,9 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   }, [init, report, updateCounts]);
 
   useEffect(() => {
-    editor?.setModes({ focusUnit: settings.writing.focusUnit, typewriterHeight: settings.writing.typewriterHeight });
+    // StrictMode replays this effect after the editor's own cleanup destroyed it.
+    if (!editor || editor.view.isDestroyed) return;
+    editor.setModes({ focusUnit: settings.writing.focusUnit, typewriterHeight: settings.writing.typewriterHeight });
   }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight]);
 
   useReview(editor, settings, {
