@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Editor } from "../editor/editor-handle";
+import { settings } from "../platform/commands";
 
 export type FindAction = "find" | "find-replace" | "find-next" | "find-previous";
 
@@ -19,12 +20,17 @@ const FIELD =
 const ICON = "flex h-6 w-6 items-center justify-center rounded-md text-ink/60 hover:bg-ink/[0.07] hover:text-ink disabled:opacity-35";
 const TEXT_BUTTON = "rounded-md px-2 py-0.5 text-ink/80 hover:bg-ink/[0.07] hover:text-ink disabled:opacity-35";
 
-export function FindBar(props: { editor: Editor | null; request: FindRequest | null; typing: boolean }) {
-  const { editor, request } = props;
+export function FindBar(props: {
+  editor: Editor | null;
+  request: FindRequest | null;
+  typing: boolean;
+  /** From settings, so every tab and the next launch share it. */
+  matchCase: boolean;
+}) {
+  const { editor, request, matchCase } = props;
   const [open, setOpen] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [query, setQuery] = useState("");
-  const [matchCase, setMatchCase] = useState(false);
   const [replacement, setReplacement] = useState("");
   const [status, setStatus] = useState({ count: 0, current: -1 });
   const [replaced, setReplaced] = useState<number | null>(null);
@@ -47,12 +53,18 @@ export function FindBar(props: { editor: Editor | null; request: FindRequest | n
     });
   }, [editor]);
 
-  const search = (q: string, mc = live.current.matchCase) => {
+  const search = (q: string) => {
     undoesDocument.current = false;
     setQuery(q);
     setReplaced(null);
-    editor?.find(q, mc);
+    editor?.find(q, live.current.matchCase);
   };
+
+  // The toggle, here or in another tab or window, searches again.
+  useEffect(() => {
+    const { open, query } = live.current;
+    if (open && query) editor?.find(query, matchCase);
+  }, [matchCase, editor]);
 
   const close = () => {
     setOpen(false);
@@ -171,10 +183,7 @@ export function FindBar(props: { editor: Editor | null; request: FindRequest | n
           aria-label="Match case"
           aria-pressed={matchCase}
           title="Match Case"
-          onClick={() => {
-            setMatchCase(!matchCase);
-            search(query, !matchCase);
-          }}
+          onClick={() => void settings.set({ find: { matchCase: !matchCase } }).catch(() => {})}
           className={`${ICON} w-7 text-[11px] font-medium ${matchCase ? "bg-ink/10 text-ink" : ""}`}
         >
           Aa

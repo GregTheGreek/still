@@ -240,7 +240,7 @@ export function DocumentTab(props: TabProps) {
       className={`relative min-w-0 flex-1 flex-col ${active ? "flex" : "hidden"}`}
     >
       <div data-tauri-drag-region className="h-11 shrink-0" />
-      <FindBar editor={editor} request={findRequest} typing={props.typing} />
+      <FindBar editor={editor} request={findRequest} typing={props.typing} matchCase={settings.find.matchCase} />
       {notice?.kind === "conflict" && (
         <Bar text="This document was changed by another app.">
           <BarButton onClick={() => void session.current?.keepMine()}>Keep mine</BarButton>

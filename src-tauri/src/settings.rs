@@ -1,7 +1,7 @@
 //! `settings.json` in the app data folder (ARCHITECTURE.md section 6).
 //!
 //! Settings are kept as JSON rather than a Rust struct so each part of the
-//! app can own its own section (`writing`, `library`, `updates`, `ai`)
+//! app can own its own section (`writing`, `find`, `library`, `updates`, `ai`)
 //! without the others knowing its fields. Missing fields take the defaults
 //! below; unknown fields are kept as they are.
 
@@ -29,6 +29,7 @@ pub fn defaults(home: &Path) -> Value {
             "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line",
             "theme": "system"
         },
+        "find": { "matchCase": false },
         "library": { "folder": home.join("Writer").to_string_lossy() },
         "updates": { "automatic": false }
     })
