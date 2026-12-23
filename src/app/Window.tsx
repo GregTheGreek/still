@@ -275,6 +275,11 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           if (p) void files.trash(p).catch((e) => h?.showError(errorMessage(e)));
           return;
         }
+        case "find":
+        case "find-replace":
+        case "find-next":
+        case "find-previous":
+          return h?.find(action);
         case "focus-mode":
         case "typewriter-mode":
         case "style-check":

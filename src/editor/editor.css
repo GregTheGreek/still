@@ -311,6 +311,17 @@
   cursor: help;
 }
 
+/* Find (⌘F): every match gets a faint wash, the selected one a stronger one. */
+.writer-editor .find-match {
+  background: color-mix(in srgb, #e8b931 28%, transparent);
+  border-radius: 2px;
+}
+
+.writer-editor .find-match.find-current {
+  background: color-mix(in srgb, #e8b931 70%, transparent);
+  color: var(--color-ink);
+}
+
 /* The performance overlay (⌘⌥⇧P). */
 .perf-overlay {
   position: fixed;
@@ -354,6 +365,10 @@
   .writer-editor .heading-marker,
   .writer-editor .style-flag {
     text-decoration: none;
+  }
+
+  .writer-editor .find-match {
+    background: none;
   }
 
   .writer-editor .heading-marker,

@@ -466,3 +466,48 @@ describe("performance overlay", () => {
     expect(document.querySelector(".perf-overlay")).toBeNull();
   });
 });
+
+describe("find and replace", () => {
+  const found = () => editor.selectedText();
+
+  it("matches across marks and inline images, ignoring case and curly quotes", () => {
+    open("A ![x](x.png) **Wri**ter isn’t WRITER.", 0);
+    editor.find("writer");
+    expect(editor.findStatus()).toEqual({ query: "writer", count: 2, current: 0 });
+    expect(found()).toBe("Writer");
+    editor.find("isn't");
+    expect(found()).toBe("isn’t");
+  });
+
+  it("steps forward and back, wrapping around", () => {
+    open("one cat\n\ntwo cat\n\nthree cat", 0);
+    editor.find("cat");
+    editor.findNext();
+    editor.findNext();
+    expect(editor.findStatus().current).toBe(2);
+    editor.findNext();
+    expect(editor.findStatus().current).toBe(0);
+    editor.findNext(true);
+    expect(editor.findStatus().current).toBe(2);
+  });
+
+  it("replaces one match at a time, then all of them in one undo step", () => {
+    open("cat, cat and cat", 0);
+    editor.find("cat");
+    editor.replace("dog");
+    expect(md()).toBe("dog, cat and cat\n");
+    expect(editor.findStatus()).toMatchObject({ count: 2, current: 0 });
+    expect(editor.replaceAll("cow")).toBe(2);
+    expect(md()).toBe("dog, cow and cow\n");
+    press("z", { mod: true });
+    expect(md()).toBe("dog, cat and cat\n");
+  });
+
+  it("clears its highlights when the query is emptied", () => {
+    open("cat cat", 0);
+    editor.find("cat");
+    expect(document.querySelectorAll(".find-match")).toHaveLength(2);
+    editor.find("");
+    expect(document.querySelectorAll(".find-match")).toHaveLength(0);
+  });
+});

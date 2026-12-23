@@ -16,6 +16,7 @@ import {
 } from "../platform/commands";
 import { onDocumentChangedOnDisk, onDocumentMoved } from "../platform/events";
 import { DocumentSession, type DocState } from "./document";
+import { FindBar, type FindAction, type FindRequest } from "./FindBar";
 import { FormatBar } from "./FormatBar";
 import { StatusLine, count } from "./StatusLine";
 import { createEditor, type Editor } from "../editor/editor-handle";
@@ -37,6 +38,7 @@ export interface TabHandle {
   modes(): Modes | undefined;
   toggleMode(key: "focus" | "typewriter" | "styleCheck"): void;
   format(name: string): void;
+  find(action: FindAction): void;
   insertImages(paths: string[]): Promise<void>;
   setFolder(path: string): void;
   showError(message: string): void;
@@ -66,6 +68,7 @@ export function DocumentTab(props: TabProps) {
   const [counts, setCounts] = useState({ counts: count(""), selection: false });
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
+  const [findRequest, setFindRequest] = useState<FindRequest | null>(null);
   const session = useRef<DocumentSession | null>(null);
   const surface = useRef<Editor | null>(null);
   const mount = useRef<HTMLDivElement>(null);
@@ -203,6 +206,7 @@ export function DocumentTab(props: TabProps) {
         latest.current.onModes();
       },
       format: (name) => surface.current?.format(name),
+      find: (action) => setFindRequest({ action, nonce: Date.now() }),
       async insertImages(paths) {
         const s = session.current;
         if (!s) return;
@@ -236,6 +240,7 @@ export function DocumentTab(props: TabProps) {
       className={`relative min-w-0 flex-1 flex-col ${active ? "flex" : "hidden"}`}
     >
       <div data-tauri-drag-region className="h-11 shrink-0" />
+      <FindBar editor={editor} request={findRequest} typing={props.typing} />
       {notice?.kind === "conflict" && (
         <Bar text="This document was changed by another app.">
           <BarButton onClick={() => void session.current?.keepMine()}>Keep mine</BarButton>

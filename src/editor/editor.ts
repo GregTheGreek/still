@@ -1,5 +1,5 @@
 import "./editor.css";
-import { history } from "prosemirror-history";
+import { history, redo, undo } from "prosemirror-history";
 import type { Node } from "prosemirror-model";
 import { EditorState, Plugin, TextSelection, type Transaction } from "prosemirror-state";
 import { keymap } from "prosemirror-keymap";
@@ -19,6 +19,7 @@ import { formatCommands, formatState } from "./keymap";
 import { KeystrokeTimer } from "./perf-overlay";
 import { lastTransaction, styleCheckPlugin, type CheckStyle } from "./style-check";
 import { linkPopover } from "./link-popover";
+import { findNext, findPlugin, findStatus, replaceAll, replaceCurrent, setQuery } from "./find";
 import { imagesPlugin, insertImage } from "./images";
 import { parseMarkdown } from "./markdown";
 import { blockMarkdown, openMarkdown, writeMarkdown, type Source } from "./source-preserving";
@@ -62,6 +63,20 @@ export interface Editor extends EditorHandle {
   /** The Format commands that describe the selection, and those that would
    *  do something now; names as for `format`. */
   formatState(): { active: Set<string>; available: Set<string> };
+  /** Searches the document for `query` and selects the first match from the
+   *  selection on; an empty query clears the highlights. */
+  find(query: string): void;
+  /** Selects the next match, or the previous one, wrapping around. */
+  findNext(backwards?: boolean): void;
+  /** Replaces the selected match and selects the next. */
+  replace(text: string): void;
+  /** Replaces every match as one undo step; returns how many. */
+  replaceAll(text: string): number;
+  /** The query, how many matches, and which one is selected (-1 for none). */
+  findStatus(): { query: string; count: number; current: number };
+  /** Undoes or redoes the last change, for when the keyboard is elsewhere (the find bar). */
+  undo(): boolean;
+  redo(): boolean;
   /** Inserts an image at the caret; `src` is relative to the document's folder. */
   insertImage(src: string, alt?: string): void;
   focus(): void;
@@ -92,6 +107,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     linkPopover((href) => options.openLink?.(href)),
     imagesPlugin(options.resolveImage ?? ((src) => src)),
     styleCheckPlugin(() => modes, options.checkStyle ?? (async () => [])),
+    findPlugin,
     keymap({ "Mod-Alt-Shift-p": () => (timer.toggle(), true) }),
     new Plugin({
       props: {
@@ -233,6 +249,13 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       return command(view.state, view.dispatch, view);
     },
     formatState: () => formatState(view.state),
+    find: (query) => setQuery(view, query),
+    findNext: (backwards) => findNext(view, backwards),
+    replace: (text) => replaceCurrent(view, text),
+    replaceAll: (text) => replaceAll(view, text),
+    findStatus: () => findStatus(view.state),
+    undo: () => undo(view.state, view.dispatch),
+    redo: () => redo(view.state, view.dispatch),
     insertImage(src, alt) {
       insertImage(src, alt)(view.state, view.dispatch);
       view.focus();

@@ -114,6 +114,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&PredefinedMenuItem::paste(app, None)?)
         .item(&PredefinedMenuItem::select_all(app, None)?)
         .item(&sep()?)
+        .item(&find(app)?)
         .item(&item(
             app,
             "search-library",
@@ -281,6 +282,26 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             &writer, &file, &edit, &format, &view, &ai_menu, &window, &help,
         ],
     )
+}
+
+/// Edit › Find. The items act on the window's document (src/app/FindBar.tsx).
+fn find(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    SubmenuBuilder::new(app, "Find")
+        .item(&item(app, "find", "Find…", Some("CmdOrCtrl+F"))?)
+        .item(&item(
+            app,
+            "find-replace",
+            "Find and Replace…",
+            Some("CmdOrCtrl+Alt+F"),
+        )?)
+        .item(&item(app, "find-next", "Find Next", Some("CmdOrCtrl+G"))?)
+        .item(&item(
+            app,
+            "find-previous",
+            "Find Previous",
+            Some("CmdOrCtrl+Shift+G"),
+        )?)
+        .build()
 }
 
 fn headings(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
