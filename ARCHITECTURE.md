@@ -253,7 +253,7 @@ So the file on disk is exactly what the writer wrote, and it opens correctly in 
 
 Still does not work across the writer's filesystem. It has one library folder, `~/Still`, created on first launch, and every document lives inside it. This is how Obsidian treats a vault. iA Writer on macOS keeps its library in its own iCloud Drive folder, which the writer can also choose here.
 
-- **First launch** creates `~/Still` and opens a welcome document in it. Libraries created before the app was renamed from Writer stay at `~/Writer`, because `settings.json` names the folder; Settings › Library moves one if the writer wants. The welcome screen has a **Use another folder…** link, for example to put the library in iCloud Drive so drafts reach other devices.
+- **First launch** creates `~/Still` and opens a welcome document in it. The welcome screen has a **Use another folder…** link, for example to put the library in iCloud Drive so drafts reach other devices.
 - **Settings › Library** shows the folder and can move it. Moving copies the folder to the new place, checks the copy, and only then removes the old one.
 - **Subfolders** are the writer's own organization (one per project, say). The sidebar shows them as a tree.
 - **What the sidebar shows:** `.md`, `.markdown` and `.txt` files and the folders that hold them. Hidden entries are skipped. Still creates no files of its own in the library: no `.writer` folder, no sidecars. Still's own state lives in the app data folder.
@@ -290,7 +290,7 @@ The sidebar's search field matches file names first, then file contents. Rust wa
 
 ### Where Still keeps its own state
 
-Everything is under `~/Library/Application Support/<bundle id>/`, that is `com.gregthegreek.writer/`. The bundle id kept its old name when the app became Still, so this folder, the Keychain items and macOS's per-app preferences carry over from Writer 0.1.x without a migration.
+Everything is under `~/Library/Application Support/<bundle id>/`:
 
 | Path | Contents |
 |---|---|
@@ -346,7 +346,7 @@ Secrets never appear in this file; `webSearchKey: true` only records that a key 
 
 ### Updates
 
-Still includes Tauri's updater, off by default. Settings › About has **Check for updates automatically** (off) and a **Check now** button; nothing contacts the network unless the writer uses one of them. When on, Still checks a `latest.json` attached to the newest GitHub release once a day, and offers the update in a quiet bar; it installs on the next relaunch only after the writer agrees. Updates are signed with Tauri's updater key: the public half is in `tauri.conf.json`, the private half and its password are the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, kept nowhere in the repository. Losing the private key means installed copies can never update again, so Greg keeps a copy in his password manager. The release workflow (section 17) uploads `latest.json`, `Still.app.tar.gz` and its signature alongside the DMG. The updater replaces the bundle where it is, so a copy updated from Writer 0.1.x arrives as `Writer.app`; on its first launch Still renames it to `Still.app` and opens that instead (`rename_writer_bundle` in `lib.rs`).
+Still includes Tauri's updater, off by default. Settings › About has **Check for updates automatically** (off) and a **Check now** button; nothing contacts the network unless the writer uses one of them. When on, Still checks a `latest.json` attached to the newest GitHub release once a day, and offers the update in a quiet bar; it installs on the next relaunch only after the writer agrees. Updates are signed with Tauri's updater key: the public half is in `tauri.conf.json`, the private half and its password are the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, kept nowhere in the repository. Losing the private key means installed copies can never update again, so Greg keeps a copy in his password manager. The release workflow (section 17) uploads `latest.json`, `Still.app.tar.gz` and its signature alongside the DMG.
 
 ### Tauri configuration
 
@@ -1014,7 +1014,7 @@ Signing and notarization, DMG, the opt-in updater and its signing key, a short R
 
 ### Decisions Greg settled
 
-- **Name:** "Still", renamed from Writer after 0.1.1. The bundle id stays `com.gregthegreek.writer` so installed copies keep their settings, feedback, memory and sign-ins.
+- **Name:** "Still", bundle id `com.gregthegreek.still`, renamed from Writer after 0.1.1. The new bundle id starts with fresh settings, app data and Keychain items; Writer 0.1.x data was not migrated.
 - **Library:** Still's own folder, `~/Still` by default, instead of the writer's whole filesystem (section 5).
 - **Updates:** Tauri's updater is included, off until the writer turns it on (section 6).
 - **Search:** OpenAlex and arXiv by default, needing no key; general web search is opt-in.

@@ -20,8 +20,6 @@ use crate::state::{AppState, WindowDoc};
 const WELCOME: &str = include_str!("welcome.md");
 
 pub fn run() {
-    #[cfg(target_os = "macos")]
-    rename_writer_bundle();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -137,37 +135,6 @@ pub fn run() {
         }
         _ => {}
     });
-}
-
-/// The app was called Writer until 0.1.1, and the updater replaces the bundle
-/// where it is, so an updated copy still sits at `Writer.app` and Finder, the
-/// Dock and Spotlight show the old name. Rename it to `Still.app` and start
-/// again from there. Nothing happens when `Still.app` already exists next to
-/// it or the folder can't be written (the app keeps running as `Writer.app`).
-#[cfg(target_os = "macos")]
-fn rename_writer_bundle() {
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    // .../Writer.app/Contents/MacOS/<binary>
-    let Some(bundle) = exe.ancestors().nth(3) else {
-        return;
-    };
-    if bundle.file_name() != Some("Writer.app".as_ref()) {
-        return;
-    }
-    let renamed = bundle.with_file_name("Still.app");
-    if renamed.exists() || fs::rename(bundle, &renamed).is_err() {
-        return;
-    }
-    let relaunched = std::process::Command::new("/usr/bin/open")
-        .arg("-n")
-        .arg(&renamed)
-        .status()
-        .is_ok_and(|s| s.success());
-    if relaunched {
-        std::process::exit(0);
-    }
 }
 
 /// WebKit underlines misspellings only when the app's defaults turn on

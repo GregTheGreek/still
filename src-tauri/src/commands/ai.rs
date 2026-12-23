@@ -22,7 +22,7 @@ use crate::error::{CmdResult, CommandError};
 use crate::state::AppState;
 
 /// Keychain items are filed under the app's bundle id.
-const SERVICE: &str = "com.gregthegreek.writer";
+const SERVICE: &str = "com.gregthegreek.still";
 
 // The Keychain ------------------------------------------------------------------
 
