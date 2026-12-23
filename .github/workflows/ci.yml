@@ -10,12 +10,21 @@ permissions:
   contents: read
 
 jobs:
+  # Everything that does not need a Mac runs on the repository's own Linux
+  # runner. Only the owner's pushes, the owner's pull requests from this
+  # repository and the weekly run go there; anything else falls back to a
+  # GitHub-hosted runner. The runner's admission hook enforces the same rule.
   check:
-    runs-on: macos-15
+    runs-on: >-
+      ${{ (
+        github.event_name == 'schedule' ||
+        (github.event_name == 'push' && github.actor == github.repository_owner) ||
+        (github.event_name == 'pull_request' &&
+         github.event.pull_request.head.repo.full_name == github.repository &&
+         github.event.pull_request.user.login == github.repository_owner)
+      ) && 'gregthegreek-still' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # the bundle step compares this push with the previous one
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -29,7 +38,9 @@ jobs:
         run: rustup show active-toolchain || rustup toolchain install
       # The build lists bundled Rust crates with `cargo metadata`, so it runs after the toolchain.
       - run: npm run build
+      # The self-hosted runner keeps its own target directory between runs.
       - uses: actions/cache@v4
+        if: runner.environment == 'github-hosted'
         with:
           path: |
             ~/.cargo/registry
@@ -39,12 +50,13 @@ jobs:
       - name: cargo fmt
         working-directory: src-tauri
         run: cargo fmt --all --check
-      - name: cargo clippy
+      # The app crate needs macOS; its helper crates build anywhere.
+      - name: cargo clippy (helper crates)
         working-directory: src-tauri
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: cargo test
+        run: cargo clippy -p writer-rules -p writer-ai --all-targets --locked -- -D warnings
+      - name: cargo test (helper crates)
         working-directory: src-tauri
-        run: cargo test --workspace --locked
+        run: cargo test -p writer-rules -p writer-ai --locked
       # A prebuilt binary; compiling cargo-audit took about 90 s of every run.
       - uses: taiki-e/install-action@v2.91.6
         with:
@@ -52,6 +64,37 @@ jobs:
       - name: cargo audit
         working-directory: src-tauri
         run: cargo audit
+
+  # The app crate and the bundle need macOS.
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the bundle step compares this push with the previous one
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Rust toolchain
+        working-directory: src-tauri
+        run: rustup show active-toolchain || rustup toolchain install
+      # The build lists bundled Rust crates with `cargo metadata`, so it runs after the toolchain.
+      - run: npm run build
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            src-tauri/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+      - name: cargo clippy
+        working-directory: src-tauri
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: cargo test
+        working-directory: src-tauri
+        run: cargo test --workspace --locked
       # Bundling only catches problems in Rust, Tauri config or dependencies, so
       # pushes that change none of them skip it. Pull requests, the weekly run
       # and a branch's first push always bundle.
