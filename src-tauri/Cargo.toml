@@ -1,6 +1,6 @@
 [package]
 name = "writer"
-version = "0.1.0"
+version = "0.1.1"
 description = "Writer: a local-first Markdown writing app for macOS"
 authors = ["gregthegreek"]
 license = "Apache-2.0"
