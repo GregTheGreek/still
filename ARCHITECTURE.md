@@ -370,7 +370,7 @@ Secrets never appear in this file; `webSearchKey: true` only records that a key 
 
 ### Updates
 
-Still includes Tauri's updater, off by default. Settings › About has **Check for updates automatically** (off) and a **Check now** button; nothing contacts the network unless the writer uses one of them. When on, Still checks a `latest.json` attached to the newest GitHub release once a day, and offers the update in a quiet bar; it installs on the next relaunch only after the writer agrees. Updates are signed with Tauri's updater key: the public half is in `tauri.conf.json`, the private half and its password are the GitHub secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, kept nowhere in the repository. Losing the private key means installed copies can never update again, so Greg keeps a copy in his password manager. The release workflow (section 17) uploads `latest.json`, `Still.app.tar.gz` and its signature alongside the DMG.
+Still includes Tauri's updater, off by default. Settings › About has **Check for updates automatically** (off) and a **Check now** button; nothing contacts the network unless the writer uses one of them. When on, Still checks a `latest.json` attached to the newest GitHub release once a day, and offers the update in a quiet bar; it installs on the next relaunch only after the writer agrees. Updates are signed with Tauri's updater key: the public half is in `tauri.conf.json`, the private half and its password are kept in Greg's 1Password ("Writer updater signing key") and nowhere in the repository. Losing the private key means installed copies can never update again. Each release (section 17) attaches `latest.json`, the `.app.tar.gz` update archive and its signature alongside the DMG.
 
 ### Tauri configuration
 
@@ -961,9 +961,13 @@ A development-only overlay (⌘⌥⇧P) shows keystroke timings, so the budgets 
 
 ### CI
 
-GitHub Actions on a macOS runner, on every push: `tsc --noEmit`, `vitest run`, `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`, the two audits, and a debug `tauri build`.
+GitHub Actions on Greg's self-hosted Linux runner, on every push: `tsc --noEmit`, `vitest run`, the frontend build, `cargo fmt --check`, the two audits, and `cargo clippy -- -D warnings` and `cargo test` for the helper crates (`writer-rules`, `writer-ai`). There is no macOS runner and no GitHub-hosted runner, so CI does not build the main app crate or the app bundle. Before pushing Rust or Tauri changes, run on a Mac: `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` and `npm run tauri build -- --debug --bundles app`.
 
-Pushing a version tag runs `.github/workflows/release.yml`: it builds the release profile with `tauri-action` on Apple Silicon and publishes a GitHub release with the DMG and the updater files. To release, set the same version in `tauri.conf.json`, `package.json` and `Cargo.toml`, push to main, then push the tag `v` plus that version (`git tag v0.2.0 && git push origin v0.2.0`); the workflow stops if the tag and versions differ.
+Releases are built by hand on a Mac; no workflow runs on tags.
+
+1. Set the same version in `tauri.conf.json`, `package.json` and `Cargo.toml` (and the `writer` entry in `Cargo.lock` and `package-lock.json`), run the Mac checks above, push to main, then push the tag `v` plus that version (`git tag v0.2.1 && git push origin v0.2.1`).
+2. On the Mac, from the tagged commit: `npm ci`, then `npm run tauri build -- --config '{"bundle":{"createUpdaterArtifacts":true}}'` with `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` set. This writes the DMG to `bundle/dmg/` and `Still.app.tar.gz` with its `.sig` to `bundle/macos/`. The build warns if the key doesn't match the public key in `tauri.conf.json`. The archive can also be built with any key and signed afterwards with `tauri signer sign`.
+3. Create the GitHub release for the tag with the DMG, the archive renamed `Still_<version>_aarch64.app.tar.gz`, and its `.sig`. Then upload `latest.json`: `{"version", "notes", "pub_date", "platforms": {"darwin-aarch64": {"signature", "url"}, "darwin-aarch64-app": (the same)}}`, where `signature` is the contents of the `.sig` file and `url` is the archive's release asset URL.
 
 Release builds are ad-hoc signed, not signed with a Developer ID certificate or notarized (Greg's choice for now). So the first launch of a downloaded DMG needs **Open Anyway** in System Settings › Privacy & Security. Updates the app installs itself arrive without the quarantine flag and open without asking. Because an ad-hoc signature changes with every build, macOS asks again for Keychain access to saved AI keys after each update. Adding Developer ID signing and notarization later removes both prompts and needs no change to the updater key.
 
