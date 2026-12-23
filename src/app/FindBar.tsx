@@ -24,6 +24,7 @@ export function FindBar(props: { editor: Editor | null; request: FindRequest | n
   const [open, setOpen] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [query, setQuery] = useState("");
+  const [matchCase, setMatchCase] = useState(false);
   const [replacement, setReplacement] = useState("");
   const [status, setStatus] = useState({ count: 0, current: -1 });
   const [replaced, setReplaced] = useState<number | null>(null);
@@ -32,8 +33,8 @@ export function FindBar(props: { editor: Editor | null; request: FindRequest | n
   // After a replace, ⌘Z in the bar undoes it in the document, until the
   // writer types in a field again; a button has no undo of its own.
   const undoesDocument = useRef(false);
-  const live = useRef({ open, query });
-  live.current = { open, query };
+  const live = useRef({ open, query, matchCase });
+  live.current = { open, query, matchCase };
 
   // The count follows the document and the selection.
   useEffect(() => {
@@ -46,11 +47,11 @@ export function FindBar(props: { editor: Editor | null; request: FindRequest | n
     });
   }, [editor]);
 
-  const search = (q: string) => {
+  const search = (q: string, mc = live.current.matchCase) => {
     undoesDocument.current = false;
     setQuery(q);
     setReplaced(null);
-    editor?.find(q);
+    editor?.find(q, mc);
   };
 
   const close = () => {
@@ -74,12 +75,12 @@ export function FindBar(props: { editor: Editor | null; request: FindRequest | n
   // Menu commands: ⌘F, ⌥⌘F, ⌘G and ⇧⌘G.
   useEffect(() => {
     if (!request || !editor) return;
-    const { open, query } = live.current;
+    const { open, query, matchCase } = live.current;
     if (request.action === "find-next" || request.action === "find-previous") {
       if (open && query) return editor.findNext(request.action === "find-previous");
       // Nothing to look for yet: ⌘G opens the bar, or reopens it with the last query.
       setOpen(true);
-      if (query) editor.find(query);
+      if (query) editor.find(query, matchCase);
       requestAnimationFrame(() => findField.current?.select());
       return;
     }
@@ -87,7 +88,7 @@ export function FindBar(props: { editor: Editor | null; request: FindRequest | n
     const selected = editor.selectedText();
     const status = editor.findStatus();
     if (selected && selected.length <= 200 && !/\n/.test(selected) && status.current < 0) search(selected);
-    else if (!open && query) editor.find(query);
+    else if (!open && query) editor.find(query, matchCase);
     setOpen(true);
     if (request.action === "find-replace") setReplacing(true);
     requestAnimationFrame(() => {
@@ -165,6 +166,19 @@ export function FindBar(props: { editor: Editor | null; request: FindRequest | n
           }}
           className={FIELD}
         />
+        <button
+          type="button"
+          aria-label="Match case"
+          aria-pressed={matchCase}
+          title="Match Case"
+          onClick={() => {
+            setMatchCase(!matchCase);
+            search(query, !matchCase);
+          }}
+          className={`${ICON} w-7 text-[11px] font-medium ${matchCase ? "bg-ink/10 text-ink" : ""}`}
+        >
+          Aa
+        </button>
         <span aria-live="polite" className="w-[4.5rem] text-right tabular-nums text-ink-faint">
           {label}
         </span>

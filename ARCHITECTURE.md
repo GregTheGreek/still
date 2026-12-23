@@ -58,7 +58,7 @@ Three panels are hidden by default:
 - **The formatting bar** at the bottom slides up when the pointer nears the bottom edge, with buttons for the Format menu's commands.
 - **The margin** on the right shows AI feedback cards when AI is on and there is feedback. It doesn't appear otherwise.
 
-**Find** (Edit › Find, ⌘F) opens a small panel in the window's top-right corner that searches the open document as the writer types, highlighting every match; ⌘G and ⇧⌘G step through them, and Escape closes it, leaving the match selected. ⌥⌘F adds a replace field with Replace and All; Replace All is one undo step. Matching ignores case and treats straight and curly quotes alike. A selection on one line becomes the query when ⌘F opens the panel. The panel fades like the rest of the chrome while the writer types in the document. ⌘E is Code here, not the Mac's usual Use Selection for Find.
+**Find** (Edit › Find, ⌘F) opens a small panel in the window's top-right corner that searches the open document as the writer types, highlighting every match; ⌘G and ⇧⌘G step through them, and Escape closes it, leaving the match selected. ⌥⌘F adds a replace field with Replace and All; Replace All is one undo step. Matching ignores case unless the panel's Aa toggle is on, and always treats straight and curly quotes alike. A selection on one line becomes the query when ⌘F opens the panel. The panel fades like the rest of the chrome while the writer types in the document. ⌘E is Code here, not the Mac's usual Use Selection for Find.
 
 A status line at the bottom shows words, characters and reading time, and fades while typing. With nothing selected it counts the whole document; with a selection it counts the selection.
 

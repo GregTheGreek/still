@@ -479,6 +479,17 @@ describe("find and replace", () => {
     expect(found()).toBe("isn’t");
   });
 
+  it("matches case only when asked, still treating quotes alike", () => {
+    open("Writer, writer, WRITER’s", 0);
+    editor.find("writer", true);
+    expect(editor.findStatus()).toMatchObject({ count: 1, current: 0 });
+    expect(editor.view.state.selection.from).toBe(9);
+    editor.find("WRITER's", true);
+    expect(found()).toBe("WRITER’s");
+    editor.replaceAll("x");
+    expect(md()).toBe("Writer, writer, x\n");
+  });
+
   it("steps forward and back, wrapping around", () => {
     open("one cat\n\ntwo cat\n\nthree cat", 0);
     editor.find("cat");

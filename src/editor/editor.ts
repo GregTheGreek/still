@@ -64,8 +64,9 @@ export interface Editor extends EditorHandle {
    *  do something now; names as for `format`. */
   formatState(): { active: Set<string>; available: Set<string> };
   /** Searches the document for `query` and selects the first match from the
-   *  selection on; an empty query clears the highlights. */
-  find(query: string): void;
+   *  selection on; an empty query clears the highlights. Case is ignored
+   *  unless `matchCase`. */
+  find(query: string, matchCase?: boolean): void;
   /** Selects the next match, or the previous one, wrapping around. */
   findNext(backwards?: boolean): void;
   /** Replaces the selected match and selects the next. */
@@ -249,7 +250,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       return command(view.state, view.dispatch, view);
     },
     formatState: () => formatState(view.state),
-    find: (query) => setQuery(view, query),
+    find: (query, matchCase) => setQuery(view, query, matchCase),
     findNext: (backwards) => findNext(view, backwards),
     replace: (text) => replaceCurrent(view, text),
     replaceAll: (text) => replaceAll(view, text),
