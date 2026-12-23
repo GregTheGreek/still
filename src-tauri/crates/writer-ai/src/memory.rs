@@ -3,7 +3,7 @@
 
 //! Writing memory (section 11): one Markdown file per memory, with a small
 //! front-matter header, under `memory/personal/` or
-//! `memory/projects/<top-level library folder>/`. Writer never shows the
+//! `memory/projects/<top-level library folder>/`. Still never shows the
 //! model a memory the writer can't see and edit.
 
 use std::collections::HashSet;

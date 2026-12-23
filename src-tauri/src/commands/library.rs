@@ -66,7 +66,7 @@ pub async fn choose_import_files(app: AppHandle) -> CmdResult<Vec<String>> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Import into Writer")
+            .set_title("Import into Still")
             .add_filter("Text", &files::DOCUMENT_EXTENSIONS)
             .blocking_pick_files()
     })
@@ -123,7 +123,7 @@ pub fn reveal_in_finder(state: State<'_, AppState>, path: String) -> CmdResult<(
 /// as it is; any other document is copied into the folder of the window
 /// the writer used last (or the library's top level) and the copy opens.
 ///
-/// A drop that launches Writer arrives before setup has run; those paths
+/// A drop that launches Still arrives before setup has run; those paths
 /// wait in `LAUNCH_DROPS` until `open_launch_drops`.
 pub fn open_dropped(app: &AppHandle, paths: Vec<PathBuf>) {
     let Some(state) = app.try_state::<AppState>() else {
@@ -139,12 +139,12 @@ pub fn open_dropped(app: &AppHandle, paths: Vec<PathBuf>) {
         .filter(|p| files::is_document(p))
         .partition(|p| state.inside(&p.to_string_lossy()).is_ok());
     let copies = library::import(&outside, &folder).unwrap_or_else(|e| {
-        eprintln!("Writer: couldn't import dropped files: {e}");
+        eprintln!("Still: couldn't import dropped files: {e}");
         Vec::new()
     });
     for path in mine.into_iter().chain(copies) {
         if let Err(e) = windows::open_document_window(app, &path) {
-            eprintln!("Writer: couldn't open {}: {e}", path.display());
+            eprintln!("Still: couldn't open {}: {e}", path.display());
         }
     }
 }
@@ -165,11 +165,11 @@ pub fn open_launch_drops(app: &AppHandle) -> bool {
 /// Lets the webview load images from the library folder.
 pub fn allow_assets(app: &AppHandle, root: &Path) {
     if let Err(e) = app.asset_protocol_scope().allow_directory(root, true) {
-        eprintln!("Writer: couldn't allow images from the library: {e}");
+        eprintln!("Still: couldn't allow images from the library: {e}");
     }
 }
 
-/// Moves the library: copies it to `path`, checks the copy, points Writer
+/// Moves the library: copies it to `path`, checks the copy, points Still
 /// at it, then moves the old folder to the Trash. Feedback files and open
 /// windows follow their documents.
 #[tauri::command]
@@ -239,10 +239,10 @@ fn move_library(app: &AppHandle, new: &Path) -> CmdResult<Value> {
     windows::persist(app);
     allow_assets(app, &new);
     if let Err(e) = watch::start(app) {
-        eprintln!("Writer: couldn't watch the new library: {e}");
+        eprintln!("Still: couldn't watch the new library: {e}");
     }
     if let Err(e) = trash::trash(&old) {
-        eprintln!("Writer: couldn't move the old library to the Trash: {e}");
+        eprintln!("Still: couldn't move the old library to the Trash: {e}");
     }
     let _ = app.emit("settings-changed", &settings);
     let _ = app.emit("library-changed", ());

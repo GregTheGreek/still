@@ -16,7 +16,7 @@ fn allowed(url: &str) -> bool {
 pub fn open_url(url: String) -> CmdResult<()> {
     if !allowed(&url) {
         return Err(CommandError::Invalid(format!(
-            "Writer opens only web and mail links, not “{url}”."
+            "Still opens only web and mail links, not “{url}”."
         )));
     }
     std::process::Command::new("/usr/bin/open")

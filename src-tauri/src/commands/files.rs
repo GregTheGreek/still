@@ -61,7 +61,7 @@ pub fn create_document(
 fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) {
     if let Some(to) = to {
         if let Err(e) = files::move_feedback(&state.feedback_dir(), from, to) {
-            eprintln!("Writer: couldn't move feedback: {e}");
+            eprintln!("Still: couldn't move feedback: {e}");
         }
     }
     for label in state.repoint_windows(from, to) {

@@ -1,6 +1,6 @@
 # Third-party notices
 
-Writer is licensed under Apache-2.0 (see `LICENSE`). This file lists material in this repository that comes from other projects, with its license.
+Still is licensed under Apache-2.0 (see `LICENSE`). This file lists material in this repository that comes from other projects, with its license.
 
 ## Textus
 
@@ -31,7 +31,7 @@ Each file adapted from Textus starts with a header naming its original path. Ada
 - `src-tauri/crates/writer-ai/src/web.rs` from `src-tauri/crates/ai/src/web/{search,fetch,scholar,sources}.rs`
 - `src-tauri/crates/writer-ai/src/research.rs` from `src-tauri/crates/ai/src/paper/{research,helper,notes,delegate,budget}.rs` and `paper/prompts/research.md`
 
-The name "Textus" and its logo are trademarks of CatVinci Studio and are not used by Writer.
+The name "Textus" and its logo are trademarks of CatVinci Studio and are not used by Still.
 
 ```
 MIT License

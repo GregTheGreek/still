@@ -31,11 +31,11 @@ fn has_key(app: &AppHandle) -> bool {
         .unwrap_or(false)
 }
 
-/// Checks the newest GitHub release. `Ok(None)` means Writer is up to date.
+/// Checks the newest GitHub release. `Ok(None)` means Still is up to date.
 pub async fn check(app: &AppHandle) -> CmdResult<Option<UpdateInfo>> {
     if !has_key(app) {
         return Err(CommandError::Invalid(
-            "This build of Writer has no update key, so it can't check for updates.".into(),
+            "This build of Still has no update key, so it can't check for updates.".into(),
         ));
     }
     let updater = app.updater().map_err(|e| CommandError::Io(e.to_string()))?;
@@ -57,7 +57,7 @@ pub async fn check(app: &AppHandle) -> CmdResult<Option<UpdateInfo>> {
 }
 
 /// Downloads and installs the update found by the last check. It takes
-/// effect the next time Writer starts.
+/// effect the next time Still starts.
 pub async fn install(app: &AppHandle) -> CmdResult<()> {
     let update = app
         .state::<AppState>()

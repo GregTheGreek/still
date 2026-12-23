@@ -1,5 +1,5 @@
 //! Window commands: a window's tabs, opening documents in tabs, and
-//! the handshake that lets every window save before Writer quits.
+//! the handshake that lets every window save before Still quits.
 
 use std::path::Path;
 
@@ -89,7 +89,7 @@ pub fn set_window_tabs(
     Ok(())
 }
 
-/// The documents Writer asked this window to show since the last call, as
+/// The documents Still asked this window to show since the last call, as
 /// new tabs or by selecting the tab that shows them (see `request_open`).
 #[tauri::command]
 pub fn take_open_requests(window: WebviewWindow, state: State<'_, AppState>) -> Vec<String> {

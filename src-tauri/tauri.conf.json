@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Writer",
+  "productName": "Still",
   "version": "0.1.1",
   "identifier": "com.gregthegreek.writer",
   "build": {
@@ -28,7 +28,7 @@
       {
         "ext": ["md", "markdown", "txt"],
         "name": "Text",
-        "description": "Lets the Dock icon accept dropped files; rank None keeps Writer from opening them in Finder.",
+        "description": "Lets the Dock icon accept dropped files; rank None keeps Still from opening them in Finder.",
         "role": "Viewer",
         "rank": "None"
       }

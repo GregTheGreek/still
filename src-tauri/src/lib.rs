@@ -20,6 +20,8 @@ use crate::state::{AppState, WindowDoc};
 const WELCOME: &str = include_str!("welcome.md");
 
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    rename_writer_bundle();
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -104,10 +106,10 @@ pub fn run() {
             commands::ai::ai_research_save,
         ])
         .build(tauri::generate_context!())
-        .expect("error while building Writer");
+        .expect("error while building Still");
 
     app.run(|app, event| match event {
-        // Closing the last window keeps Writer running, as Mac apps do;
+        // Closing the last window keeps Still running, as Mac apps do;
         // quitting goes through `request_quit` so every window saves first.
         RunEvent::ExitRequested {
             code: None, api, ..
@@ -135,6 +137,37 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+/// The app was called Writer until 0.1.1, and the updater replaces the bundle
+/// where it is, so an updated copy still sits at `Writer.app` and Finder, the
+/// Dock and Spotlight show the old name. Rename it to `Still.app` and start
+/// again from there. Nothing happens when `Still.app` already exists next to
+/// it or the folder can't be written (the app keeps running as `Writer.app`).
+#[cfg(target_os = "macos")]
+fn rename_writer_bundle() {
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    // .../Writer.app/Contents/MacOS/<binary>
+    let Some(bundle) = exe.ancestors().nth(3) else {
+        return;
+    };
+    if bundle.file_name() != Some("Writer.app".as_ref()) {
+        return;
+    }
+    let renamed = bundle.with_file_name("Still.app");
+    if renamed.exists() || fs::rename(bundle, &renamed).is_err() {
+        return;
+    }
+    let relaunched = std::process::Command::new("/usr/bin/open")
+        .arg("-n")
+        .arg(&renamed)
+        .status()
+        .is_ok_and(|s| s.success());
+    if relaunched {
+        std::process::exit(0);
+    }
 }
 
 /// WebKit underlines misspellings only when the app's defaults turn on
@@ -166,12 +199,12 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let library = library.canonicalize()?;
     commands::library::allow_assets(app, &library);
     if let Err(e) = watch::start(app) {
-        eprintln!("Writer: couldn't watch the library: {e}");
+        eprintln!("Still: couldn't watch the library: {e}");
     }
 
     if first_launch {
         state.settings.save()?;
-        let welcome = library.join("Welcome to Writer.md");
+        let welcome = library.join("Welcome to Still.md");
         if !welcome.exists() {
             files::write_atomic(&welcome, WELCOME.as_bytes())?;
         }
@@ -182,7 +215,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         commands::library::open_launch_drops(app);
     } else {
         let restored = windows::restore(app);
-        // Files dropped on the Dock icon to launch Writer open as well.
+        // Files dropped on the Dock icon to launch Still open as well.
         let dropped = commands::library::open_launch_drops(app);
         if restored == 0 && !dropped {
             windows::open_window(app, WindowDoc::with_path(None, None))?;

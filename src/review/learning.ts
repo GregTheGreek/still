@@ -139,5 +139,5 @@ export function describeSuggestion(s: Suggestion): { question: string; what: str
 export function thresholdNote(t: Threshold): string | null {
   if (t.current <= t.base + 1e-9) return null;
   const name = REVIEWER_NAMES[t.reviewer as ReviewerId] ?? t.reviewer;
-  return `Writer shows fewer ${kindWords(t.kind)} comments from ${name} because you dismissed most of them.`;
+  return `Showing fewer ${kindWords(t.kind)} comments from ${name} because you dismissed most of them.`;
 }

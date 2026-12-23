@@ -55,5 +55,5 @@ export function insertImage(src: string, alt = ""): Command {
   };
 }
 
-/** File names Writer treats as images when they are dropped or pasted. */
+/** File names Still treats as images when they are dropped or pasted. */
 export const IMAGE_FILE = /\.(?:png|jpe?g|gif|webp|svg|heic|avif|bmp|tiff?)$/i;

@@ -140,7 +140,7 @@ function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCom
         const start = await commands.signInStart(kind);
         if (n !== attempt.current) return;
         setSignIn(start);
-        // Writer finishes by itself unless the page shows a code to paste.
+        // Still finishes by itself unless the page shows a code to paste.
         if (!(start.method === "browser" && start.paste)) void finish(n, "");
       } catch (e) {
         setError(errorMessage(e));
@@ -224,7 +224,7 @@ function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCom
               {copied ? "Copied" : "Copy"}
             </button>
           </p>
-          <p className="text-ink-faint">Waiting for you to approve it… Writer continues by itself.</p>
+          <p className="text-ink-faint">Waiting for you to approve it… Sign-in finishes by itself.</p>
         </div>
       )}
       {signIn?.method === "browser" &&
@@ -234,7 +234,7 @@ function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCom
             <input className={`${input} w-full`} value={code} onChange={(e) => setCode(e.target.value)} placeholder="Code" aria-label="Sign-in code" />
           </>
         ) : (
-          <p className="text-[12px]">Finish signing in to {who} in your browser. Writer continues by itself.</p>
+          <p className="text-[12px]">Finish signing in to {who} in your browser. Sign-in finishes by itself.</p>
         ))}
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] text-ink-faint">
@@ -275,7 +275,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
       setProblem(null);
     } catch (e) {
       setProviders([]);
-      setProblem(`Writer couldn't reach its AI service: ${errorMessage(e)}`);
+      setProblem(`Couldn't reach the AI service: ${errorMessage(e)}`);
     }
   }, [commands]);
   useEffect(() => void load(), [load]);
@@ -347,7 +347,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
 
   return (
     <div className="font-sans text-[13px] leading-[1.45] text-ink">
-      <Section title="AI" note="Off by default. With AI off, Writer makes no network requests.">
+      <Section title="AI" note="Off by default. With AI off, Still makes no network requests.">
         <Toggle
           label="Use AI"
           help={hasProvider ? "Turns on the reviewers, edits and research you choose below." : "Add a provider below first."}
@@ -358,7 +358,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
         {problem && <p className="text-[12px] text-[#b4532a]">{problem}</p>}
       </Section>
 
-      <Section title="Providers" note="Where Writer sends text for review. Only the passage under review and a little context are sent.">
+      <Section title="Providers" note="Where Still sends text for review. Only the passage under review and a little context are sent.">
         {providers?.map((p) => {
           const test = tests[p.id];
           return (
@@ -498,11 +498,11 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
         />
       </Section>
 
-      <Section title="Memory" note="What the AI knows about you and your work. Writer never shows a model anything that isn't listed here.">
+      <Section title="Memory" note="What the AI knows about you and your work. Still never shows a model anything that isn't listed here.">
         <Toggle label="Use memory in reviews" checked={ai.memory.enabled} onChange={(enabled) => onChange({ memory: { enabled } })} />
         <Toggle
           label="Learn from my decisions"
-          help="Comments you dismiss often become rarer, and Writer may ask to remember a preference."
+          help="Comments you dismiss often become rarer, and Still may ask to remember a preference."
           checked={ai.memory.learnFromDecisions}
           onChange={(learnFromDecisions) => onChange({ memory: { learnFromDecisions } })}
         />
@@ -533,7 +533,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
         {raised.map((t) => (
           <div key={`${t.reviewer}\t${t.kind}`} className="flex items-center gap-2 text-[12px]">
             <span className="flex-1 text-ink-faint">
-              Writer flags fewer {t.kind.replace(/[_-]+/g, " ")} comments from {REVIEWER_NAMES[t.reviewer as ReviewerId] ?? t.reviewer} because you dismissed most
+              Showing fewer {t.kind.replace(/[_-]+/g, " ")} comments from {REVIEWER_NAMES[t.reviewer as ReviewerId] ?? t.reviewer} because you dismissed most
               of them.
             </span>
             <button

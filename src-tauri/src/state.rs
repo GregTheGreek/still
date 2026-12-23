@@ -1,4 +1,4 @@
-//! State shared by Writer's file, library and window commands.
+//! State shared by Still's file, library and window commands.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};

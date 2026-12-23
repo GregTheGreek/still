@@ -162,7 +162,7 @@ export function DocumentTab(props: TabProps) {
     active: () => latest.current.active,
   });
 
-  // Changes made on disk, and renames and moves made through Writer.
+  // Changes made on disk, and renames and moves made through Still.
   useEffect(() => {
     const subs = [
       onDocumentChangedOnDisk(async (path) => {
@@ -261,7 +261,7 @@ export function DocumentTab(props: TabProps) {
           <BarButton onClick={() => void session.current?.saveAgain()}>Save it again</BarButton>
         </Bar>
       )}
-      {notice?.kind === "read-only" && <Bar text="This file isn't UTF-8 text, so Writer opened it read-only." />}
+      {notice?.kind === "read-only" && <Bar text="This file isn't UTF-8 text, so Still opened it read-only." />}
       {(notice?.kind === "error" || error) && (
         <Bar text={notice?.kind === "error" ? `Couldn't save: ${notice.message}` : error!}>
           {error && <BarButton onClick={() => setError(null)}>Dismiss</BarButton>}

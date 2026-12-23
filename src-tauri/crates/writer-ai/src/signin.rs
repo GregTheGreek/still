@@ -1,9 +1,9 @@
-//! Subscription sign-in inside Writer (section 13), through Nanocode's own
+//! Subscription sign-in inside Still (section 13), through Nanocode's own
 //! flows: Claude's browser sign-in (PKCE, finished by a short-lived
 //! listener on this Mac's loopback address) and ChatGPT's device code.
 //! Tokens live only in the Keychain, through the app's `SecretStore`: this
 //! module implements Nanocode's two subscription host traits over it.
-//! Writer never reads another app's sign-in.
+//! Still never reads another app's sign-in.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -29,7 +29,7 @@ use crate::ProviderKind;
 
 const CLAUDE_ACCOUNT: &str = "subscription:claude";
 const CHATGPT_ACCOUNT: &str = "subscription:chatgpt";
-/// How long Writer waits for the writer to finish in the browser.
+/// How long Still waits for the writer to finish in the browser.
 const WAIT: Duration = Duration::from_secs(5 * 60);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -42,7 +42,7 @@ const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 )]
 pub enum SignInStart {
     /// The browser opened at `url`. With `paste`, the page shows a code to
-    /// paste into Writer; otherwise Writer finishes by itself.
+    /// paste into Still; otherwise Still finishes by itself.
     Browser { url: String, paste: bool },
     /// Enter `user_code` at `verification_url`.
     DeviceCode {
@@ -76,7 +76,7 @@ impl Host {
         nanocode_tls::install_default_rustls_crypto_provider();
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
-            .user_agent("Writer (macOS writing app)")
+            .user_agent("Still (macOS writing app)")
             .build()
             .unwrap_or_default();
         Host { secrets, rt, http }
@@ -120,7 +120,7 @@ impl Host {
         Ok(Ok(next))
     }
 
-    /// Sends a request on Writer's runtime; Nanocode's executor isn't Tokio.
+    /// Sends a request on Still's runtime; Nanocode's executor isn't Tokio.
     async fn send(
         &self,
         request: reqwest::RequestBuilder,
@@ -312,7 +312,7 @@ async fn listen(listener: tokio::net::TcpListener, port: u16, done: oneshot::Sen
                 .await;
             continue;
         }
-        let body = "<!doctype html><meta charset=utf-8><title>Writer</title><body style=\"font:16px -apple-system,sans-serif;margin:4em auto;max-width:28em\"><p>You can close this tab and go back to Writer.</p>";
+        let body = "<!doctype html><meta charset=utf-8><title>Still</title><body style=\"font:16px -apple-system,sans-serif;margin:4em auto;max-width:28em\"><p>You can close this tab and go back to Still.</p>";
         let reply = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -365,7 +365,7 @@ impl SignIn {
             };
         }
         let sub = claude(self.secrets.clone(), self.rt.clone())?;
-        // A loopback listener lets Writer finish by itself; without one,
+        // A loopback listener lets Still finish by itself; without one,
         // the page shows a code to paste.
         let bound = self
             .rt
@@ -616,7 +616,7 @@ mod tests {
         ))
         .await
         .unwrap();
-        assert!(page.text().await.unwrap().contains("go back to Writer"));
+        assert!(page.text().await.unwrap().contains("go back to Still"));
         let (signin, result) = waiting.await.unwrap();
         assert_eq!(result.unwrap_err(), "Claude sign-in was cancelled.");
         assert!(!signin.signed_in(ProviderKind::ClaudeSubscription).await);

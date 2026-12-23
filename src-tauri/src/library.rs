@@ -645,7 +645,7 @@ mod tests {
     #[test]
     fn copy_library_refuses_collisions_and_nesting() {
         let root = tempdir("move");
-        let old = root.join("Writer");
+        let old = root.join("Still");
         fs::create_dir_all(old.join("sub")).unwrap();
         fs::write(old.join("sub/a.md"), "a").unwrap();
         assert!(copy_library(&old, &old.join("inner")).is_err());
@@ -655,7 +655,7 @@ mod tests {
             copy_library(&old, &taken),
             Err(CommandError::Exists(_))
         ));
-        let new = root.join("iCloud/Writer");
+        let new = root.join("iCloud/Still");
         copy_library(&old, &new).unwrap();
         assert_eq!(fs::read_to_string(new.join("sub/a.md")).unwrap(), "a");
     }

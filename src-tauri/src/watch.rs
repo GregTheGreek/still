@@ -3,7 +3,7 @@
 //! One recursive watcher covers both the open documents and the sidebar,
 //! since every document lives in the library. After a short pause in the
 //! events it tells the windows what changed, and moves a document's
-//! feedback file when the document was renamed outside Writer.
+//! feedback file when the document was renamed outside Still.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -69,7 +69,7 @@ fn collect(paths: &mut HashSet<PathBuf>, ev: notify::Result<notify::Event>) {
     }
 }
 
-/// True for paths Writer ignores: anything under a hidden folder or file,
+/// True for paths Still ignores: anything under a hidden folder or file,
 /// including the temporary files atomic saves write.
 fn hidden_under(root: &Path, path: &Path) -> bool {
     path.strip_prefix(root)
@@ -123,7 +123,7 @@ fn handle(
         }
     }
 
-    // Follow renames made outside Writer: a document with feedback vanished,
+    // Follow renames made outside Still: a document with feedback vanished,
     // and a new one appeared within five seconds holding at least half of
     // the feedback's quotes.
     let feedback_dir = state.feedback_dir();
@@ -148,7 +148,7 @@ fn handle(
         if let Some(i) = found {
             let (old, _) = recently_removed.remove(i);
             if let Err(e) = move_feedback(&feedback_dir, &old, new) {
-                eprintln!("Writer: couldn't move feedback for {}: {e}", new.display());
+                eprintln!("Still: couldn't move feedback for {}: {e}", new.display());
             }
         }
     }

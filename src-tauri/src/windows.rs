@@ -201,7 +201,7 @@ pub fn persist(app: &AppHandle) {
     if let Ok(text) = serde_json::to_vec_pretty(&docs) {
         let _ = fs::create_dir_all(&state.data_dir);
         if let Err(e) = write_atomic(&windows_file(&state), &text) {
-            eprintln!("Writer: couldn't save windows.json: {e}");
+            eprintln!("Still: couldn't save windows.json: {e}");
         }
     }
 }

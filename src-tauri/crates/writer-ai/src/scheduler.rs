@@ -405,7 +405,7 @@ impl Shared {
         self.emit_status();
     }
 
-    /// Builds a job's turn. For `citations`, Writer first fetches the cited
+    /// Builds a job's turn. For `citations`, Still first fetches the cited
     /// pages and checks quotations itself; sources it can't reach become
     /// cards without a model call.
     async fn turn(&self, job: &Job) -> Prepared {
@@ -645,10 +645,7 @@ impl Shared {
                 accepted.push(reviewers::Accepted {
                     anchored,
                     kind: "unreachable".into(),
-                    comment: format!(
-                        "Writer couldn't open the cited source ({}): {}.",
-                        u.url, u.reason
-                    ),
+                    comment: format!("Couldn't open the cited source ({}): {}.", u.url, u.reason),
                     confidence: 1.0,
                     sources: vec![],
                 });
@@ -656,7 +653,7 @@ impl Shared {
         }
         let cards = self.cards(job, accepted);
         if let Err(e) = self.ctx.feedback.add(&job.doc, &cards) {
-            eprintln!("Writer: couldn't save feedback: {e}");
+            eprintln!("Still: couldn't save feedback: {e}");
         }
         let s = self.ctx.settings();
         if job.reviewer.id == "claims"

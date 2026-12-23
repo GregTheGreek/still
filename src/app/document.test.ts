@@ -59,8 +59,8 @@ describe("DocumentSession", () => {
 
   it("renames an existing library file to its first line on open, but never a file outside the library", async () => {
     const { disk, backend, external } = fakeDisk();
-    external("/lib/Welcome to Writer.md", "test\n\nBody");
-    const s = new DocumentSession(backend, { path: "/lib/Welcome to Writer.md", autoName: false, folder: "/lib" }, () => {});
+    external("/lib/Welcome to Still.md", "test\n\nBody");
+    const s = new DocumentSession(backend, { path: "/lib/Welcome to Still.md", autoName: false, folder: "/lib" }, () => {});
     await s.load();
     expect(s.path).toBe("/lib/test.md");
     expect([...disk.keys()]).toEqual(["/lib/test.md"]);

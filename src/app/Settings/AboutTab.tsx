@@ -43,10 +43,10 @@ export function AboutTab({ settings, update, version }: TabProps) {
   return (
     <div>
       <div className="pb-4 text-center">
-        <p className="font-serif text-[22px]">Writer</p>
+        <p className="font-serif text-[22px]">Still</p>
         <p className="text-ink-faint">Version {version}</p>
       </div>
-      <Row label="Updates" hint="Writer contacts the network for updates only when you check or turn this on.">
+      <Row label="Updates" hint="Still contacts the network for updates only when you check or turn this on.">
         <Toggle
           label="Check for updates automatically"
           checked={settings.updates.automatic}
@@ -57,14 +57,14 @@ export function AboutTab({ settings, update, version }: TabProps) {
             Check Now
           </Button>
           {check.state === "checking" && <span className="text-ink-faint">Checking…</span>}
-          {check.state === "current" && <span className="text-ink-faint">Writer is up to date.</span>}
+          {check.state === "current" && <span className="text-ink-faint">You have the latest version.</span>}
           {check.state === "installing" && <span className="text-ink-faint">Installing…</span>}
-          {check.state === "installed" && <span>Installed. It takes effect the next time Writer opens.</span>}
+          {check.state === "installed" && <span>Installed. It takes effect the next time Still opens.</span>}
           {check.state === "failed" && <span className="text-ink-faint">{check.message}</span>}
         </div>
         {check.state === "found" && (
           <div className="mt-3 rounded-md bg-ink/5 p-3">
-            <p>Writer {check.info.version} is available.</p>
+            <p>Still {check.info.version} is available.</p>
             {check.info.notes && <p className="mt-1 whitespace-pre-wrap text-ink/70">{check.info.notes}</p>}
             <div className="mt-2">
               <Button onClick={() => void install()}>Install on Next Launch</Button>
@@ -74,7 +74,7 @@ export function AboutTab({ settings, update, version }: TabProps) {
       </Row>
       <Row label="License">
         <p className="pt-1 text-ink/80">
-          Writer is licensed under Apache-2.0. It includes code adapted from Textus (MIT) and the IBM
+          Still is licensed under Apache-2.0. It includes code adapted from Textus (MIT) and the IBM
           Plex fonts (SIL Open Font License 1.1).
         </p>
       </Row>
@@ -108,7 +108,7 @@ function Dependencies() {
   }, []);
   if (licenses === undefined) return null;
   if (licenses === null) {
-    return <p className="pt-1 text-ink-faint">The list is added when Writer is built.</p>;
+    return <p className="pt-1 text-ink-faint">The list is added when Still is built.</p>;
   }
   const all = [...licenses.npm, ...licenses.rust];
   const counts = new Map<string, number>();
@@ -120,7 +120,7 @@ function Dependencies() {
   return (
     <div className="pt-1 text-ink/80">
       <p>
-        Writer ships with {licenses.npm.length} JavaScript packages and {licenses.rust.length} Rust
+        Still ships with {licenses.npm.length} JavaScript packages and {licenses.rust.length} Rust
         crates from other authors:
       </p>
       {licenses.rustMissing && (

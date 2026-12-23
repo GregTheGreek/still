@@ -1,7 +1,7 @@
 use serde::ser::SerializeStruct;
 use serde::{Serialize, Serializer};
 
-/// The error every Writer command returns. The frontend receives it as
+/// The error every Still command returns. The frontend receives it as
 /// `{ kind, message }` (see `CommandError` in src/platform/commands.ts).
 #[derive(Debug)]
 pub enum CommandError {

@@ -13,7 +13,7 @@ export function onDocumentChangedOnDisk(cb: (path: string) => void): Promise<Unl
 }
 
 /**
- * A document was renamed or moved through Writer; `to` is null when it went
+ * A document was renamed or moved through Still; `to` is null when it went
  * to the Trash.
  */
 export function onDocumentMoved(
@@ -43,12 +43,12 @@ export function onMenuAction(cb: (action: string) => void): Promise<UnlistenFn> 
   return getCurrentWebviewWindow().listen<string>("menu-action", (e) => cb(e.payload));
 }
 
-/** Writer asked this window to show documents; read them with `windows.takeOpenRequests`. */
+/** Still asked this window to show documents; read them with `windows.takeOpenRequests`. */
 export function onOpenRequests(cb: () => void): Promise<UnlistenFn> {
   return getCurrentWebviewWindow().listen("open-requests", () => cb());
 }
 
-/** Writer is quitting: save, report the tabs, then call `windows.readyToQuit`. */
+/** Still is quitting: save, report the tabs, then call `windows.readyToQuit`. */
 export function onAppWillQuit(cb: () => void): Promise<UnlistenFn> {
   return listen("app-will-quit", () => cb());
 }

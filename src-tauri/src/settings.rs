@@ -17,7 +17,7 @@ use crate::files::write_atomic;
 pub struct Settings {
     file: PathBuf,
     value: Mutex<Value>,
-    /// True when there was no settings file at start: Writer's first launch.
+    /// True when there was no settings file at start: Still's first launch.
     pub first_launch: bool,
 }
 
@@ -30,7 +30,7 @@ pub fn defaults(home: &Path) -> Value {
             "theme": "system"
         },
         "find": { "matchCase": false, "wholeWord": false },
-        "library": { "folder": home.join("Writer").to_string_lossy() },
+        "library": { "folder": home.join("Still").to_string_lossy() },
         "updates": { "automatic": false }
     })
 }
@@ -137,7 +137,7 @@ mod tests {
         assert_eq!(base["writing"]["size"], 20);
         assert_eq!(base["writing"]["font"], "mono");
         assert_eq!(base["ai"]["enabled"], true);
-        assert_eq!(base["library"]["folder"], "/Users/greg/Writer");
+        assert_eq!(base["library"]["folder"], "/Users/greg/Still");
     }
 
     #[test]
@@ -154,6 +154,6 @@ mod tests {
         let again = Settings::load(&dir, Path::new("/home"));
         assert!(!again.first_launch);
         assert_eq!(again.get()["writing"]["theme"], "dark");
-        assert_eq!(again.library_folder(), PathBuf::from("/home/Writer"));
+        assert_eq!(again.library_folder(), PathBuf::from("/home/Still"));
     }
 }

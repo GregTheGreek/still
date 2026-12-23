@@ -1,6 +1,6 @@
 //! On-demand edits (section 12). A request goes to the on-demand model with
 //! the blocks it touches; the model answers with one `propose_edit` call
-//! naming blocks by id. Writer validates every edit in Rust, as Textus does
+//! naming blocks by id. Still validates every edit in Rust, as Textus does
 //! (`tools/edits.rs`): an unknown block or a `find` that isn't unique goes
 //! back to the model to correct. The answer is a `proposal` event, or
 //! `proposal_failed` with a reason in plain words.
@@ -221,7 +221,10 @@ impl ProposeEdit {
             );
         }
         if edits.iter().any(|e| e.after.trim().is_empty()) {
-            return Err("An edit leaves a block empty; Writer only rewrites blocks. Keep some text in each.".into());
+            return Err(
+                "An edit leaves a block empty; Still only rewrites blocks. Keep some text in each."
+                    .into(),
+            );
         }
         let note = args
             .note

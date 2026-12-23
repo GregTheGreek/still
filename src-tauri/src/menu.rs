@@ -77,8 +77,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let sep = || PredefinedMenuItem::separator(app);
     let ai = ai_enabled(app);
 
-    let writer = SubmenuBuilder::new(app, "Writer")
-        .item(&item(app, "about", "About Writer", None)?)
+    let writer = SubmenuBuilder::new(app, "Still")
+        .item(&item(app, "about", "About Still", None)?)
         .item(&sep()?)
         .item(&item(app, "settings", "Settings…", Some("CmdOrCtrl+,"))?)
         .item(&sep()?)
@@ -88,7 +88,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&PredefinedMenuItem::hide_others(app, None)?)
         .item(&PredefinedMenuItem::show_all(app, None)?)
         .item(&sep()?)
-        .item(&item(app, "quit", "Quit Writer", Some("CmdOrCtrl+Q"))?)
+        .item(&item(app, "quit", "Quit Still", Some("CmdOrCtrl+Q"))?)
         .build()?;
 
     let file = SubmenuBuilder::new(app, "File")
@@ -243,7 +243,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .build()?;
 
     let help = SubmenuBuilder::new(app, "Help")
-        .item(&item(app, "help", "Writer Help", None)?)
+        .item(&item(app, "help", "Still Help", None)?)
         .build()?;
 
     if !ai {
@@ -388,6 +388,6 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         }
     };
     if let Err(e) = result {
-        eprintln!("Writer: menu item {id} failed: {e}");
+        eprintln!("Still: menu item {id} failed: {e}");
     }
 }

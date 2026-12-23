@@ -45,7 +45,7 @@ function Ask({ initial, actions }: { initial: string; actions: ReviewActions }) 
       }}
     >
       <label className="block text-[12px] text-ink-faint" htmlFor="research-q">
-        What should Writer look into?
+        What should Still look into?
       </label>
       <textarea
         id="research-q"

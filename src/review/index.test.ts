@@ -7,7 +7,7 @@ import { testEditor } from "./test-editor";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const DOC = "/Users/greg/Writer/Essay.md";
+const DOC = "/Users/greg/Still/Essay.md";
 const TEXT = "# Essay\n\nSmokers are three times more likely to develop a chronic cough than other people.\n";
 
 let session: ReviewSession | null = null;

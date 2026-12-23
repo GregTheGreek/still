@@ -1,5 +1,5 @@
 //! The model interface the rest of the crate uses (section 7), and the
-//! router that sends each turn to Nanocode (`harness.rs`) or to Writer's
+//! router that sends each turn to Nanocode (`harness.rs`) or to Still's
 //! own Chat Completions client (`local_chat.rs`) by provider.
 
 use std::future::Future;
@@ -39,7 +39,7 @@ pub struct ModelRef {
 
 pub type ToolFuture<'a> = Pin<Box<dyn Future<Output = Result<Value, String>> + Send + 'a>>;
 
-/// One of Writer's tools for a turn. The harness registers it with
+/// One of Still's tools for a turn. The harness registers it with
 /// Nanocode; a scripted model calls it directly.
 pub trait TurnTool: Send + Sync {
     fn name(&self) -> &str;
@@ -50,7 +50,7 @@ pub trait TurnTool: Send + Sync {
     fn call(&self, args: Value) -> ToolFuture<'_>;
 }
 
-/// One short-lived agent: instructions, one prompt, Writer's tools.
+/// One short-lived agent: instructions, one prompt, Still's tools.
 #[derive(Clone)]
 pub struct ReviewTurn {
     pub provider: ProviderSetting,
@@ -91,7 +91,7 @@ impl std::fmt::Display for ModelError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Cancelled => f.write_str("Cancelled."),
-            Self::RateLimited(_) => f.write_str("The provider asked Writer to slow down."),
+            Self::RateLimited(_) => f.write_str("The provider asked Still to slow down."),
             Self::Offline(m) => write!(f, "Couldn't reach the provider: {m}"),
             Self::NotConfigured(m) | Self::Provider(m) => f.write_str(m),
         }
@@ -194,7 +194,7 @@ pub fn resolve(
         })
 }
 
-/// Whether Writer sends this model through its own Chat Completions
+/// Whether Still sends this model through its own Chat Completions
 /// client, which serves only turns without tools.
 pub fn uses_local_chat(provider: &ProviderSetting, model: &str) -> bool {
     match provider.kind {

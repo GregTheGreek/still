@@ -2,7 +2,7 @@
 // Copyright (c) 2026 CatVinci Studio and the Textus contributors. MIT License; see THIRD_PARTY_NOTICES.md.
 
 //! A block's sentences, split on Unicode's sentence boundaries (UAX #29).
-//! Writer splits the block's plain text, not its Markdown, so a quote in a
+//! Still splits the block's plain text, not its Markdown, so a quote in a
 //! sentence maps straight to editor positions (section 8).
 
 use regex::Regex;

@@ -10,7 +10,7 @@ import { parseWithTokens, serializeNode } from "./markdown";
  * top-level node the parser built is paired on open with the stretch of the
  * file it came from, keyed by the node object: ProseMirror keeps an untouched
  * node the same object across transactions. Textus pairs blocks with mdast
- * positions; Writer uses markdown-it's token line ranges.
+ * positions; Still uses markdown-it's token line ranges.
  */
 
 interface Stretch {

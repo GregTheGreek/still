@@ -1,4 +1,4 @@
-//! Writer's AI subsystem (ARCHITECTURE.md sections 7 to 13). No Tauri and no
+//! Still's AI subsystem (ARCHITECTURE.md sections 7 to 13). No Tauri and no
 //! UI: the app crate creates one `Ai` when AI is on and forwards commands.
 //!
 //! Types that cross to the frontend match `src/platform/commands.ts`:
@@ -387,7 +387,7 @@ pub struct Ai {
 
 impl Ai {
     /// Starts the AI subsystem with Nanocode and the local Chat Completions
-    /// client as its models. `rt` runs Writer's own network work (web tools,
+    /// client as its models. `rt` runs Still's own network work (web tools,
     /// the scheduler); Nanocode gets a thread of its own.
     pub fn start(
         dirs: AiDirs,
@@ -410,7 +410,7 @@ impl Ai {
         events: EventSink,
         rt: tokio::runtime::Handle,
     ) -> Result<Ai> {
-        // Writer's HTTP clients use rustls with Nanocode's crypto provider,
+        // Still's HTTP clients use rustls with Nanocode's crypto provider,
         // installed before the first client is built.
         nanocode_tls::install_default_rustls_crypto_provider();
         std::fs::create_dir_all(&dirs.data)?;

@@ -26,7 +26,7 @@ export function LibraryTab({ settings }: TabProps) {
     <div>
       <Row
         label="Library folder"
-        hint="Every document lives in this folder. Writer creates no files of its own in it."
+        hint="Every document lives in this folder. Still creates no files of its own in it."
       >
         <p className="break-all pt-1 font-mono text-[12px]">{folder}</p>
         <div className="mt-2 flex gap-2">

@@ -50,7 +50,7 @@ impl SecretStore for Keychain {
     }
 }
 
-/// Writer is a Mac app; elsewhere (CI on other systems) nothing is stored.
+/// Still is a Mac app; elsewhere (CI on other systems) nothing is stored.
 #[cfg(not(target_os = "macos"))]
 impl SecretStore for Keychain {
     fn get(&self, _: &str) -> Option<String> {
@@ -126,7 +126,7 @@ fn apply(app: &AppHandle) {
     );
     match started {
         Ok(ai) => *slot = Some((ai, library)),
-        Err(e) => eprintln!("Writer: couldn't start AI: {e}"),
+        Err(e) => eprintln!("Still: couldn't start AI: {e}"),
     }
 }
 
@@ -360,7 +360,7 @@ pub fn ai_add_provider(
 }
 
 /// Removes a provider and its key; for a subscription this is Sign out,
-/// which also deletes Writer's sign-in from the Keychain.
+/// which also deletes Still's sign-in from the Keychain.
 #[tauri::command]
 pub async fn ai_remove_provider(app: AppHandle, id: String) -> CmdResult<()> {
     let state = app.state::<AppState>();
@@ -402,7 +402,7 @@ fn open_in_browser(url: &str) {
         .status();
 }
 
-/// Starts a subscription sign-in in Writer and opens the browser: Claude's
+/// Starts a subscription sign-in in Still and opens the browser: Claude's
 /// sign-in page, or ChatGPT's page for entering the code shown in Settings.
 #[tauri::command]
 pub async fn ai_sign_in_start(app: AppHandle, kind: ProviderKind) -> CmdResult<SignInStart> {
@@ -482,7 +482,7 @@ pub fn ai_memory_list(state: State<'_, AppState>) -> Vec<MemoryInfo> {
     memory_store(&state).list()
 }
 
-/// Opens the memory's file in a Writer window, like any document.
+/// Opens the memory's file in a Still window, like any document.
 #[tauri::command]
 pub fn ai_memory_open(app: AppHandle, state: State<'_, AppState>, id: String) -> CmdResult<()> {
     let path = memory_store(&state).path(&id).map_err(invalid)?;

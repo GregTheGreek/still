@@ -123,7 +123,7 @@ impl TypedHandler<Delegate, serde_json::Error> for DelegateTask {
 }
 
 /// Refuses the Claude harness's built-in WebSearch and WebFetch, which it adds to every
-/// direct-tools agent; Writer's own budgeted web tools replace them.
+/// direct-tools agent; Still's own budgeted web tools replace them.
 struct DenyBuiltinWeb;
 
 impl nanocode::claude::ClaudeToolHooks for DenyBuiltinWeb {

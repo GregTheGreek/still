@@ -1,7 +1,7 @@
 // Adapted from Textus (https://github.com/CatVinci-Studio/Textus), src-tauri/crates/ai/src/rules/mod.rs, commit e25b701.
 // Copyright (c) 2026 CatVinci Studio and the Textus contributors. MIT License; see THIRD_PARTY_NOTICES.md.
 
-//! Writer's Style check (ARCHITECTURE.md section 4): deterministic English
+//! Still's Style check (ARCHITECTURE.md section 4): deterministic English
 //! rules that underline filler words, redundant phrases, doubled words and
 //! wordy phrases with a plainer alternative. It never changes the text and
 //! makes no network calls.

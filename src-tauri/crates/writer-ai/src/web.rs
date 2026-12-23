@@ -1,7 +1,7 @@
 // Adapted from Textus (https://github.com/CatVinci-Studio/Textus), src-tauri/crates/ai/src/web/{search,fetch,scholar,sources}.rs, commit e25b701.
 // Copyright (c) 2026 CatVinci Studio and the Textus contributors. MIT License; see THIRD_PARTY_NOTICES.md.
 
-//! Writer's web tools (section 10): `search_web` through the service the
+//! Still's web tools (section 10): `search_web` through the service the
 //! writer chose, `search_papers` through OpenAlex and arXiv, `fetch_page`
 //! for public pages only, and `check_quote`. Every source a turn sees gets a
 //! number in its source book, and a budget caps the calls.
@@ -106,7 +106,7 @@ async fn pinned_client(url: &reqwest::Url) -> Result<reqwest::Client, String> {
         .timeout(Duration::from_secs(30))
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
-        .user_agent("Writer (macOS writing app)");
+        .user_agent("Still (macOS writing app)");
     let literal: Option<IpAddr> = host
         .trim_start_matches('[')
         .trim_end_matches(']')
@@ -471,7 +471,7 @@ impl Web {
             http: reqwest::Client::builder()
                 .connect_timeout(Duration::from_secs(10))
                 .timeout(Duration::from_secs(30))
-                .user_agent("Writer (macOS writing app)")
+                .user_agent("Still (macOS writing app)")
                 .build()
                 .unwrap_or_default(),
             searches: Mutex::new(HashMap::new()),
@@ -937,7 +937,7 @@ static BARE_URL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://[^\s)\
 static QUOTE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#""([^"]{8,})"|“([^”]{8,})”"#).unwrap());
 
-/// A cited source Writer couldn't open: a card with no model call.
+/// A cited source Still couldn't open: a card with no model call.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Unreachable {
     pub sentence: String,
@@ -951,7 +951,7 @@ pub struct Report {
     pub unreachable: Vec<Unreachable>,
 }
 
-/// Writer's own checks before the `citations` model turn: each cited
+/// Still's own checks before the `citations` model turn: each cited
 /// address fetched, each quotation checked against the sources of its
 /// sentence.
 pub async fn citation_report(web: &TurnWeb, markdown: &str, sentences: &[Sentence]) -> Report {
@@ -1016,7 +1016,7 @@ pub async fn citation_report(web: &TurnWeb, markdown: &str, sentences: &[Sentenc
     let text = if lines.is_empty() {
         String::new()
     } else {
-        format!("Writer's checks of the citations:\n{}", lines.join("\n"))
+        format!("Still's checks of the citations:\n{}", lines.join("\n"))
     };
     Report { text, unreachable }
 }

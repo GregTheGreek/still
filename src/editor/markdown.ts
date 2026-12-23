@@ -288,7 +288,7 @@ function fenceFor(text: string) {
   return "`".repeat(longest + 1);
 }
 
-/** Writer's house style for blocks the writer edited. */
+/** Still's house style for blocks the writer edited. */
 export const serializer = new MarkdownSerializer(
   {
     blockquote(state, node) {

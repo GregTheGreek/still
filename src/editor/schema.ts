@@ -1,7 +1,7 @@
 import { Schema, type MarkSpec, type NodeSpec } from "prosemirror-model";
 
 /**
- * Writer's document model (ARCHITECTURE.md §4): prosemirror-markdown's schema,
+ * Still's document model (ARCHITECTURE.md §4): prosemirror-markdown's schema,
  * with the attributes that let a file's own spelling survive (list bullets,
  * emphasis delimiters, rule markup), task items, and `source_block` for every
  * block-level construct the editor shows as source.

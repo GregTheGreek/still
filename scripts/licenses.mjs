@@ -1,5 +1,5 @@
 // Writes dist/licenses.json: every npm package and Rust crate bundled into
-// Writer, with its license (ARCHITECTURE.md section 16). Settings › About
+// Still, with its license (ARCHITECTURE.md section 16). Settings › About
 // shows the list. Runs after `vite build`.
 //
 // The Rust list needs `cargo`. Without it the script warns and writes an
@@ -79,7 +79,7 @@ for (const target of ["aarch64-apple-darwin", "x86_64-apple-darwin"]) {
   }
   for (const id of seen) {
     const p = packages.get(id);
-    if (p.source === null) continue; // Writer's own crates
+    if (p.source === null) continue; // Still's own crates
     rust.set(`${p.name}@${p.version}`, {
       name: p.name,
       version: p.version,

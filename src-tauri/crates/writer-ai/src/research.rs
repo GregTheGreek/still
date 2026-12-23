@@ -69,7 +69,7 @@ pub struct Question {
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Grounding {
-    /// Against a page Writer read.
+    /// Against a page Still read.
     Read,
     /// Against a search result's snippet or a paper's abstract.
     Snippet,
@@ -346,7 +346,7 @@ impl Run {
             &self.file,
             &serde_json::to_vec_pretty(&*d).unwrap_or_default(),
         ) {
-            eprintln!("Writer: couldn't save research: {e}");
+            eprintln!("Still: couldn't save research: {e}");
         }
         self.ctx.emit(AiEvent::Research { dossier: d.clone() });
     }

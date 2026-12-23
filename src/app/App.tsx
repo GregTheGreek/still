@@ -15,7 +15,7 @@ export function App() {
 
   if (!state) return <div className="h-screen bg-paper" data-tauri-drag-region />;
   if ("error" in state) {
-    return <p className="p-16 font-sans text-[13px] text-ink">Writer couldn't open this window: {state.error}</p>;
+    return <p className="p-16 font-sans text-[13px] text-ink">This window couldn't open: {state.error}</p>;
   }
   if (state.init.kind === "settings") {
     return <SettingsWindow initialSettings={state.settings} tab={state.init.tab} version={state.init.version} />;

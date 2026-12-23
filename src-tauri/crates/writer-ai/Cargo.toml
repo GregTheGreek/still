@@ -1,7 +1,7 @@
 [package]
 name = "writer-ai"
 version = "0.1.0"
-description = "Writer's AI subsystem: reviewers, scheduler, tools, memory and the Nanocode harness"
+description = "Still's AI subsystem: reviewers, scheduler, tools, memory and the Nanocode harness"
 license = "Apache-2.0"
 edition = "2021"
 rust-version = "1.97"

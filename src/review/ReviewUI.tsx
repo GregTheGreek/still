@@ -62,7 +62,7 @@ export function ReviewUI({ store, actions, view, column }: { store: ReviewStore;
             <div className={`${card} review-panel-enter right-4 bottom-10 w-[300px] p-3`} role="dialog" aria-label={s.suggestion.question}>
               <p className="font-medium">{s.suggestion.question}</p>
               <p className="mt-1 text-ink-faint">{s.suggestion.what}</p>
-              <p className="mt-1 text-[12px] text-ink-faint">Writer will remember: “{s.suggestion.rule}”</p>
+              <p className="mt-1 text-[12px] text-ink-faint">Saved to memory as: “{s.suggestion.rule}”</p>
               <div className="mt-2 flex justify-end gap-1">
                 <button
                   type="button"

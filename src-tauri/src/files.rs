@@ -1,6 +1,6 @@
 //! Reading and writing single documents: atomic saves, conflict detection,
 //! names taken from a document's first line, and the feedback file that
-//! follows a document when Writer renames or moves it (ARCHITECTURE.md
+//! follows a document when Still renames or moves it (ARCHITECTURE.md
 //! sections 5 and 9).
 
 use std::fs;
@@ -13,7 +13,7 @@ use serde::Serialize;
 
 use crate::error::{CmdResult, CommandError};
 
-/// File extensions the library shows and Writer opens.
+/// File extensions the library shows and Still opens.
 pub const DOCUMENT_EXTENSIONS: [&str; 3] = ["md", "markdown", "txt"];
 
 const MAX_NAME_CHARS: usize = 60;
@@ -311,7 +311,7 @@ pub fn move_feedback(feedback_dir: &Path, from: &Path, to: &Path) -> std::io::Re
 }
 
 /// The quotes of a feedback file, used to recognise a document renamed
-/// outside Writer.
+/// outside Still.
 pub fn feedback_quotes(feedback_dir: &Path, doc: &Path) -> Vec<String> {
     let Ok(text) = fs::read_to_string(feedback_path(feedback_dir, doc)) else {
         return Vec::new();

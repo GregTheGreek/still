@@ -234,7 +234,7 @@ export class DocumentSession {
     await this.save();
   }
 
-  /** Writer renamed or moved the file. `to` is null when it went to the Trash. */
+  /** Still renamed or moved the file. `to` is null when it went to the Trash. */
   moved(to: string | null) {
     if (to === null) {
       this.notice = { kind: "deleted" };

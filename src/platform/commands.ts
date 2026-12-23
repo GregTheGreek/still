@@ -182,7 +182,7 @@ export const settings = {
   get: () => invoke<Settings>("get_settings"),
   /** Merges `patch`, saves, and broadcasts `settings-changed`. */
   set: (patch: SettingsPatch) => invoke<Settings>("set_settings", { patch }),
-  /** Null when Writer is up to date. */
+  /** Null when Still is up to date. */
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
   /** Installs the update the last check found; it takes effect on the next launch. */
   installUpdate: () => invoke<void>("install_update"),
@@ -200,7 +200,7 @@ export const windows = {
    */
   open: (path: string | null, folder: string | null = null, newWindow = false) =>
     invoke<void>("open_window", { path, folder, newWindow }),
-  /** Documents Writer asked this window to show; see the `open-requests` event. */
+  /** Documents Still asked this window to show; see the `open-requests` event. */
   takeOpenRequests: () => invoke<string[]>("take_open_requests"),
   /** Shows or hides the traffic lights, which follow the tab bar. */
   setChrome: (visible: boolean) => invoke<void>("set_window_chrome", { visible }),
@@ -441,7 +441,7 @@ export interface NewProvider {
 
 export type SignInStart =
   | { method: "device_code"; verificationUrl: string; userCode: string }
-  /** The browser opened at `url`; with `paste`, its page shows a code to paste into Writer, otherwise Writer finishes by itself. */
+  /** The browser opened at `url`; with `paste`, its page shows a code to paste into Still, otherwise Still finishes by itself. */
   | { method: "browser"; url: string; paste: boolean };
 
 export type MemoryKind = "requirement" | "preference" | "style" | "project";

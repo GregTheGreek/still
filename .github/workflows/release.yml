@@ -1,7 +1,7 @@
 name: Release
 
-# Pushing a tag such as v0.2.0 builds Writer for Apple Silicon and publishes a
-# GitHub release with the DMG and the updater files (Writer.app.tar.gz, its
+# Pushing a tag such as v0.2.0 builds Still for Apple Silicon and publishes a
+# GitHub release with the DMG and the updater files (Still.app.tar.gz, its
 # signature and latest.json). Installed copies that have updates turned on
 # find it through latest.json (ARCHITECTURE.md section 6).
 
@@ -44,9 +44,9 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: Writer __VERSION__
+          releaseName: Still __VERSION__
           releaseBody: |
-            For Macs with Apple silicon, macOS 13 or later. Download the DMG and drag Writer to Applications.
+            For Macs with Apple silicon, macOS 13 or later. Download the DMG and drag Still to Applications.
 
-            This build isn't signed by Apple, so the first time you open it macOS refuses. Open System Settings › Privacy & Security, scroll down and choose **Open Anyway** next to Writer. Updates installed from Settings › About don't ask again.
+            This build isn't signed by Apple, so the first time you open it macOS refuses. Open System Settings › Privacy & Security, scroll down and choose **Open Anyway** next to Still. Updates installed from Settings › About don't ask again.
           args: --config '{"bundle":{"createUpdaterArtifacts":true}}'

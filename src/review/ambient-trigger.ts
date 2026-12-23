@@ -1,7 +1,7 @@
 // The timing pattern (debounce per pause, a check before acting, a 30-second
 // backoff after failures) follows Textus's grammar-check-plugin.ts and
 // debounced-task.ts (https://github.com/CatVinci-Studio/Textus, commit e25b701);
-// the code is Writer's own.
+// the code is Still's own.
 
 /** Decides when a block has settled and hands it to the scheduler
  *  (ARCHITECTURE.md, section 8). No network here: `submit` is `ai_submit`. */

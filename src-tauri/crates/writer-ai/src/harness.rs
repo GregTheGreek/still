@@ -2,8 +2,8 @@
 //!
 //! Nanocode runs on its own executor on a dedicated thread; the rest of the
 //! crate talks to it over Tokio channels. Each turn is a short-lived agent
-//! with only Writer's tools, prompted once and dropped. Nanocode's
-//! durability is its in-memory store, and its home is Writer's `nanocode/`
+//! with only Still's tools, prompted once and dropped. Nanocode's
+//! durability is its in-memory store, and its home is Still's `nanocode/`
 //! folder, so nothing it keeps outlives a turn or lands elsewhere.
 
 use std::collections::HashMap;
@@ -67,14 +67,14 @@ pub fn models(kind: ProviderKind) -> Vec<String> {
 struct Job {
     turn: ReviewTurn,
     key: Option<String>,
-    /// For subscription providers, whose tokens Writer keeps in the Keychain.
+    /// For subscription providers, whose tokens Still keeps in the Keychain.
     secrets: Arc<dyn SecretStore>,
     rt: tokio::runtime::Handle,
     cancel: CancelToken,
     reply: oneshot::Sender<Result<ReviewOutput, ModelError>>,
 }
 
-/// Writer's tools for each live session, by session id; each agent's tool
+/// Still's tools for each live session, by session id; each agent's tool
 /// set is built from here when Nanocode creates it.
 type Sessions = Arc<Mutex<HashMap<String, Vec<Arc<dyn TurnTool>>>>>;
 
@@ -116,10 +116,10 @@ impl Harness {
             cancel,
             reply,
         })
-        .map_err(|_| ModelError::Provider("Writer's AI thread has stopped.".into()))?;
+        .map_err(|_| ModelError::Provider("Still's AI thread has stopped.".into()))?;
         answer.await.unwrap_or_else(|_| {
             Err(ModelError::Provider(
-                "Writer's AI thread restarted during this request.".into(),
+                "Still's AI thread restarted during this request.".into(),
             ))
         })
     }
@@ -136,7 +136,7 @@ fn start(home: PathBuf) -> mpsc::UnboundedSender<Job> {
         .spawn(move || loop {
             match catch_unwind(AssertUnwindSafe(|| run(&mut rx, &home))) {
                 Ok(()) => break,
-                Err(_) => eprintln!("Writer: the AI thread panicked; starting it again"),
+                Err(_) => eprintln!("Still: the AI thread panicked; starting it again"),
             }
         })
         .expect("start the AI thread");
@@ -150,7 +150,7 @@ fn run(rx: &mut mpsc::UnboundedReceiver<Job>, home: &Path) {
     {
         Ok(e) => e,
         Err(e) => {
-            eprintln!("Writer: couldn't start Nanocode's executor: {e}");
+            eprintln!("Still: couldn't start Nanocode's executor: {e}");
             return;
         }
     };
@@ -197,7 +197,7 @@ fn fingerprint(job: &Job) -> String {
 }
 
 /// Refuses the Claude harness's built-in WebSearch and WebFetch, which it
-/// offers every direct-tools agent; Writer's own budgeted tools replace them.
+/// offers every direct-tools agent; Still's own budgeted tools replace them.
 struct DenyBuiltinWeb;
 
 impl nanocode::claude::ClaudeToolHooks for DenyBuiltinWeb {
@@ -210,7 +210,7 @@ impl nanocode::claude::ClaudeToolHooks for DenyBuiltinWeb {
     {
         let decision = if matches!(name, "WebSearch" | "WebFetch") {
             nanocode::claude::ClaudeToolDecision::Deny(format!(
-                "{name} is not available; use only the tools Writer listed."
+                "{name} is not available; use only the tools Still listed."
             ))
         } else {
             nanocode::claude::ClaudeToolDecision::Allow
@@ -282,7 +282,7 @@ async fn build(job: &Job, sessions: &Sessions, home: &Path) -> Result<Nanocode, 
                 key,
             )))
         }
-        // Writer's own sign-in (signin.rs); behind the subscription switch.
+        // Still's own sign-in (signin.rs); behind the subscription switch.
         ProviderKind::ClaudeSubscription => {
             let sub = crate::signin::claude(job.secrets.clone(), job.rt.clone())
                 .map_err(ModelError::Provider)?;
