@@ -69,6 +69,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const folderRef = useRef(folder);
   folderRef.current = folder;
   const [pinned, setPinned] = useState(false);
+  const [outline, setOutline] = useState(false);
   const [sidebarBusy, setSidebarBusy] = useState(false);
   const [focusSearch, setFocusSearch] = useState(0);
   const [request, setRequest] = useState<SidebarProps["request"]>(null);
@@ -261,6 +262,8 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           return void h?.save().then(report);
         case "toggle-library":
           return setPinned((v) => !v);
+        case "toggle-outline":
+          return setOutline((v) => !v);
         case "search-library":
           flashSidebar();
           return setFocusSearch((n) => n + 1);
@@ -331,6 +334,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       void windows
         .setMenuChecks({
           "toggle-library": pinned,
+          "toggle-outline": outline,
           "focus-mode": !!m?.focus,
           "typewriter-mode": !!m?.typewriter,
           "style-check": !!m?.styleCheck,
@@ -340,7 +344,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     if (document.hasFocus()) sync();
     window.addEventListener("focus", sync);
     return () => window.removeEventListener("focus", sync);
-  }, [pinned, modesVersion, activeId, settings]);
+  }, [pinned, outline, modesVersion, activeId, settings]);
 
   // Theme, applied to the whole window.
   useEffect(() => {
@@ -409,6 +413,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           settings={settings}
           active={t.id === activeId}
           typing={typing}
+          outline={outline}
           untitledKey={`untitled:${LABEL}:${t.id}`}
           onState={onTabState}
           onTyping={onTyping}

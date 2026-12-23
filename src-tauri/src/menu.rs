@@ -169,12 +169,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         )?)
         .build()?;
 
-    let mut view = SubmenuBuilder::new(app, "View").item(&check(
-        app,
-        "toggle-library",
-        "Library",
-        Some(LIBRARY_KEY),
-    )?);
+    let mut view = SubmenuBuilder::new(app, "View")
+        .item(&check(app, "toggle-library", "Library", Some(LIBRARY_KEY))?)
+        .item(&check(
+            app,
+            "toggle-outline",
+            "Outline",
+            Some("CmdOrCtrl+Alt+O"),
+        )?);
     if ai {
         view = view.item(&item(
             app,

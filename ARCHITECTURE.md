@@ -52,10 +52,11 @@ A window holds one or more documents as tabs. What shows is a single column of t
 
 Formatting appears as it is typed. Typing `## ` at the start of a line turns the line into a heading; typing `**word**` makes the word bold; `- ` starts a list; `> ` starts a quote. The Markdown markers disappear once they take effect. Headings show a faint `#` hanging in the left margin so the writer can still see the level, as iA Writer does. Writing raw Markdown is not a goal, but anything typed as Markdown works and anything in the file survives a save.
 
-Three panels are hidden by default:
+Four panels are hidden by default:
 
 - **The library sidebar** on the left lists the library's folders and documents, newest first, with a search field. It slides in over the text, without moving the column, when the pointer rests within about 12 px of the window's left edge for 150 ms (so crossing the edge on the way to the Dock doesn't open it), and slides away a second after the pointer leaves, unless its search field has focus or a move is in progress. ⌘⇧L (View › Library) pins it open beside the text, or unpins it; the menu's checkmark shows the pinned state.
 - **The formatting bar** at the bottom slides up when the pointer nears the bottom edge, with buttons for the Format menu's commands.
+- **The outline** (View › Outline, ⌥⌘O) lists the document's headings in a narrow column left of the text, indented by level, with the section holding the caret marked. Clicking a heading puts the caret at its start and scrolls it to the top of the window. It stays off until the writer turns it on, takes its own room beside the text instead of covering it, and fades while the writer types.
 - **The margin** on the right shows AI feedback cards when AI is on and there is feedback. It doesn't appear otherwise.
 
 **Find** (Edit › Find, ⌘F) opens a small panel in the window's top-right corner that searches the open document as the writer types, highlighting every match; ⌘G and ⇧⌘G step through them, and Escape closes it, leaving the match selected. ⌥⌘F adds a replace field with Replace and All; Replace All is one undo step. Matching ignores case unless the panel's Aa toggle is on, finds text inside words unless its Whole Word toggle is on, and always treats straight and curly quotes alike. Both toggles are saved in settings, so every tab and the next launch share them. A selection on one line becomes the query when ⌘F opens the panel. The panel fades like the rest of the chrome while the writer types in the document. ⌘E is Code here, not the Mac's usual Use Selection for Find.
@@ -197,6 +198,7 @@ A file opened and saved without changes is therefore byte-identical, and an edit
 | Tab, ⇧Tab in a list | Indent, outdent |
 | ⌘Z, ⌘⇧Z | Undo, redo (`prosemirror-history`, grouped by 500 ms pauses) |
 | ⌘⇧F, ⌘⇧T | Focus mode, typewriter mode |
+| ⌥⌘O | Show or hide the outline |
 | ⌘T, ⌘W | New tab, close tab (section 6) |
 | ⌃1 to ⌃8, ⌃9, ⌃Tab, ⌃⇧Tab | Tab 1 to 8, last tab, next and previous tab (section 6) |
 | ⌘-click on a link | Open it in the default browser |

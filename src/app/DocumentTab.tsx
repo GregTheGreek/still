@@ -18,8 +18,9 @@ import { onDocumentChangedOnDisk, onDocumentMoved } from "../platform/events";
 import { DocumentSession, type DocState } from "./document";
 import { FindBar, type FindAction, type FindRequest } from "./FindBar";
 import { FormatBar } from "./FormatBar";
+import { Outline } from "./Outline";
 import { StatusLine, count } from "./StatusLine";
-import { createEditor, type Editor } from "../editor/editor-handle";
+import { createEditor, type Editor, type OutlineItem } from "../editor/editor-handle";
 import type { Modes } from "../editor/modes";
 import { useReview } from "./useReview";
 
@@ -52,6 +53,8 @@ export interface TabProps {
   settings: Settings;
   active: boolean;
   typing: boolean;
+  /** Whether the outline shows beside the text (View › Outline). */
+  outline: boolean;
   /** The AI feedback key before the first save: "untitled:<window label>:<tab id>". */
   untitledKey: string;
   onState(id: number, state: DocState): void;
@@ -69,16 +72,32 @@ export function DocumentTab(props: TabProps) {
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [findRequest, setFindRequest] = useState<FindRequest | null>(null);
+  const [outline, setOutline] = useState<{ items: OutlineItem[]; current: number }>({ items: [], current: -1 });
   const session = useRef<DocumentSession | null>(null);
   const surface = useRef<Editor | null>(null);
   const mount = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   latest.current = props;
 
+  const updateOutline = useCallback(() => {
+    const ed = surface.current;
+    if (!ed || ed.view.isDestroyed || !latest.current.outline) return;
+    const items = ed.outline();
+    const caret = ed.caret();
+    let current = -1;
+    while (current + 1 < items.length && items[current + 1].pos < caret) current++;
+    setOutline((o) => (o.items === items && o.current === current ? o : { items, current }));
+  }, []);
+
   const updateCounts = useCallback(() => {
     const stats = surface.current?.stats();
     if (stats) setCounts({ counts: { words: stats.words, characters: stats.characters }, selection: stats.selection });
-  }, []);
+    updateOutline();
+  }, [updateOutline]);
+
+  useEffect(() => {
+    if (props.outline && editor) updateOutline();
+  }, [props.outline, editor, updateOutline]);
 
   // Create the session and the editor once.
   useEffect(() => {
@@ -267,12 +286,22 @@ export function DocumentTab(props: TabProps) {
           {error && <BarButton onClick={() => setError(null)}>Dismiss</BarButton>}
         </Bar>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div
-          ref={mount}
-          style={{ maxWidth: WIDTHS[w.width], fontSize: w.size }}
-          className={`mx-auto min-h-full px-6 pb-32 pt-12 leading-[1.6] ${FONTS[w.font]}`}
-        />
+      <div className="flex min-h-0 flex-1">
+        {props.outline && (
+          <Outline
+            items={outline.items}
+            current={outline.current}
+            typing={props.typing}
+            onJump={(pos) => surface.current?.jumpTo(pos)}
+          />
+        )}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div
+            ref={mount}
+            style={{ maxWidth: WIDTHS[w.width], fontSize: w.size }}
+            className={`mx-auto min-h-full px-6 pb-32 pt-12 leading-[1.6] ${FONTS[w.font]}`}
+          />
+        </div>
       </div>
       <FormatBar editor={editor} typing={props.typing}>
         <StatusLine counts={counts.counts} selection={counts.selection} hidden={props.typing} note={null} />

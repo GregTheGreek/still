@@ -80,8 +80,19 @@ export interface Editor extends EditorHandle {
   redo(): boolean;
   /** Inserts an image at the caret; `src` is relative to the document's folder. */
   insertImage(src: string, alt?: string): void;
+  /** The document's top-level headings that have text, in order (View › Outline). */
+  outline(): OutlineItem[];
+  /** Puts the caret at the start of the heading at `pos` and scrolls it to the top. */
+  jumpTo(pos: number): void;
   focus(): void;
   destroy(): void;
+}
+
+export interface OutlineItem {
+  level: number;
+  text: string;
+  /** The heading's ProseMirror position, for `jumpTo`. */
+  pos: number;
 }
 
 /** How soon after a key a change still counts as typed: input reaches the
@@ -126,7 +137,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
   const changeListeners = new Set<(tr: Transaction) => void>();
   const idleListeners = new Set<{ ms: number; cb: () => void; timer: ReturnType<typeof setTimeout> | null }>();
   // Markdown and blocks are computed once per document.
-  let cache: { doc: Node; markdown?: string; blocks?: Block[] } | null = null;
+  let cache: { doc: Node; markdown?: string; blocks?: Block[]; outline?: OutlineItem[] } | null = null;
   const cached = () => (cache?.doc === view.state.doc ? cache : (cache = { doc: view.state.doc }));
 
   const stateFor = (doc: Node, caret: number) => {
@@ -260,6 +271,23 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     insertImage(src, alt) {
       insertImage(src, alt)(view.state, view.dispatch);
       view.focus();
+    },
+    outline() {
+      const c = cached();
+      if (c.outline) return c.outline;
+      const items: OutlineItem[] = [];
+      c.doc.forEach((node, pos) => {
+        const text = node.textContent.trim();
+        if (node.type.name === "heading" && text) items.push({ level: node.attrs.level as number, text, pos });
+      });
+      return (c.outline = items);
+    },
+    jumpTo(pos) {
+      // Focus first: WebKit scrolls back to the old caret when the editor takes focus.
+      view.focus();
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, pos + 1)));
+      // Typewriter mode has already put the caret line at its own height.
+      if (!modes.typewriter) (view.nodeDOM(pos) as HTMLElement | null)?.scrollIntoView({ block: "start" });
     },
     focus: () => view.focus(),
     destroy() {

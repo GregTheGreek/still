@@ -533,3 +533,19 @@ describe("find and replace", () => {
     expect(document.querySelectorAll(".find-match")).toHaveLength(0);
   });
 });
+
+describe("outline", () => {
+  it("lists top-level headings with text, and jumps the caret into one", () => {
+    open("Intro.\n\n## Early days\n\nText.\n\n#\n\n> # Quoted\n\n# Later, *much* later\n\n### Detail\n");
+    const items = editor.outline();
+    expect(items.map((h) => [h.level, h.text])).toEqual([
+      [2, "Early days"],
+      [1, "Later, much later"],
+      [3, "Detail"],
+    ]);
+    editor.jumpTo(items[1].pos);
+    const { $head } = editor.view.state.selection;
+    expect($head.parent.textContent).toBe("Later, much later");
+    expect($head.parentOffset).toBe(0);
+  });
+});

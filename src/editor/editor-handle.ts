@@ -1,7 +1,7 @@
 import type { Plugin, Transaction } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
 
-export { createEditor, type Editor, type EditorOptions } from "./editor";
+export { createEditor, type Editor, type EditorOptions, type OutlineItem } from "./editor";
 export { IMAGE_FILE } from "./images";
 export type { StyleFinding } from "./style-check";
 
