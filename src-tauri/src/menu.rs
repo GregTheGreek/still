@@ -44,11 +44,39 @@ fn check<R: Runtime>(
     b.build(app)
 }
 
-/// Sets the checkmarks of the View menu's check items, by id.
+/// View › Highlighted Words: what Syntax Highlight colors, saved in settings.
+fn highlighted_words<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
+    let mut sub = SubmenuBuilder::new(app, "Highlighted Words");
+    for (part, text) in [
+        ("adjectives", "Adjectives"),
+        ("nouns", "Nouns"),
+        ("adverbs", "Adverbs"),
+        ("verbs", "Verbs"),
+        ("conjunctions", "Conjunctions"),
+    ] {
+        sub = sub.item(&check(app, &format!("syntax-part:{part}"), text, None)?);
+    }
+    sub.separator()
+        .item(&check(
+            app,
+            "syntax-part:repetition",
+            "Repeated Words",
+            None,
+        )?)
+        .build()
+}
+
+/// Sets the checkmarks of the menu's check items, by id, one submenu deep.
 pub fn set_checks(app: &AppHandle, checks: &std::collections::HashMap<String, bool>) {
     let Some(menu) = app.menu() else { return };
     let Ok(items) = menu.items() else { return };
-    for sub in items.iter().filter_map(|i| i.as_submenu()) {
+    let subs = items.iter().filter_map(|i| i.as_submenu().cloned());
+    let nested: Vec<Submenu<Wry>> = subs
+        .clone()
+        .flat_map(|s| s.items().unwrap_or_default())
+        .filter_map(|i| i.as_submenu().cloned())
+        .collect();
+    for sub in subs.chain(nested) {
         for (id, on) in checks {
             if let Some(c) = sub
                 .get(id.as_str())
@@ -208,6 +236,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             Some("CmdOrCtrl+Shift+T"),
         )?)
         .item(&check(app, "style-check", "Style Check", None)?)
+        .item(&check(
+            app,
+            "syntax-highlight",
+            "Syntax Highlight",
+            Some("CmdOrCtrl+Shift+H"),
+        )?)
+        .item(&highlighted_words(app)?)
         .item(&sep()?)
         .item(&item(
             app,

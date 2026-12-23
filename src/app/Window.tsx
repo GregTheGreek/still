@@ -14,11 +14,12 @@ import {
   settings as settingsApi,
   windows,
   type Settings,
+  type SyntaxPart,
   type TabDoc,
   type WindowInit,
 } from "../platform/commands";
 import { onAppWillQuit, onMenuAction, onOpenRequests, onSettingsChanged } from "../platform/events";
-import { IMAGE_FILE } from "../editor/editor-handle";
+import { IMAGE_FILE, SYNTAX_PARTS } from "../editor/editor-handle";
 import { DocumentTab, type TabHandle } from "./DocumentTab";
 import type { DocState } from "./document";
 import { Sidebar, type SidebarProps } from "./Sidebar";
@@ -287,6 +288,8 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         case "typewriter-mode":
         case "style-check":
           return h?.toggleMode(action === "focus-mode" ? "focus" : action === "typewriter-mode" ? "typewriter" : "styleCheck");
+        case "syntax-highlight":
+          return h?.toggleMode("syntax");
         case "text-bigger":
         case "text-smaller": {
           const size = settings.writing.size + (action === "text-bigger" ? 1 : -1);
@@ -301,6 +304,12 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
             if (t) select(t.id, true);
           } else if (action.startsWith("format:")) {
             h?.format(action.slice("format:".length));
+          } else if (action.startsWith("syntax-part:")) {
+            // Choosing what to color turns Syntax Highlight on, so the choice shows.
+            const part = action.slice("syntax-part:".length) as SyntaxPart;
+            const parts = settings.writing.syntaxParts;
+            void settingsApi.set({ writing: { syntaxParts: parts.includes(part) ? parts.filter((p) => p !== part) : [...parts, part] } });
+            if (!h?.modes()?.syntax) h?.toggleMode("syntax");
           }
       }
     }
@@ -311,7 +320,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       window.removeEventListener("keydown", keys, true);
       subs.forEach((p) => void p.then((un) => un()));
     };
-  }, [closeTab, flashSidebar, importFiles, newTab, openPaths, report, saveAll, select, settings.writing.size]);
+  }, [closeTab, flashSidebar, importFiles, newTab, openPaths, report, saveAll, select, settings.writing.size, settings.writing.syntaxParts]);
 
   // Chrome fades while typing and comes back when the pointer moves.
   useEffect(() => {
@@ -338,6 +347,8 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           "focus-mode": !!m?.focus,
           "typewriter-mode": !!m?.typewriter,
           "style-check": !!m?.styleCheck,
+          "syntax-highlight": !!m?.syntax,
+          ...Object.fromEntries(SYNTAX_PARTS.map((p) => [`syntax-part:${p}`, settings.writing.syntaxParts.includes(p)])),
         })
         .catch(() => {});
     };

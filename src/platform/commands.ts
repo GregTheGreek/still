@@ -75,6 +75,8 @@ export interface WritingSettings {
   typewriterHeight: number;
   cursor: "line" | "underscore";
   theme: "system" | "light" | "dark";
+  /** What Syntax Highlight colors (View › Highlighted Words). */
+  syntaxParts: SyntaxPart[];
 }
 
 /** `settings.json`. Each group owns its section; `ai` belongs to section 7. */
@@ -173,9 +175,22 @@ export interface StyleFinding {
   message: string;
 }
 
+/** One Syntax Highlight word; offsets as for `StyleFinding`. */
+export interface SyntaxWord {
+  start: number;
+  end: number;
+  part: "adjective" | "noun" | "adverb" | "verb" | "conjunction" | null;
+  repeated: boolean;
+}
+
+/** What Syntax Highlight can color. */
+export type SyntaxPart = "adjectives" | "nouns" | "adverbs" | "verbs" | "conjunctions" | "repetition";
+
 export const style = {
   /** The Style check for one paragraph (writer-rules). */
   check: (text: string, language = "en") => invoke<StyleFinding[]>("check_style", { text, language }),
+  /** Syntax Highlight for one paragraph: parts of speech from Apple's on-device tagger. */
+  highlight: (text: string) => invoke<SyntaxWord[]>("syntax_highlight", { text }),
 };
 
 export const settings = {

@@ -27,7 +27,7 @@ pub fn defaults(home: &Path) -> Value {
         "writing": {
             "font": "mono", "size": 18, "width": "medium", "smartPunctuation": true,
             "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line",
-            "theme": "system"
+            "theme": "system", "syntaxParts": ["adjectives", "adverbs", "repetition"]
         },
         "find": { "matchCase": false, "wholeWord": false },
         "library": { "folder": home.join("Still").to_string_lossy() },

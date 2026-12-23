@@ -61,12 +61,13 @@ Four panels are hidden by default:
 
 **Find** (Edit › Find, ⌘F) opens a small panel in the window's top-right corner that searches the open document as the writer types, highlighting every match; ⌘G and ⇧⌘G step through them, and Escape closes it, leaving the match selected. ⌥⌘F adds a replace field with Replace and All; Replace All is one undo step. Matching ignores case unless the panel's Aa toggle is on, finds text inside words unless its Whole Word toggle is on, and always treats straight and curly quotes alike. Both toggles are saved in settings, so every tab and the next launch share them. A selection on one line becomes the query when ⌘F opens the panel. The panel fades like the rest of the chrome while the writer types in the document. ⌘E is Code here, not the Mac's usual Use Selection for Find.
 
-A status line at the bottom shows words, characters and reading time, and fades while typing. With nothing selected it counts the whole document; with a selection it counts the selection.
+A status line at the bottom shows words, characters and reading time, and fades while typing. With nothing selected it counts the whole document; with a selection it counts the selection. While Syntax Highlight is on it also shows a readability score, such as "Readability 64, plain English" (section 4).
 
 ### Writing modes
 
 - **Focus mode** (⌘⇧F) dims everything except the current sentence or the current paragraph, the writer's choice in View.
 - **Typewriter mode** (⌘⇧T) keeps the caret line at a fixed height, about 40% down the window.
+- **Syntax Highlight** (⌘⇧H, off by default) colors parts of speech and marks repeated words, and adds a readability score to the status line (section 4).
 - **Cursor shape** is a line (the default) or an underscore under the next character, set in Settings › Writing. The webview caret can only be a line, so the underscore is drawn by `cursor-plugin.ts` in an overlay outside the editable text.
 - **Light and dark** follow the system unless set in Settings.
 - **Text size** changes with ⌘+ and ⌘−; **line width** has three settings (narrow, medium, wide).
@@ -98,7 +99,7 @@ Still has three parts with one-way dependencies between them. The editor knows n
 │                                                                                       │
 │ src-tauri/crates/writer-ai/   No Tauri, no UI. Reviewers, scheduler, tools, memory,   │
 │                               preferences, anchoring, grounding, Nanocode embedding.  │
-│ src-tauri/crates/writer-rules/  Deterministic style checks, adapted from Textus.      │
+│ src-tauri/crates/writer-rules/  Style checks (from Textus) and Syntax Highlight.      │
 └───────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -208,6 +209,7 @@ A file opened and saved without changes is therefore byte-identical, and an edit
 | ⌘Z, ⌘⇧Z | Undo, redo (`prosemirror-history`, grouped by 500 ms pauses) |
 | ⌘⇧F, ⌘⇧T | Focus mode, typewriter mode |
 | ⌥⌘O | Show or hide the outline |
+| ⌘⇧H | Syntax Highlight |
 | ⌘T, ⌘W | New tab, close tab (section 6) |
 | ⌃1 to ⌃8, ⌃9, ⌃Tab, ⌃⇧Tab | Tab 1 to 8, last tab, next and previous tab (section 6) |
 | ⌘-click on a link | Open it in the default browser |
@@ -228,6 +230,15 @@ All are small ProseMirror plugins in `src/editor/`:
 ### Style check
 
 An optional, deterministic check (View › Style Check, off by default) underlines filler words, redundant phrases, doubled words and wordy phrases with a plain-English alternative, as iA Writer's style check does. It runs in Rust (`writer-rules`, adapted from Textus's rules engine, English only, using the public-domain plainlanguage.gov word list Textus ships) on the current paragraph when typing pauses for 1 second. It never changes the text; hovering an underline shows the suggestion. It is not AI and makes no network calls.
+
+### Syntax Highlight and readability
+
+Syntax Highlight (View › Syntax Highlight, ⌘⇧H, off by default, per tab like the other modes) colors adjectives, nouns, adverbs, verbs and conjunctions and puts a faint wash behind repeated words, as iA Writer's syntax highlight does. View › Highlighted Words picks which of the six show; the choice is saved in settings (`writing.syntaxParts`) and starts as adjectives, adverbs and repeated words, because coloring every noun and verb turns the page into a rainbow. The colors are each hue mixed with the ink color, so they stay muted in light and dark.
+
+- **Tagging** runs in Rust (`writer-rules/src/syntax.rs`, the `syntax_highlight` command) with Apple's NaturalLanguage framework (`NLTagger`, lexical class and lemma schemes). It ships with macOS, runs on the Mac with no network and no model to download, reads words in context ("run" as noun or verb), and tags English plus the other languages Apple supports. A 200-word paragraph takes under 1 ms after the first call. Off macOS no word is tagged.
+- **Repetition**: a noun, verb, adjective or adverb is repeated when its paragraph has another word with the same lemma ("painted" and "paints"), leaving out auxiliaries and a short list of common words.
+- **Scheduling** shares the Style check's paragraph scheduler (`paragraphCheckPlugin` in `style-check.ts`): turning it on tags every paragraph; afterwards only edited paragraphs, once typing pauses for 1 second. An edit uncolors only the words it touches, so the rest of the paragraph keeps its colors while the writer types. Every tagged word carries all its classes, and the editor's `data-syntax` attribute tells CSS which to show, so changing the choice tags nothing again. Words in code, links and paths are left alone.
+- **Readability** is the Flesch Reading Ease (206.835 − 1.015 × words per sentence − 84.6 × syllables per word, 0 to 100, higher is easier), computed by `stats.ts` for the selection or else the document, and named with Flesch's bands ("plain English" is 60 to 69). Each line counts as at least one sentence, so headings and list items don't run into the next sentence. Syllables come from vowel groups less a silent final "e". It is shown from 10 words on, is computed only while Syntax Highlight is on, and assumes English. After an edit it waits until typing pauses for 1 second, since the status line is hidden while the writer types; per keystroke it would add about 1 ms on a 5,000-word document.
 
 ### The editor's public surface
 
@@ -389,6 +400,7 @@ The frontend's only way into Rust. Names and payloads, with `src/platform/comman
 | `check_for_update()`, `install_update()` | The opt-in updater (Settings › About). |
 | `window_init()`, `set_window_tabs(tabs, active, folder)`, `take_open_requests()`, `open_window(path, folder, newWindow)`, `set_window_chrome(visible)`, `open_settings(tab)`, `ready_to_quit()` | Each window's tabs, for `windows.json`, the title and routing file events; opening documents in tabs; the traffic lights; saving before quit. |
 | `check_style(text, language)` → findings | Style check for one paragraph (section 4). |
+| `syntax_highlight(text)` → words | Parts of speech and repeated words for one paragraph (section 4). |
 | `ai_*` | Section 7. |
 
 Events from Rust: `document-changed-on-disk`, `document-moved`, `library-changed`, `settings-changed`, `menu-action`, `open-requests`, `app-will-quit`, `update-available`, and the AI events in section 7.
@@ -888,7 +900,12 @@ Opening links in the browser uses `/usr/bin/open` through `std::process::Command
 
 ### Rust, `writer-rules`
 
-`regex` and `unicode-segmentation`, as above.
+`regex` and `unicode-segmentation`, as above, and on macOS:
+
+| Crate | Version | Why |
+|---|---|---|
+| `objc2-natural-language` (`NLTagger`, `NLTagScheme`, `NLTokenizer`, `NLLanguage`) | 0.3.2 | Bindings to Apple's NaturalLanguage framework, which tags parts of speech for Syntax Highlight. Chosen over a Rust tagger with a bundled lexicon (megabytes of data, no context) and over `nlprule` (tens of megabytes of rules, unmaintained): the model ships with macOS, so the crate is generated bindings only. Same family and version as the objc2 crates already in Tauri's tree. |
+| `objc2`, `objc2-foundation` (`NSString`, `NSArray`, `NSRange`, `NSValue`) | 0.6.5, 0.3.2 | Calling the tagger. Already in Tauri's tree. |
 
 ### Fonts
 
@@ -974,7 +991,7 @@ First launch creating `~/Still`, the sidebar, naming from the first line, move, 
 
 ### Phase 3: The writing experience
 
-Focus mode (sentence and paragraph), typewriter mode, themes, text size and line width, smart punctuation, the Style check, chrome that fades while typing, accessibility labels and VoiceOver for the chrome, the performance overlay, print.
+Focus mode (sentence and paragraph), typewriter mode, themes, text size and line width, smart punctuation, the Style check, Syntax Highlight and readability, chrome that fades while typing, accessibility labels and VoiceOver for the chrome, the performance overlay, print.
 
 **Done when** Greg has written with Still for a week with AI off and his list of annoyances is fixed. This is the gate for AI work.
 

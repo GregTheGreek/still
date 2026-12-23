@@ -71,8 +71,9 @@ pub fn run() {
             commands::windows::open_settings,
             commands::windows::set_menu_checks,
             commands::windows::ready_to_quit,
-            // The Style check (group A).
+            // The Style check and Syntax Highlight (group A).
             commands::style::check_style,
+            commands::style::syntax_highlight,
             commands::links::open_url,
             // AI (group C).
             commands::ai::ai_submit,

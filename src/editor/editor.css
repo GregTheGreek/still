@@ -396,6 +396,29 @@
   cursor: help;
 }
 
+/* Syntax Highlight (⌘⇧H): muted colors for the parts of speech the writer
+   chose (data-syntax), mixed with the ink so they suit light and dark. */
+.writer-editor[data-syntax~="adjectives"] .syntax-adjective {
+  color: color-mix(in oklab, #a8800a 70%, var(--color-ink));
+}
+.writer-editor[data-syntax~="nouns"] .syntax-noun {
+  color: color-mix(in oklab, #c0392b 65%, var(--color-ink));
+}
+.writer-editor[data-syntax~="adverbs"] .syntax-adverb {
+  color: color-mix(in oklab, #8e44ad 70%, var(--color-ink));
+}
+.writer-editor[data-syntax~="verbs"] .syntax-verb {
+  color: color-mix(in oklab, #2471a3 70%, var(--color-ink));
+}
+.writer-editor[data-syntax~="conjunctions"] .syntax-conjunction {
+  color: color-mix(in oklab, #1e8449 70%, var(--color-ink));
+}
+/* A word the paragraph uses again: a faint wash behind it. */
+.writer-editor[data-syntax~="repetition"] .syntax-repeat {
+  background: color-mix(in srgb, var(--color-ink) 9%, transparent);
+  border-radius: 2px;
+}
+
 /* Find (⌘F): every match gets a faint wash, the selected one a stronger one. */
 .writer-editor .find-match {
   background: color-mix(in srgb, #e8b931 28%, transparent);

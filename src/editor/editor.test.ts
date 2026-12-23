@@ -2,6 +2,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TextSelection } from "prosemirror-state";
 import { createEditor, type Editor } from "./editor";
+import { readingEase, readingEaseLabel } from "./stats";
 
 const mac = /Mac/.test(navigator.platform);
 let editor: Editor;
@@ -453,6 +454,87 @@ describe("Style check", () => {
     await settle();
     expect(sent).toEqual(["Now First is basically fine."]);
     expect(flags()).toEqual(["basically", "basically"]);
+  });
+});
+
+describe("Syntax Highlight", () => {
+  // A stand-in for Rust's syntax_highlight: "-ly" words are adverbs, and a
+  // word said twice is repeated.
+  const sent: string[] = [];
+  const highlight = async (text: string) => {
+    sent.push(text);
+    const words = [...text.matchAll(/[a-z]+/gi)];
+    return words.map((m) => {
+      const start = [...text.slice(0, m.index)].length;
+      return {
+        start,
+        end: start + m[0].length,
+        part: m[0].endsWith("ly") ? ("adverb" as const) : null,
+        repeated: words.filter((w) => w[0] === m[0]).length > 1,
+      };
+    }).filter((w) => w.part || w.repeated);
+  };
+  const marked = (cls: string) => [...editor.view.dom.querySelectorAll(`.${cls}`)].map((el) => el.textContent);
+  const settle = () => vi.advanceTimersByTimeAsync(1100);
+
+  afterEach(() => vi.useRealTimers());
+
+  it("tags every paragraph when turned on, shows only the chosen parts, and clears when off", async () => {
+    vi.useFakeTimers();
+    const place = document.createElement("div");
+    document.body.append(place);
+    editor = createEditor(place, { highlightSyntax: highlight });
+    editor.setText("She ran quickly and ran.\n\n🎉 Café `slowly` softly.\n", 0);
+    await settle();
+    expect(marked("syntax-adverb")).toEqual([]);
+    editor.setModes({ syntax: true, syntaxParts: ["adverbs"] });
+    await settle();
+    // Scalar offsets: the emoji and é don't shift the color; code is hidden.
+    expect(marked("syntax-adverb")).toEqual(["quickly", "softly"]);
+    expect(marked("syntax-repeat")).toEqual(["ran", "ran"]);
+    expect(editor.view.dom.getAttribute("data-syntax")).toBe("adverbs");
+    editor.setModes({ syntaxParts: ["adverbs", "repetition"] });
+    expect(editor.view.dom.getAttribute("data-syntax")).toBe("adverbs repetition");
+    editor.setModes({ syntax: false });
+    expect(marked("syntax-adverb")).toEqual([]);
+    expect(editor.view.dom.hasAttribute("data-syntax")).toBe(false);
+    expect(editor.markdown()).toBe("She ran quickly and ran.\n\n🎉 Café `slowly` softly.\n");
+  });
+
+  it("an edit uncolors only the word it touches until typing pauses", async () => {
+    vi.useFakeTimers();
+    const place = document.createElement("div");
+    document.body.append(place);
+    editor = createEditor(place, { highlightSyntax: highlight });
+    editor.setText("Gladly and badly.\n", 0);
+    editor.setModes({ syntax: true });
+    await settle();
+    expect(marked("syntax-adverb")).toEqual(["Gladly", "badly"]);
+    sent.length = 0;
+    // Typing inside "Gladly", then a word after "badly".
+    editor.view.dispatch(editor.view.state.tr.insertText("x", 3));
+    editor.view.dispatch(editor.view.state.tr.insertText(" madly", 18));
+    expect(marked("syntax-adverb")).toEqual(["badly"]);
+    await settle();
+    expect(sent).toEqual(["Glxadly and badly madly."]);
+    expect(marked("syntax-adverb")).toEqual(["Glxadly", "badly", "madly"]);
+  });
+
+  it("puts the Flesch Reading Ease in the stats while on, refreshed once typing pauses", async () => {
+    vi.useFakeTimers();
+    editor = createEditor(document.createElement("div"));
+    editor.setText("# Practice\n\nReading is easy. Writing clearly takes practice and real patience.\n", 0);
+    expect(editor.stats().readability).toBeUndefined();
+    editor.setModes({ syntax: true });
+    // Each line is a sentence: 11 words, 18 syllables, 3 sentences:
+    // 206.835 − 1.015 × 11/3 − 84.6 × 18/11 = 64.7.
+    expect(editor.stats().readability).toBe(65);
+    editor.view.dispatch(editor.view.state.tr.insertText(" Incomprehensible terminology obfuscates.", 77));
+    expect(editor.stats().readability).toBe(65);
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(editor.stats().readability).toBeLessThan(40);
+    expect(readingEase("Reading is easy. Writing clearly takes practice and patience.")).toBe(61);
+    expect(readingEaseLabel(61)).toBe("plain English");
   });
 });
 

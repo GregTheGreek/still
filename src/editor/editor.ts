@@ -15,10 +15,11 @@ import { typewriterPlugin } from "./typewriter-plugin";
 import { headingMarkers } from "./heading-marker-plugin";
 import { defaultModes, MODES_CHANGED, type Modes } from "./modes";
 import { cursorPlugin } from "./cursor-plugin";
-import { countText, docText, LARGE_DOCUMENT_WORDS, type Stats } from "./stats";
+import { countText, docText, LARGE_DOCUMENT_WORDS, readingEase, type Stats } from "./stats";
 import { formatCommands, formatState } from "./keymap";
 import { KeystrokeTimer } from "./perf-overlay";
 import { lastTransaction, styleCheckPlugin, type CheckStyle } from "./style-check";
+import { syntaxHighlightPlugin, type HighlightSyntax } from "./syntax-highlight";
 import { linkPopover } from "./link-popover";
 import { findNext, findPlugin, type FindOptions, findStatus, replaceAll, replaceCurrent, setQuery } from "./find";
 import { imagesPlugin, insertImage } from "./images";
@@ -40,6 +41,8 @@ export interface EditorOptions {
   resolveImage?(src: string): string;
   /** Runs the Style check on one paragraph (Rust's check_style). */
   checkStyle?: CheckStyle;
+  /** Tags one paragraph's words for Syntax Highlight (Rust's syntax_highlight). */
+  highlightSyntax?: HighlightSyntax;
   /** Plugins of the window's own. */
   plugins?: Plugin[];
 }
@@ -54,7 +57,8 @@ export interface Editor extends EditorHandle {
   selectedText(): string;
   /** Words, characters and reading time of the selection, or else of the
    *  document. Past 5,000 words the document's count is refreshed only once
-   *  typing pauses; `onSelection` fires when it is. */
+   *  typing pauses; `onSelection` fires when it is. While Syntax Highlight
+   *  is on, also the readability, which always waits for typing to pause. */
   stats(): Stats;
   /** Turns writing modes on or off, or changes their settings. */
   setModes(modes: Partial<Modes>): void;
@@ -121,6 +125,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     linkPopover((href) => options.openLink?.(href)),
     imagesPlugin(options.resolveImage ?? ((src) => src)),
     styleCheckPlugin(() => modes, options.checkStyle ?? (async () => [])),
+    syntaxHighlightPlugin(() => modes, options.highlightSyntax ?? (async () => [])),
     findPlugin,
     keymap({ "Mod-Alt-Shift-p": () => (timer.toggle(), true) }),
     new Plugin({
@@ -178,6 +183,30 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
   let counted: { doc: Node; from: number; to: number; stats: Stats } | null = null;
   let docStats: { doc: Node; stats: Stats } | null = null;
   let recount: ReturnType<typeof setTimeout> | null = null;
+  // Readability, refreshed when typing pauses: the status line is hidden while typing.
+  let ease: { doc: Node; from: number; to: number; value: number | undefined } | null = null;
+  let reease: ReturnType<typeof setTimeout> | null = null;
+  const measureEase = () => {
+    const { doc, selection } = view.state;
+    const { from, to } = selection;
+    const text = from !== to ? docText(doc, from, to) : docText(doc);
+    ease = { doc, from, to, value: countText(text).words >= 10 ? readingEase(text) : undefined };
+    return ease.value;
+  };
+  const readability = () => {
+    const { doc, selection } = view.state;
+    if (ease && ease.doc === doc && ease.from === selection.from && ease.to === selection.to) return ease.value;
+    // A new selection in the same text is measured now; an edit waits.
+    if (!ease || ease.doc === doc) return measureEase();
+    if (reease) clearTimeout(reease);
+    reease = setTimeout(() => {
+      reease = null;
+      measureEase();
+      options.onSelection?.();
+    }, 1000);
+    return ease.value;
+  };
+  const withEase = (stats: Stats): Stats => (modes.syntax ? { ...stats, readability: readability() } : stats);
 
   const handle: Editor = {
     view,
@@ -234,7 +263,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     stats() {
       const { doc, selection } = view.state;
       const { from, to } = selection;
-      if (counted && counted.doc === doc && counted.from === from && counted.to === to) return counted.stats;
+      if (counted && counted.doc === doc && counted.from === from && counted.to === to) return withEase(counted.stats);
       let stats: Stats;
       if (from !== to) stats = countText(docText(doc, from, to), true);
       else if (docStats?.doc === doc) stats = docStats.stats;
@@ -246,13 +275,14 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
           docStats = { doc: view.state.doc, stats: countText(docText(view.state.doc)) };
           options.onSelection?.();
         }, 1000);
-        return docStats.stats;
+        return withEase(docStats.stats);
       } else stats = (docStats = { doc, stats: countText(docText(doc)) }).stats;
       counted = { doc, from, to, stats };
-      return stats;
+      return withEase(stats);
     },
     setModes(next) {
       modes = { ...modes, ...next };
+      if (!modes.syntax) ease = null;
       view.dispatch(view.state.tr.setMeta(MODES_CHANGED, true));
     },
     modes: () => modes,
@@ -294,6 +324,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     focus: () => view.focus(),
     destroy() {
       if (recount) clearTimeout(recount);
+      if (reease) clearTimeout(reease);
       timer.destroy();
       for (const idle of idleListeners) if (idle.timer) clearTimeout(idle.timer);
       idleListeners.clear();

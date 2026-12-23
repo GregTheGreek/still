@@ -19,8 +19,8 @@ import { DocumentSession, type DocState } from "./document";
 import { FindBar, type FindAction, type FindRequest } from "./FindBar";
 import { FormatBar } from "./FormatBar";
 import { Outline } from "./Outline";
-import { StatusLine, count } from "./StatusLine";
-import { createEditor, type Editor, type OutlineItem } from "../editor/editor-handle";
+import { StatusLine, count, type Counts } from "./StatusLine";
+import { createEditor, readingEaseLabel, type Editor, type OutlineItem } from "../editor/editor-handle";
 import type { Modes } from "../editor/modes";
 import { useReview } from "./useReview";
 
@@ -37,7 +37,7 @@ export interface TabHandle {
   /** An untitled tab nothing has been typed into, which an opened document may replace. */
   blank(): boolean;
   modes(): Modes | undefined;
-  toggleMode(key: "focus" | "typewriter" | "styleCheck"): void;
+  toggleMode(key: "focus" | "typewriter" | "styleCheck" | "syntax"): void;
   format(name: string): void;
   find(action: FindAction): void;
   insertImages(paths: string[]): Promise<void>;
@@ -68,7 +68,7 @@ export interface TabProps {
 export function DocumentTab(props: TabProps) {
   const { id, init, settings, active, untitledKey } = props;
   const [doc, setDoc] = useState<DocState>({ path: init.path, autoName: init.autoName, notice: null });
-  const [counts, setCounts] = useState({ counts: count(""), selection: false });
+  const [counts, setCounts] = useState<{ counts: Counts; selection: boolean; readability?: number }>({ counts: count(""), selection: false });
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [findRequest, setFindRequest] = useState<FindRequest | null>(null);
@@ -91,7 +91,7 @@ export function DocumentTab(props: TabProps) {
 
   const updateCounts = useCallback(() => {
     const stats = surface.current?.stats();
-    if (stats) setCounts({ counts: { words: stats.words, characters: stats.characters }, selection: stats.selection });
+    if (stats) setCounts({ counts: { words: stats.words, characters: stats.characters }, selection: stats.selection, readability: stats.readability });
     updateOutline();
   }, [updateOutline]);
 
@@ -117,6 +117,7 @@ export function DocumentTab(props: TabProps) {
       smartPunctuation: () => latest.current.settings.writing.smartPunctuation,
       openLink: (href) => void links.open(href).catch((e) => setError(errorMessage(e))),
       checkStyle: (text) => style.check(text),
+      highlightSyntax: (text) => style.highlight(text),
       resolveImage(src) {
         const docPath = session.current?.path;
         const base = docPath ? docPath.slice(0, docPath.lastIndexOf("/")) : session.current?.folder;
@@ -166,8 +167,9 @@ export function DocumentTab(props: TabProps) {
       focusUnit: settings.writing.focusUnit,
       typewriterHeight: settings.writing.typewriterHeight,
       cursor: settings.writing.cursor,
+      syntaxParts: settings.writing.syntaxParts,
     });
-  }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight, settings.writing.cursor]);
+  }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight, settings.writing.cursor, settings.writing.syntaxParts]);
 
   // The tab coming to the front takes the keyboard.
   useEffect(() => {
@@ -223,6 +225,7 @@ export function DocumentTab(props: TabProps) {
         const ed = surface.current;
         if (ed) ed.setModes({ [key]: !ed.modes()[key] });
         latest.current.onModes();
+        updateCounts();
       },
       format: (name) => surface.current?.format(name),
       find: (action) => setFindRequest({ action, nonce: Date.now() }),
@@ -304,7 +307,13 @@ export function DocumentTab(props: TabProps) {
         </div>
       </div>
       <FormatBar editor={editor} typing={props.typing}>
-        <StatusLine counts={counts.counts} selection={counts.selection} hidden={props.typing} note={null} />
+        <StatusLine
+          counts={counts.counts}
+          selection={counts.selection}
+          hidden={props.typing}
+          note={null}
+          readability={counts.readability === undefined ? undefined : `Readability ${counts.readability}, ${readingEaseLabel(counts.readability)}`}
+        />
       </FormatBar>
     </main>
   );

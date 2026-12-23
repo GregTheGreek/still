@@ -6,9 +6,9 @@ import { schema } from "./schema";
 
 /**
  * The Style check (ARCHITECTURE.md §4): underlines from writer-rules, which
- * runs in Rust. Turning it on checks every paragraph; after that, only the
- * paragraphs the writer changed, once typing pauses for a second. It never
- * changes the text; hovering an underline shows the suggestion.
+ * runs in Rust. It never changes the text; hovering an underline shows the
+ * suggestion. Syntax Highlight (syntax-highlight.ts) runs on the same
+ * paragraph scheduler.
  */
 
 /** One finding, with offsets in Unicode scalar values into the text sent. */
@@ -87,17 +87,36 @@ function textblocksIn(doc: Node, ranges: [number, number][]): number[] {
   return [...found];
 }
 
-export function styleCheckPlugin(modes: () => Modes, check: CheckStyle) {
+/** A check that runs in Rust one paragraph at a time and decorates what it finds. */
+export interface ParagraphCheck<T> {
+  key: PluginKey<DecorationSet>;
+  on(): boolean;
+  check(text: string): Promise<T[]>;
+  decorate(found: T[], pos: number[]): Decoration[];
+  /** Whether an edit leaves the rest of its paragraph's decorations in place
+   *  until the paragraph is checked again; otherwise the paragraph loses them all. */
+  keepWhileTyping?: boolean;
+  /** Attributes for the editor's element. */
+  attributes?(): Record<string, string>;
+}
+
+/** Turning the check on checks every paragraph; after that, only the
+ *  paragraphs the writer changed, once typing pauses for a second. */
+export function paragraphCheckPlugin<T>(c: ParagraphCheck<T>) {
+  const { key } = c;
   return new Plugin<DecorationSet>({
-    key: styleKey,
+    key,
     state: {
       init: () => DecorationSet.empty,
       apply(tr, set) {
-        const meta = tr.getMeta(styleKey) as { from: number; to: number; decos: Decoration[] } | "clear" | undefined;
+        const meta = tr.getMeta(key) as { from: number; to: number; decos: Decoration[] } | "clear" | undefined;
         if (meta === "clear") return DecorationSet.empty;
         set = set.map(tr.mapping, tr.doc);
-        if (tr.docChanged) {
-          // An edited paragraph loses its underlines until it is checked again.
+        if (tr.docChanged && c.keepWhileTyping) {
+          // Only the words an edit touches lose their decorations.
+          for (const [from, to] of changedRanges(tr)) set = set.remove(set.find(from, to).filter((d) => d.from < to && d.to > from));
+        } else if (tr.docChanged) {
+          // An edited paragraph loses its decorations until it is checked again.
           for (const start of textblocksIn(tr.doc, changedRanges(tr))) {
             set = set.remove(set.find(start, start + tr.doc.nodeAt(start)!.nodeSize));
           }
@@ -107,10 +126,11 @@ export function styleCheckPlugin(modes: () => Modes, check: CheckStyle) {
       },
     },
     props: {
-      decorations: (state) => styleKey.getState(state),
+      decorations: (state) => key.getState(state),
+      attributes: c.attributes,
     },
     view(view) {
-      let on = modes().styleCheck;
+      let on = c.on();
       let dirty: number[] = on ? textblocksIn(view.state.doc, [[0, view.state.doc.content.size]]) : [];
       let timer: ReturnType<typeof setTimeout> | null = null;
       let running = false;
@@ -128,38 +148,38 @@ export function styleCheckPlugin(modes: () => Modes, check: CheckStyle) {
         if (running || destroyed) return;
         running = true;
         try {
-          while (dirty.length && modes().styleCheck && !destroyed) {
+          while (dirty.length && c.on() && !destroyed) {
             const start = dirty.shift()!;
             const node = view.state.doc.nodeAt(start);
             if (!node?.isTextblock || !node.textContent.trim()) continue;
             const { text, pos } = paragraphText(node, start + 1);
-            let findings: StyleFinding[];
+            let found: T[];
             try {
-              findings = await check(text);
+              found = await c.check(text);
             } catch {
               continue;
             }
-            if (destroyed || !modes().styleCheck || view.state.doc.nodeAt(start) !== node) continue;
+            if (destroyed || !c.on() || view.state.doc.nodeAt(start) !== node) continue;
             view.dispatch(
-              view.state.tr.setMeta(styleKey, { from: start, to: start + node.nodeSize, decos: flags(findings, pos) }).setMeta("addToHistory", false),
+              view.state.tr.setMeta(key, { from: start, to: start + node.nodeSize, decos: c.decorate(found, pos) }).setMeta("addToHistory", false),
             );
           }
         } finally {
           running = false;
-          if (dirty.length && modes().styleCheck && !destroyed) schedule(IDLE_MS);
+          if (dirty.length && c.on() && !destroyed) schedule(IDLE_MS);
         }
       };
 
       if (on) schedule(0);
       return {
         update(view, prev: EditorState) {
-          const nowOn = modes().styleCheck;
+          const nowOn = c.on();
           if (nowOn !== on) {
             on = nowOn;
             if (!on) {
               dirty = [];
               if (timer) clearTimeout(timer);
-              view.dispatch(view.state.tr.setMeta(styleKey, "clear"));
+              view.dispatch(view.state.tr.setMeta(key, "clear"));
               return;
             }
             dirty = textblocksIn(view.state.doc, [[0, view.state.doc.content.size]]);
@@ -182,6 +202,10 @@ export function styleCheckPlugin(modes: () => Modes, check: CheckStyle) {
       };
     },
   });
+}
+
+export function styleCheckPlugin(modes: () => Modes, check: CheckStyle) {
+  return paragraphCheckPlugin({ key: styleKey, on: () => modes().styleCheck, check, decorate: flags });
 }
 
 /** The transaction each view applied last, so the plugin view can see what

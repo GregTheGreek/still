@@ -1,5 +1,6 @@
-// Words, characters and reading time for the document or the selection
-// (ARCHITECTURE.md section 2). Hidden while the writer types.
+// Words, characters and reading time for the document or the selection,
+// and its readability while Syntax Highlight is on (ARCHITECTURE.md
+// section 2). Hidden while the writer types.
 
 const WORDS_PER_MINUTE = 230;
 
@@ -18,6 +19,8 @@ export function StatusLine(props: {
   selection: boolean;
   hidden: boolean;
   note: string | null;
+  /** The readability score, while Syntax Highlight is on. */
+  readability?: string;
 }) {
   const { words, characters } = props.counts;
   const minutes = Math.max(1, Math.round(words / WORDS_PER_MINUTE));
@@ -35,6 +38,7 @@ export function StatusLine(props: {
       </span>
       <span>{characters.toLocaleString()} characters</span>
       {words > 0 && <span>{minutes} min read</span>}
+      {props.readability && <span>{props.readability}</span>}
     </footer>
   );
 }

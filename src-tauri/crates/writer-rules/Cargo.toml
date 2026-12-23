@@ -11,3 +11,9 @@ publish = false
 # Pinned exactly and justified in ARCHITECTURE.md section 15.
 regex = "=1.13.2"
 unicode-segmentation = "=1.14.0"
+
+# Syntax Highlight's tagger: Apple's NaturalLanguage framework, on the Mac only.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "=0.6.5"
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSRange", "NSString", "NSValue"] }
+objc2-natural-language = { version = "=0.3.2", default-features = false, features = ["std", "NLLanguage", "NLTagScheme", "NLTagger", "NLTokenizer"] }

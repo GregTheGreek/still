@@ -4,12 +4,14 @@
 //! Still's Style check (ARCHITECTURE.md section 4): deterministic English
 //! rules that underline filler words, redundant phrases, doubled words and
 //! wordy phrases with a plainer alternative. It never changes the text and
-//! makes no network calls.
+//! makes no network calls. `syntax` tags parts of speech for Syntax
+//! Highlight.
 
 pub mod detect;
 pub mod en;
 pub mod registry;
 pub mod shared;
+pub mod syntax;
 pub mod text;
 
 use text::Text;
