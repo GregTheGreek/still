@@ -4,11 +4,21 @@ import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
 /**
  * Find and replace in the open document. Matching is plain text, ignores
- * case unless asked to match it, and treats straight and curly quotes alike, since smart punctuation
- * turns typed quotes curly. A match never spans two blocks. The current
+ * case unless asked to match it, and treats straight and curly quotes alike,
+ * since smart punctuation turns typed quotes curly. With `wholeWord`, a
+ * match must not touch a letter, digit or underscore on either side. A match
+ * never spans two blocks. The current
  * match is the one the selection covers, so the caret and the find bar
  * never disagree.
  */
+
+export interface FindOptions {
+  matchCase: boolean;
+  wholeWord: boolean;
+}
+
+const NO_OPTIONS: FindOptions = { matchCase: false, wholeWord: false };
+const WORD = /[\p{L}\p{N}_]/u;
 
 export interface Match {
   from: number;
@@ -17,7 +27,7 @@ export interface Match {
 
 interface FindState {
   query: string;
-  matchCase: boolean;
+  options: FindOptions;
   matches: Match[];
   decorations: DecorationSet;
 }
@@ -39,7 +49,8 @@ function fold(text: string, matchCase: boolean): string {
 }
 
 /** Every match of `query` in `doc`, in document order. */
-export function findMatches(doc: Node, query: string, matchCase = false): Match[] {
+export function findMatches(doc: Node, query: string, options: FindOptions = NO_OPTIONS): Match[] {
+  const { matchCase, wholeWord } = options;
   const needle = fold(query, matchCase);
   if (!needle) return [];
   const out: Match[] = [];
@@ -50,8 +61,17 @@ export function findMatches(doc: Node, query: string, matchCase = false): Match[
     let text = "";
     node.forEach((child) => (text += child.isText ? child.text! : "￼"));
     const hay = fold(text, matchCase);
-    for (let i = hay.indexOf(needle); i >= 0; i = hay.indexOf(needle, i + needle.length))
-      out.push({ from: pos + 1 + i, to: pos + 1 + i + needle.length });
+    let i = hay.indexOf(needle);
+    while (i >= 0) {
+      const end = i + needle.length;
+      // Inside a word, try again one character on: "cat" in "catcat cat".
+      if (wholeWord && (WORD.test(text[i - 1] ?? "") || WORD.test(text[end] ?? ""))) {
+        i = hay.indexOf(needle, i + 1);
+        continue;
+      }
+      out.push({ from: pos + 1 + i, to: pos + 1 + end });
+      i = hay.indexOf(needle, end);
+    }
     return false;
   });
   return out;
@@ -71,14 +91,14 @@ function decorate(doc: Node, matches: Match[], selection: { from: number; to: nu
 export const findPlugin = new Plugin<FindState>({
   key: findKey,
   state: {
-    init: () => ({ query: "", matchCase: false, matches: [], decorations: DecorationSet.empty }),
+    init: () => ({ query: "", options: NO_OPTIONS, matches: [], decorations: DecorationSet.empty }),
     apply(tr: Transaction, prev: FindState, _old: EditorState, state: EditorState): FindState {
-      const set: { query: string; matchCase: boolean } | undefined = tr.getMeta(SET_QUERY);
+      const set: { query: string; options: FindOptions } | undefined = tr.getMeta(SET_QUERY);
       if (set === undefined && !prev.query) return prev;
-      const { query, matchCase } = set ?? prev;
-      const matches = set !== undefined || tr.docChanged ? findMatches(state.doc, query, matchCase) : prev.matches;
+      const { query, options } = set ?? prev;
+      const matches = set !== undefined || tr.docChanged ? findMatches(state.doc, query, options) : prev.matches;
       if (matches === prev.matches && !tr.selectionSet) return prev;
-      return { query, matchCase, matches, decorations: decorate(state.doc, matches, state.selection) };
+      return { query, options, matches, decorations: decorate(state.doc, matches, state.selection) };
     },
   },
   props: {
@@ -100,9 +120,9 @@ function select(view: EditorView, tr: Transaction, m: Match | undefined) {
 }
 
 /** Searches for `query` and selects the first match at or after the selection's start. */
-export function setQuery(view: EditorView, query: string, matchCase = false) {
-  const tr = view.state.tr.setMeta(SET_QUERY, { query, matchCase }).setMeta("addToHistory", false);
-  const matches = findMatches(view.state.doc, query, matchCase);
+export function setQuery(view: EditorView, query: string, options: FindOptions = NO_OPTIONS) {
+  const tr = view.state.tr.setMeta(SET_QUERY, { query, options }).setMeta("addToHistory", false);
+  const matches = findMatches(view.state.doc, query, options);
   const from = view.state.selection.from;
   select(view, tr, matches.find((m) => m.from >= from) ?? matches[0]);
 }
@@ -125,8 +145,8 @@ export function replaceCurrent(view: EditorView, text: string) {
   const { from, to } = view.state.selection;
   const tr = view.state.tr.insertText(text, from, to);
   const after = from + text.length;
-  const { query, matchCase } = findKey.getState(view.state)!;
-  const next = findMatches(tr.doc, query, matchCase);
+  const { query, options } = findKey.getState(view.state)!;
+  const next = findMatches(tr.doc, query, options);
   select(view, tr, next.find((m) => m.from >= after) ?? next[0]);
 }
 

@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Editor } from "../editor/editor-handle";
+import type { FindOptions } from "../editor/find";
 import { settings } from "../platform/commands";
 
 export type FindAction = "find" | "find-replace" | "find-next" | "find-previous";
@@ -24,10 +25,10 @@ export function FindBar(props: {
   editor: Editor | null;
   request: FindRequest | null;
   typing: boolean;
-  /** From settings, so every tab and the next launch share it. */
-  matchCase: boolean;
+  /** Match Case and Whole Word, from settings, so every tab and the next launch share them. */
+  options: FindOptions;
 }) {
-  const { editor, request, matchCase } = props;
+  const { editor, request, options } = props;
   const [open, setOpen] = useState(false);
   const [replacing, setReplacing] = useState(false);
   const [query, setQuery] = useState("");
@@ -39,8 +40,8 @@ export function FindBar(props: {
   // After a replace, ⌘Z in the bar undoes it in the document, until the
   // writer types in a field again; a button has no undo of its own.
   const undoesDocument = useRef(false);
-  const live = useRef({ open, query, matchCase });
-  live.current = { open, query, matchCase };
+  const live = useRef({ open, query, options });
+  live.current = { open, query, options };
 
   // The count follows the document and the selection.
   useEffect(() => {
@@ -57,14 +58,14 @@ export function FindBar(props: {
     undoesDocument.current = false;
     setQuery(q);
     setReplaced(null);
-    editor?.find(q, live.current.matchCase);
+    editor?.find(q, live.current.options);
   };
 
   // The toggle, here or in another tab or window, searches again.
   useEffect(() => {
     const { open, query } = live.current;
-    if (open && query) editor?.find(query, matchCase);
-  }, [matchCase, editor]);
+    if (open && query) editor?.find(query, options);
+  }, [options.matchCase, options.wholeWord, editor]);
 
   const close = () => {
     setOpen(false);
@@ -87,12 +88,12 @@ export function FindBar(props: {
   // Menu commands: ⌘F, ⌥⌘F, ⌘G and ⇧⌘G.
   useEffect(() => {
     if (!request || !editor) return;
-    const { open, query, matchCase } = live.current;
+    const { open, query, options } = live.current;
     if (request.action === "find-next" || request.action === "find-previous") {
       if (open && query) return editor.findNext(request.action === "find-previous");
       // Nothing to look for yet: ⌘G opens the bar, or reopens it with the last query.
       setOpen(true);
-      if (query) editor.find(query, matchCase);
+      if (query) editor.find(query, options);
       requestAnimationFrame(() => findField.current?.select());
       return;
     }
@@ -100,7 +101,7 @@ export function FindBar(props: {
     const selected = editor.selectedText();
     const status = editor.findStatus();
     if (selected && selected.length <= 200 && !/\n/.test(selected) && status.current < 0) search(selected);
-    else if (!open && query) editor.find(query, matchCase);
+    else if (!open && query) editor.find(query, options);
     setOpen(true);
     if (request.action === "find-replace") setReplacing(true);
     requestAnimationFrame(() => {
@@ -181,12 +182,25 @@ export function FindBar(props: {
         <button
           type="button"
           aria-label="Match case"
-          aria-pressed={matchCase}
+          aria-pressed={options.matchCase}
           title="Match Case"
-          onClick={() => void settings.set({ find: { matchCase: !matchCase } }).catch(() => {})}
-          className={`${ICON} w-7 text-[11px] font-medium ${matchCase ? "bg-ink/10 text-ink" : ""}`}
+          onClick={() => void settings.set({ find: { matchCase: !options.matchCase } }).catch(() => {})}
+          className={`${ICON} w-7 text-[11px] font-medium ${options.matchCase ? "bg-ink/10 text-ink" : ""}`}
         >
           Aa
+        </button>
+        <button
+          type="button"
+          aria-label="Whole word"
+          aria-pressed={options.wholeWord}
+          title="Whole Word"
+          onClick={() => void settings.set({ find: { wholeWord: !options.wholeWord } }).catch(() => {})}
+          className={`${ICON} w-7 flex-col gap-0 text-[11px] font-medium leading-none ${options.wholeWord ? "bg-ink/10 text-ink" : ""}`}
+        >
+          ab
+          <svg width="14" height="4" viewBox="0 0 14 4" aria-hidden>
+            <path d="M1 0v3h12V0" fill="none" stroke="currentColor" strokeWidth="1.1" />
+          </svg>
         </button>
         <span aria-live="polite" className="w-[4.5rem] text-right tabular-nums text-ink-faint">
           {label}

@@ -29,7 +29,7 @@ pub fn defaults(home: &Path) -> Value {
             "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line",
             "theme": "system"
         },
-        "find": { "matchCase": false },
+        "find": { "matchCase": false, "wholeWord": false },
         "library": { "folder": home.join("Writer").to_string_lossy() },
         "updates": { "automatic": false }
     })

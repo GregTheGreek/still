@@ -82,7 +82,7 @@ export interface Settings {
   version: number;
   writing: WritingSettings;
   /** The find panel's options, shared by every tab and window. */
-  find: { matchCase: boolean };
+  find: { matchCase: boolean; wholeWord: boolean };
   library: { folder: string };
   updates: { automatic: boolean };
   ai?: { enabled?: boolean; [key: string]: unknown };

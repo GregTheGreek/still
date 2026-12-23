@@ -19,7 +19,7 @@ import { formatCommands, formatState } from "./keymap";
 import { KeystrokeTimer } from "./perf-overlay";
 import { lastTransaction, styleCheckPlugin, type CheckStyle } from "./style-check";
 import { linkPopover } from "./link-popover";
-import { findNext, findPlugin, findStatus, replaceAll, replaceCurrent, setQuery } from "./find";
+import { findNext, findPlugin, type FindOptions, findStatus, replaceAll, replaceCurrent, setQuery } from "./find";
 import { imagesPlugin, insertImage } from "./images";
 import { parseMarkdown } from "./markdown";
 import { blockMarkdown, openMarkdown, writeMarkdown, type Source } from "./source-preserving";
@@ -65,8 +65,8 @@ export interface Editor extends EditorHandle {
   formatState(): { active: Set<string>; available: Set<string> };
   /** Searches the document for `query` and selects the first match from the
    *  selection on; an empty query clears the highlights. Case is ignored
-   *  unless `matchCase`. */
-  find(query: string, matchCase?: boolean): void;
+   *  and matches may sit inside words, unless `options` say otherwise. */
+  find(query: string, options?: FindOptions): void;
   /** Selects the next match, or the previous one, wrapping around. */
   findNext(backwards?: boolean): void;
   /** Replaces the selected match and selects the next. */
@@ -250,7 +250,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       return command(view.state, view.dispatch, view);
     },
     formatState: () => formatState(view.state),
-    find: (query, matchCase) => setQuery(view, query, matchCase),
+    find: (query, options) => setQuery(view, query, options),
     findNext: (backwards) => findNext(view, backwards),
     replace: (text) => replaceCurrent(view, text),
     replaceAll: (text) => replaceAll(view, text),

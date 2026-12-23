@@ -481,13 +481,24 @@ describe("find and replace", () => {
 
   it("matches case only when asked, still treating quotes alike", () => {
     open("Writer, writer, WRITER’s", 0);
-    editor.find("writer", true);
+    editor.find("writer", { matchCase: true, wholeWord: false });
     expect(editor.findStatus()).toMatchObject({ count: 1, current: 0 });
     expect(editor.view.state.selection.from).toBe(9);
-    editor.find("WRITER's", true);
+    editor.find("WRITER's", { matchCase: true, wholeWord: false });
     expect(found()).toBe("WRITER’s");
     editor.replaceAll("x");
     expect(md()).toBe("Writer, writer, x\n");
+  });
+
+  it("finds whole words only when asked, past a match inside a word", () => {
+    open("catcat cat, cat_x (cat) concat", 0);
+    editor.find("cat", { matchCase: false, wholeWord: true });
+    expect(editor.findStatus()).toMatchObject({ count: 2, current: 0 });
+    expect(editor.view.state.selection.from).toBe(8);
+    editor.replaceAll("dog");
+    expect(md()).toBe("catcat dog, cat_x (dog) concat\n");
+    editor.find("cat", { matchCase: false, wholeWord: false });
+    expect(editor.findStatus().count).toBe(4);
   });
 
   it("steps forward and back, wrapping around", () => {
