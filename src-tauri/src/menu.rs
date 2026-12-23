@@ -167,6 +167,14 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             "Quote",
             Some("CmdOrCtrl+Shift+."),
         )?)
+        .item(&sep()?)
+        .item(&table(app)?)
+        .item(&item(
+            app,
+            "format:footnote",
+            "Insert Footnote",
+            Some("CmdOrCtrl+Alt+N"),
+        )?)
         .build()?;
 
     let mut view = SubmenuBuilder::new(app, "View")
@@ -303,6 +311,30 @@ fn find(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
             "Find Previous",
             Some("CmdOrCtrl+Shift+G"),
         )?)
+        .build()
+}
+
+/// Format › Table. The row and column items act on the table the caret is in.
+fn table(app: &AppHandle) -> tauri::Result<Submenu<Wry>> {
+    SubmenuBuilder::new(app, "Table")
+        .item(&item(
+            app,
+            "format:table",
+            "Insert Table",
+            Some("CmdOrCtrl+Alt+T"),
+        )?)
+        .item(&PredefinedMenuItem::separator(app)?)
+        .item(&item(app, "format:table-add-row", "Add Row", None)?)
+        .item(&item(app, "format:table-add-column", "Add Column", None)?)
+        .item(&PredefinedMenuItem::separator(app)?)
+        .item(&item(app, "format:table-delete-row", "Delete Row", None)?)
+        .item(&item(
+            app,
+            "format:table-delete-column",
+            "Delete Column",
+            None,
+        )?)
+        .item(&item(app, "format:table-delete", "Delete Table", None)?)
         .build()
 }
 

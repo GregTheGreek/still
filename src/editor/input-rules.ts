@@ -10,6 +10,7 @@ import {
 import type { MarkType } from "prosemirror-model";
 import type { EditorState, Plugin, Transaction } from "prosemirror-state";
 import { schema } from "./schema";
+import { footnoteInputRules } from "./footnotes";
 
 /**
  * Typed Markdown turns into structure (ARCHITECTURE.md §4). Backspace right
@@ -79,6 +80,7 @@ export function buildInputRules(smart: () => boolean): Plugin {
     markRule(new RegExp(`${before}(_)([^_\\s](?:[^_]*[^_\\s])?)_$`), marks.em, (d) => ({ delim: d })),
     markRule(new RegExp(`${before}(~~)([^~\\s](?:[^~]*[^~\\s])?)~~$`), marks.strike, () => null),
     markRule(/(^|[^`])(`)([^`]+)`$/, marks.code, () => null),
+    ...footnoteInputRules(),
   ];
   const smartRules = [...smartQuotes, emDash, ellipsis].map(
     (rule) =>

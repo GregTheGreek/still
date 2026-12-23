@@ -70,34 +70,60 @@ md.block.ruler.before(
   { alt: [] },
 );
 
-/** A table nested in a quote or list, rebuilt from its cells: its exact text
- *  is only kept for top-level blocks (source preservation keeps those). */
-function tableText(tokens: Token[], from: number, to: number): string {
-  const rows: string[] = [];
-  let cells: string[] = [];
-  let aligns: string[] = [];
-  let inHead = false;
-  for (let i = from; i <= to; i++) {
-    const t = tokens[i];
-    if (t.type === "thead_open") inHead = true;
-    else if (t.type === "thead_close") inHead = false;
-    else if (t.type === "th_open" || t.type === "td_open") {
-      if (inHead) {
-        const style = String(t.attrGet("style") ?? "");
-        aligns.push(
-          style.includes("center") ? ":-:" : style.includes("right") ? "--:" : style.includes("left") ? ":--" : "---",
-        );
-      }
-    } else if (t.type === "inline") cells.push(t.content.replace(/\|/g, "\\|"));
-    else if (t.type === "tr_close") {
-      rows.push(`| ${cells.join(" | ")} |`);
-      if (rows.length === 1) rows.push(`| ${aligns.join(" | ")} |`);
-      cells = [];
+const FOOTNOTE_DEF = /^\[\^([^\]\s]+)\]:[ \t]*/;
+
+// `[^label]: text`, with lines that continue its paragraph. A note of more
+// than one paragraph (a blank line, then an indented one) stays source.
+md.block.ruler.before("reference", "footnote_def", (state, startLine, endLine, silent) => {
+  if (state.sCount[startLine] - state.blkIndent >= 4) return false;
+  const text = (n: number) => state.src.slice(state.bMarks[n] + state.tShift[n], state.eMarks[n]);
+  const m = FOOTNOTE_DEF.exec(text(startLine));
+  if (!m) return false;
+  if (silent) return true;
+  // Its paragraph ends as any paragraph does, or at the next note.
+  const terminators = state.md.block.ruler.getRules("paragraph");
+  const parentType = state.parentType;
+  state.parentType = "paragraph";
+  const lines = [text(startLine).slice(m[0].length)];
+  let next = startLine + 1;
+  for (; next < endLine && !state.isEmpty(next); next++) {
+    if (state.sCount[next] - state.blkIndent < 4 && state.sCount[next] >= 0) {
+      if (FOOTNOTE_DEF.test(text(next)) || terminators.some((rule) => rule(state, next, endLine, true))) break;
     }
+    lines.push(text(next));
   }
-  aligns = [];
-  return rows.join("\n");
-}
+  state.parentType = parentType;
+  let after = next;
+  while (after < endLine && state.isEmpty(after)) after++;
+  if (after > next && after < endLine && state.sCount[after] - state.blkIndent >= 4) {
+    let end = after;
+    while (end < endLine && (state.isEmpty(end) || state.sCount[end] - state.blkIndent >= 4)) end++;
+    while (state.isEmpty(end - 1)) end--;
+    sourceToken(state, startLine, end, "Footnote");
+    state.line = end;
+    return true;
+  }
+  const open = state.push("footnote_def_open", "div", 1);
+  open.meta = { label: m[1] };
+  open.map = [startLine, next];
+  const inline = state.push("inline", "", 0);
+  inline.content = lines.join("\n").trim();
+  inline.map = [startLine, next];
+  inline.children = [];
+  state.push("footnote_def_close", "div", -1);
+  state.line = next;
+  return true;
+});
+
+// `[^label]`: a footnote reference.
+md.inline.ruler.before("link", "footnote_ref", (state, silent) => {
+  if (state.src.charCodeAt(state.pos) !== 0x5b || state.src.charCodeAt(state.pos + 1) !== 0x5e) return false;
+  const m = /^\[\^([^\]\s]+)\]/.exec(state.src.slice(state.pos, state.posMax));
+  if (!m) return false;
+  if (!silent) state.push("footnote_ref", "sup", 0).meta = { label: m[1] };
+  state.pos += m[0].length;
+  return true;
+});
 
 function sourceBlock(state: StateCore, map: [number, number], kind: string, content: string, level: number) {
   const token = new state.Token("source_block", "pre", 0);
@@ -109,13 +135,9 @@ function sourceBlock(state: StateCore, map: [number, number], kind: string, cont
   return token;
 }
 
-// After block parsing: tables and HTML blocks become source blocks; source
-// lines no block claimed (link and footnote definitions) become source
-// blocks too; and footnote labels stop resolving as links.
+// After block parsing: HTML blocks become source blocks, and so do source
+// lines no block claimed (link definitions).
 md.core.ruler.after("block", "writer_blocks", (state) => {
-  const refs = state.env.references as Record<string, unknown> | undefined;
-  if (refs) for (const label of Object.keys(refs)) if (label.startsWith("^")) delete refs[label];
-
   const lines = state.src.split("\n");
   const out: Token[] = [];
   let covered = 0;
@@ -126,8 +148,7 @@ md.core.ruler.after("block", "writer_blocks", (state) => {
     while (end > start && !lines[end - 1].trim()) end--;
     if (end > start) {
       const text = lines.slice(start, end).join("\n");
-      const kind = /^\s{0,3}\[\^/.test(lines[start]) ? "Footnote" : "Link definitions";
-      out.push(sourceBlock(state, [start, end], kind, text, 0));
+      out.push(sourceBlock(state, [start, end], "Link definitions", text, 0));
     }
   };
   const tokens = state.tokens;
@@ -137,14 +158,7 @@ md.core.ruler.after("block", "writer_blocks", (state) => {
       fillGap(t.map[0]);
       covered = Math.max(covered, t.map[1]);
     }
-    if (t.type === "table_open") {
-      let j = i;
-      while (tokens[j].type !== "table_close" || tokens[j].level !== t.level) j++;
-      const map = t.map as [number, number];
-      const text = t.level === 0 ? lines.slice(map[0], map[1]).join("\n") : tableText(tokens, i, j);
-      out.push(sourceBlock(state, map, "Table", text.replace(/\n+$/, ""), t.level));
-      i = j;
-    } else if (t.type === "html_block") {
+    if (t.type === "html_block") {
       out.push(sourceBlock(state, t.map as [number, number], "HTML", t.content.replace(/\n+$/, ""), t.level));
     } else out.push(t);
   }
@@ -193,6 +207,11 @@ const tokenizer = {
   },
 };
 
+/** A cell's alignment, from markdown-it's `style="text-align:…"`. */
+function cellAlign(tok: Token): string | null {
+  return /text-align:(left|center|right)/.exec(String(tok.attrGet("style") ?? ""))?.[1] ?? null;
+}
+
 export const parser = new MarkdownParser(schema, tokenizer as unknown as typeof md, {
   blockquote: { block: "blockquote" },
   paragraph: { block: "paragraph" },
@@ -213,6 +232,14 @@ export const parser = new MarkdownParser(schema, tokenizer as unknown as typeof 
   code_block: { block: "code_block", noCloseToken: true },
   fence: { block: "code_block", getAttrs: (tok) => ({ info: tok.info || "" }), noCloseToken: true },
   source_block: { block: "source_block", getAttrs: (tok) => ({ kind: tok.info }), noCloseToken: true },
+  table: { block: "table" },
+  thead: { ignore: true },
+  tbody: { ignore: true },
+  tr: { block: "table_row" },
+  th: { block: "table_cell", getAttrs: (tok) => ({ header: true, align: cellAlign(tok) }) },
+  td: { block: "table_cell", getAttrs: (tok) => ({ align: cellAlign(tok) }) },
+  footnote_def: { block: "footnote_def", getAttrs: (tok) => ({ label: tok.meta?.label }) },
+  footnote_ref: { node: "footnote_ref", getAttrs: (tok) => ({ label: tok.meta?.label }) },
   hr: { node: "horizontal_rule", getAttrs: (tok) => ({ markup: tok.markup }) },
   image: {
     node: "image",
@@ -238,8 +265,8 @@ export function parseMarkdown(text: string): Node {
 }
 
 /** Inline constructs the schema doesn't model, written back unescaped:
- *  footnote references, inline maths, inline HTML and entities. */
-const LITERAL = /\[\^[^\]\s]+\]|\$[^\s$][^$\n]*\$|<\/?[A-Za-z][^<>\n]*>|<!--[\s\S]*?-->|&#?\w+;/g;
+ *  inline maths, inline HTML and entities. */
+const LITERAL = /\$[^\s$][^$\n]*\$|<\/?[A-Za-z][^<>\n]*>|<!--[\s\S]*?-->|&#?\w+;/g;
 
 /** Whether the link being written is an autolink, whose text isn't escaped. */
 let inAutolink = false;
@@ -256,7 +283,9 @@ function writeText(state: MarkdownSerializerState, text: string, parent: Node, i
     // A line starting a paragraph's line is read like a block's start: a
     // lazy `# bar` or `- bar` must not turn into a heading or a list, and
     // leading whitespace (from `&#9;`) must not turn into code.
-    const lineStart = i > 0 || index === 0 || parent.child(index - 1).type.name === "hard_break";
+    // A table cell is never a line's start.
+    const lineStart =
+      parent.type.name !== "table_cell" && (i > 0 || index === 0 || parent.child(index - 1).type.name === "hard_break");
     if (i > 0) state.text("\n", false);
     if (lineStart) {
       const lead = /^[ \t]+/.exec(line)?.[0] ?? "";
@@ -305,6 +334,19 @@ export const serializer = new MarkdownSerializer(
     source_block(state, node) {
       state.text(node.textContent, false);
       state.closeBlock(node);
+    },
+    table(state, node) {
+      tableLines(node).forEach((line, i) => {
+        if (i) state.ensureNewLine();
+        state.write(line);
+      });
+      state.closeBlock(node);
+    },
+    footnote_def(state, node) {
+      state.wrapBlock("    ", `[^${node.attrs.label}]: `, node, () => state.renderInline(node));
+    },
+    footnote_ref(state, node) {
+      state.write(`[^${node.attrs.label}]`);
     },
     heading(state, node) {
       state.write("#".repeat(node.attrs.level) + " ");
@@ -393,6 +435,47 @@ export const serializer = new MarkdownSerializer(
     },
   },
 );
+
+/** A serializer state of its own renders each cell (its constructor and
+ *  output are public at run time, though not in the typings). */
+const CellState = MarkdownSerializerState as unknown as new (
+  nodes: MarkdownSerializer["nodes"],
+  marks: MarkdownSerializer["marks"],
+  options: object,
+) => MarkdownSerializerState & { out: string };
+
+/** A table's lines: cells padded to their column's width, `|` escaped,
+ *  and the delimiter row after the header giving each column's alignment. */
+function tableLines(table: Node): string[] {
+  const rows: string[][] = [];
+  table.forEach((row) => {
+    const cells: string[] = [];
+    row.forEach((cell) => {
+      const state = new CellState(serializer.nodes, serializer.marks, {});
+      state.renderInline(cell);
+      cells.push(state.out.replace(/\n/g, " ").replace(/\|/g, "\\|").trim());
+    });
+    rows.push(cells);
+  });
+  const header = table.firstChild!;
+  const columns = Math.max(...rows.map((r) => r.length));
+  const aligns = Array.from({ length: columns }, (_, i) => (i < header.childCount ? header.child(i).attrs.align : null));
+  const length = (s: string) => [...s].length;
+  const widths = aligns.map((_, i) => Math.max(3, ...rows.map((r) => length(r[i] ?? ""))));
+  const pad = (s: string, i: number) => {
+    const space = widths[i] - length(s);
+    const before = aligns[i] === "right" ? space : aligns[i] === "center" ? Math.floor(space / 2) : 0;
+    return " ".repeat(before) + s + " ".repeat(space - before);
+  };
+  const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
+  const rule = aligns.map((a, i) => {
+    const dashes = "-".repeat(widths[i] - (a === "center" ? 2 : a ? 1 : 0));
+    return a === "center" ? `:${dashes}:` : a === "left" ? `:${dashes}` : a === "right" ? `${dashes}:` : dashes;
+  });
+  const lines = rows.map((r) => line(aligns.map((_, i) => pad(r[i] ?? "", i))));
+  lines.splice(1, 0, line(rule));
+  return lines;
+}
 
 function isPlainURL(attrs: { href: string; title: string | null }, parent: Node, index: number) {
   if (attrs.title || !/^\w+:/.test(attrs.href)) return false;

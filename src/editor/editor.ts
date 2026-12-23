@@ -9,6 +9,7 @@ import type { Block, EditorHandle } from "./editor-handle";
 import { buildInputRules } from "./input-rules";
 import { buildKeymap } from "./keymap";
 import { taskItems } from "./task-items";
+import { footnotesPlugin } from "./footnotes";
 import { focusPlugin } from "./focus-plugin";
 import { typewriterPlugin } from "./typewriter-plugin";
 import { headingMarkers } from "./heading-marker-plugin";
@@ -112,6 +113,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     ...buildKeymap(),
     history({ newGroupDelay: 500 }),
     taskItems,
+    footnotesPlugin,
     headingMarkers,
     focusPlugin(() => modes),
     typewriterPlugin(() => modes),

@@ -76,7 +76,9 @@ export function writeMarkdown(doc: Node, source: Source | null): string {
       return;
     }
     const text = serializeNode(node);
-    out += (i === 0 ? (source?.lead ?? "") : "\n\n") + text;
+    // House style lists footnotes one per line.
+    const notes = i > 0 && node.type.name === "footnote_def" && doc.child(i - 1).type.name === "footnote_def";
+    out += (i === 0 ? (source?.lead ?? "") : notes ? "\n" : "\n\n") + text;
   });
   if (out.trim() === "" && doc.childCount <= 1 && !doc.firstChild?.content.size) return out;
   out += source ? source.tail : "\n";

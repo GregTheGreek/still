@@ -16,7 +16,7 @@ export const PARAGRAPH_PAUSE_MS = 6000;
 export const FAILURE_BACKOFF_MS = 30_000;
 const MIN_WORDS = 8;
 /** Blocks never reviewed: their words aren't prose. */
-const SKIPPED = new Set(["heading", "code_block", "source_block", "horizontal_rule", "image"]);
+const SKIPPED = new Set(["heading", "code_block", "source_block", "table", "footnote_def", "horizontal_rule", "image"]);
 /** A sentence's end, optionally closed by a quote or bracket, at the caret. */
 const SENTENCE_END = /[.?!…]["'”’)\]]?$/;
 

@@ -163,6 +163,89 @@
   user-select: none;
 }
 
+/* Tables: the header in bold over a firmer rule, hairlines between rows.
+   A table wider than the column scrolls sideways. */
+.writer-editor table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.writer-editor :is(th, td) {
+  min-width: 3em;
+  padding: 0.3em 1em 0.3em 0;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-ink) 10%, transparent);
+}
+
+.writer-editor :is(th, td) + :is(th, td) {
+  padding-left: 1em;
+}
+
+.writer-editor th {
+  font-weight: 700;
+  border-bottom-color: color-mix(in srgb, var(--color-ink) 28%, transparent);
+}
+
+.writer-editor tr:last-child > td {
+  border-bottom: 0;
+}
+
+/* Footnotes: the reference as its label in superscript; the note smaller,
+   its label hanging in the margin, the first of a run under a short rule. */
+.writer-editor .footnote-ref {
+  font-family: var(--font-sans);
+  font-size: 0.68em;
+  line-height: 0;
+  vertical-align: super;
+  padding: 0 0.1em;
+  color: var(--color-accent, #3a7bd5);
+  cursor: pointer;
+  user-select: none;
+}
+
+.writer-editor .footnote-ref.ProseMirror-selectednode {
+  outline: 1px solid var(--color-accent, #3a7bd5);
+  border-radius: 2px;
+}
+
+.writer-editor .footnote {
+  position: relative;
+  font-size: 0.9em;
+  color: color-mix(in srgb, var(--color-ink) 80%, transparent);
+}
+
+.writer-editor .footnote::before {
+  content: attr(data-label);
+  position: absolute;
+  right: calc(100% + 0.6em);
+  font-family: var(--font-sans);
+  font-size: 0.75em;
+  line-height: 1.6;
+  color: var(--color-accent, #3a7bd5);
+  user-select: none;
+  pointer-events: none;
+}
+
+.writer-editor > :not(.footnote) + .footnote {
+  margin-top: 2.4em;
+}
+
+.writer-editor > :not(.footnote) + .footnote::after {
+  content: "";
+  position: absolute;
+  top: -1.2em;
+  left: 0;
+  width: 4em;
+  border-top: 1px solid color-mix(in srgb, var(--color-ink) 18%, transparent);
+}
+
+.writer-editor > .footnote + .footnote {
+  margin-top: 0.35em;
+}
+
 .writer-editor .hr {
   padding: 0.6em 0;
 }
@@ -222,7 +305,7 @@
 }
 
 /* Blocks with a colour of their own don't inherit the dimming. */
-.writer-editor[data-focus] :is(blockquote, pre, s):not(.focus-current, .focus-current *) {
+.writer-editor[data-focus] :is(blockquote, pre, s, .footnote):not(.focus-current, .focus-current *) {
   color: color-mix(in srgb, var(--color-ink) 30%, transparent);
 }
 

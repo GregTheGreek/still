@@ -8,6 +8,20 @@ import { TextSelection, type Command, type EditorState, type Plugin } from "pros
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { editLink, linkAt } from "./link-popover";
 import { schema } from "./schema";
+import { insertFootnote, leaveNote } from "./footnotes";
+import {
+  addColumn,
+  addRow,
+  arrowOut,
+  cellAround,
+  deleteColumn,
+  deleteRow,
+  deleteTable,
+  enterInTable,
+  insertTable,
+  nextCell,
+  tableFromLine,
+} from "./tables";
 
 type ListKind = "bullet-list" | "ordered-list" | "task-list";
 
@@ -81,8 +95,9 @@ const splitItem: Command = (state, dispatch) => {
 };
 
 /** Enter on a paragraph that is only ```lang or --- makes a code block or a
- *  rule, as typed Markdown would. */
+ *  rule, and one that is only `| a | b |` a table, as typed Markdown would. */
 const enterRules: Command = (state, dispatch) => {
+  if (tableFromLine(state, dispatch)) return true;
   const { $from, empty } = state.selection;
   const para = $from.parent;
   if (!empty || para.type !== schema.nodes.paragraph || $from.parentOffset !== para.content.size) return false;
@@ -120,6 +135,13 @@ export const formatCommands: Record<string, Command> = {
   "task-list": list("task-list"),
   quote,
   link: editLink,
+  table: insertTable,
+  "table-add-row": addRow,
+  "table-add-column": addColumn,
+  "table-delete-row": deleteRow,
+  "table-delete-column": deleteColumn,
+  "table-delete": deleteTable,
+  footnote: insertFootnote,
   ...Object.fromEntries([1, 2, 3, 4, 5, 6].map((level) => [`heading-${level}`, heading(level)])),
 };
 
@@ -144,6 +166,7 @@ export function formatState(state: EditorState): { active: Set<string>; availabl
   const around = listAround(state);
   if (around) active.add(around.kind);
   for (let d = $from.depth; d > 0; d--) if ($from.node(d).type === nodes.blockquote) active.add("quote");
+  if (cellAround(state)) active.add("table");
   const available = new Set(Object.keys(formatCommands).filter((name) => formatCommands[name](state)));
   return { active, available };
 }
@@ -166,15 +189,20 @@ export function buildKeymap(extra: Record<string, Command> = {}): Plugin[] {
     "Shift-Mod-7": formatCommands["ordered-list"],
     "Shift-Mod-9": formatCommands["task-list"],
     "Shift-Mod-.": formatCommands.quote,
-    Enter: chainCommands(enterRules, splitItem),
-    // Outside a list, Tab types a tab and Shift-Tab does nothing, so the
-    // browser never moves focus out of the page.
-    Tab: chainCommands(sinkListItem(nodes.list_item), (state, dispatch) => {
+    "Alt-Mod-t": formatCommands.table,
+    "Alt-Mod-n": formatCommands.footnote,
+    Enter: chainCommands(enterInTable, leaveNote, enterRules, splitItem),
+    // In a table Tab moves between cells. Outside a list, Tab types a tab
+    // and Shift-Tab does nothing, so the browser never moves focus out of the page.
+    Tab: chainCommands(nextCell(false), sinkListItem(nodes.list_item), (state, dispatch) => {
       dispatch?.(state.tr.insertText("\t").scrollIntoView());
       return true;
     }),
-    "Shift-Tab": chainCommands(liftListItem(nodes.list_item), () => true),
-    "Shift-Enter": chainCommands(exitCode, (state, dispatch) => {
+    "Shift-Tab": chainCommands(nextCell(true), liftListItem(nodes.list_item), () => true),
+    ArrowDown: arrowOut(1),
+    ArrowUp: arrowOut(-1),
+    // A table cell holds one line.
+    "Shift-Enter": chainCommands((state) => !!cellAround(state), exitCode, (state, dispatch) => {
       dispatch?.(state.tr.replaceSelectionWith(nodes.hard_break.create()).scrollIntoView());
       return true;
     }),

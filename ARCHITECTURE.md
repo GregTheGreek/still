@@ -50,12 +50,12 @@ Still follows iA Writer's principles (one column of text, chrome that steps back
 
 A window holds one or more documents as tabs. What shows is a single column of text, about 64 characters wide, centred, in IBM Plex Mono by default. There is no toolbar and no visible title bar: the tab bar and the macOS traffic lights stay hidden until the pointer comes within about 40 px of the top of the window, then slide in together, and hide again about a second after the pointer leaves. Switching tabs from the keyboard shows the bar briefly so the writer can see where they are. Still's own chrome (the status line, the margin's controls) fades out while the writer types; moving the pointer or pausing brings it back, and nothing that reveals on hover appears while the writer is typing.
 
-Formatting appears as it is typed. Typing `## ` at the start of a line turns the line into a heading; typing `**word**` makes the word bold; `- ` starts a list; `> ` starts a quote. The Markdown markers disappear once they take effect. Headings show a faint `#` hanging in the left margin so the writer can still see the level, as iA Writer does. Writing raw Markdown is not a goal, but anything typed as Markdown works and anything in the file survives a save.
+Formatting appears as it is typed. Typing `## ` at the start of a line turns the line into a heading; typing `**word**` makes the word bold; `- ` starts a list; `> ` starts a quote. The Markdown markers disappear once they take effect. Headings show a faint `#` hanging in the left margin so the writer can still see the level, as iA Writer does. Tables show as tables, and footnotes as a small raised label in the text with the note itself at the end of the document. Writing raw Markdown is not a goal, but anything typed as Markdown works and anything in the file survives a save.
 
 Four panels are hidden by default:
 
 - **The library sidebar** on the left lists the library's folders and documents, newest first, with a search field. It slides in over the text, without moving the column, when the pointer rests within about 12 px of the window's left edge for 150 ms (so crossing the edge on the way to the Dock doesn't open it), and slides away a second after the pointer leaves, unless its search field has focus or a move is in progress. ⌘⇧L (View › Library) pins it open beside the text, or unpins it; the menu's checkmark shows the pinned state.
-- **The formatting bar** at the bottom slides up when the pointer nears the bottom edge, with buttons for the Format menu's commands.
+- **The formatting bar** at the bottom slides up when the pointer nears the bottom edge, with buttons for the Format menu's commands. Its table button inserts a table, or, with the caret in one, opens a small menu of the table's row and column commands.
 - **The outline** (View › Outline, ⌥⌘O) lists the document's headings in a narrow column left of the text, indented by level, with the section holding the caret marked. Clicking a heading puts the caret at its start and scrolls it to the top of the window. It stays off until the writer turns it on, takes its own room beside the text instead of covering it, and fades while the writer types.
 - **The margin** on the right shows AI feedback cards when AI is on and there is feedback. It doesn't appear otherwise.
 
@@ -114,7 +114,8 @@ src/
   app/          App.tsx, Window.tsx, Sidebar.tsx, Settings/, StatusLine.tsx, menu-actions.ts
   editor/       schema.ts, markdown.ts, source-preserving.ts, input-rules.ts, keymap.ts,
                 focus-plugin.ts, typewriter-plugin.ts, heading-marker-plugin.ts,
-                link-popover.ts, images.ts, stats.ts, blocks.ts, editor-handle.ts,
+                link-popover.ts, images.ts, tables.ts, footnotes.ts, stats.ts, blocks.ts,
+                editor-handle.ts,
                 editor.css, fixtures/ (round-trip corpus)
   review/       ambient-trigger.ts, notes-plugin.ts, margin-layout.ts, Margin.tsx,
                 NoteCard.tsx, proposals-plugin.ts, ProposalBar.tsx, learning.ts,
@@ -160,18 +161,21 @@ Defined in `src/editor/schema.ts`, starting from `prosemirror-markdown`'s schema
 | `horizontal_rule` | `---` | |
 | `image` (attrs `src`, `alt`, `title`) | `![alt](src)` | Rendered from the file's folder through Tauri's asset protocol. |
 | `hard_break` | two spaces or `\` at line end | |
-| `source_block` (attr `text`) | anything else at block level | Tables, front matter, HTML blocks, footnote definitions and maths blocks. Shown as an editable monospace block with a faint label ("Table", "Front matter"). Its text is written back exactly. |
+| `table`, `table_row`, `table_cell` (attrs `header`, `align`) | GFM tables | The first row is the header. Each cell holds one line of text with marks, images and footnote references, and remembers its column's alignment (`:--`, `:-:`, `--:`). Rows with too few cells get empty ones; cells past the header's count are dropped, as GFM does. |
+| `footnote_ref` (attr `label`) | `[^label]` | An inline atom drawn as its label in superscript. Any `[^label]` becomes one, with or without a note, so a missing note shows. |
+| `footnote_def` (attr `label`) | `[^label]: text`, with lines that continue its paragraph | The note: smaller text with its label hanging in the left margin; the first of a run of notes sits under a short rule. |
+| `source_block` (attr `text`) | anything else at block level | Front matter, HTML blocks, link definitions, footnotes of more than one paragraph and maths blocks. Shown as an editable monospace block with a faint label ("Front matter", "Footnote"). Its text is written back exactly. |
 | marks `strong`, `em`, `strike`, `code`, `link` (attrs `href`, `title`) | `**`, `*`, `~~`, `` ` ``, `[text](url)` | `em` and `strong` remember the delimiter the file used (`*` or `_`). |
 
-`source_block` is the main design choice here. Rendering every Markdown construct properly is a large amount of work that adds little to writing prose. Instead, anything the editor doesn't render is shown honestly as source, kept byte for byte, and still editable. Tables are the first candidate to render properly after version 1.
+`source_block` is the main design choice here. Rendering every Markdown construct properly is a large amount of work that adds little to writing prose. Instead, anything the editor doesn't render is shown honestly as source, kept byte for byte, and still editable. Tables and footnotes were the first constructs to graduate from it, because writers compare Still with Typora, Ulysses and Obsidian, which render both. A table is real structure the writer edits cell by cell; Still doesn't use `prosemirror-tables`, whose merged cells, cell selection and column resizing GFM tables can't express, and has no table toolbar: the Format menu and the formatting bar carry the few commands.
 
-Inline constructs the schema doesn't model, such as footnote references `[^1]`, inline maths and inline HTML, stay as literal text. The serializer is configured not to escape them (section 17 covers the round-trip tests that guard this).
+Inline constructs the schema doesn't model, such as inline maths and inline HTML, stay as literal text. The serializer is configured not to escape them (section 17 covers the round-trip tests that guard this). A `[^label]` typed as plain text (after Backspace undid its input rule) is escaped as `\[^label\]`, so it stays text when the file reopens.
 
 ### Markdown in and out
 
-`src/editor/markdown.ts` builds a `MarkdownParser` from `prosemirror-markdown` over a `markdown-it` instance in CommonMark mode with tables and strikethrough on, linkify off, and HTML on (so HTML blocks are recognized and turned into `source_block`). Front matter (a `---` block on the first line) is cut off before parsing and becomes a leading `source_block`.
+`src/editor/markdown.ts` builds a `MarkdownParser` from `prosemirror-markdown` over a `markdown-it` instance in CommonMark mode with tables and strikethrough on, linkify off, and HTML on (so HTML blocks are recognized and turned into `source_block`). Front matter (a `---` block on the first line) is cut off before parsing and becomes a leading `source_block`. markdown-it has no footnotes, and `markdown-it-footnote` would move notes to the end of the token stream, so `markdown.ts` adds two small rules: a block rule for `[^label]:` notes, ahead of link definitions, and an inline rule for `[^label]` references.
 
-The `MarkdownSerializer` writes Still's house style for blocks the writer edited: ATX headings, the list marker and emphasis delimiter the node remembers, fenced code blocks with backticks, and one blank line between blocks.
+The `MarkdownSerializer` writes Still's house style for blocks the writer edited: ATX headings, the list marker and emphasis delimiter the node remembers, fenced code blocks with backticks, tables with a leading and trailing pipe and every column padded to its widest cell (by its alignment, `|` escaped as `\|`), footnotes one per line with continuation lines indented four spaces, and one blank line between other blocks.
 
 ### Saving without reformatting
 
@@ -182,11 +186,11 @@ A Markdown file has many spellings of the same document, and a serializer always
 3. On save, each top-level node found in the map writes its original text and spacing; every other node is serialized.
 4. The original file's line endings and trailing newline are kept.
 
-A file opened and saved without changes is therefore byte-identical, and an edited file differs only in the blocks the writer changed. A list is one top-level block, so editing one item rewrites that list in house style; this is an accepted cost.
+A file opened and saved without changes is therefore byte-identical, and an edited file differs only in the blocks the writer changed. A list is one top-level block, so editing one item rewrites that list in house style; this is an accepted cost. The same goes for a table: editing one cell rewrites the table, padded, which is also how a hand-aligned table stays aligned.
 
 ### Input rules and keys
 
-`src/editor/input-rules.ts` turns typed Markdown into structure: `#`–`######` plus space, `> `, `- ` / `* ` / `+ `, `1. `, `- [ ] `, ```` ``` ```` plus Enter, `---` plus Enter, and the inline pairs `**…**`, `*…*`, `_…_`, `~~…~~` and `` `…` ``. It also applies smart quotes and dashes, which Settings can turn off. Backspace right after a rule fires undoes it (`undoInputRule`), so a writer who wanted the literal characters gets them.
+`src/editor/input-rules.ts` turns typed Markdown into structure: `#`–`######` plus space, `> `, `- ` / `* ` / `+ `, `1. `, `- [ ] `, ```` ``` ```` plus Enter, `---` plus Enter, a line that is only `| a | b |` plus Enter (a table with those headers), `[^label]` (a footnote reference) and `[^label]: ` at the start of a paragraph (its note), and the inline pairs `**…**`, `*…*`, `_…_`, `~~…~~` and `` `…` ``. It also applies smart quotes and dashes, which Settings can turn off. Backspace right after a rule fires undoes it (`undoInputRule`), so a writer who wanted the literal characters gets them.
 
 | Keys | Action |
 |---|---|
@@ -195,6 +199,11 @@ A file opened and saved without changes is therefore byte-identical, and an edit
 | ⌘1 to ⌘6, ⌘0 | Heading level, back to paragraph |
 | ⌘⇧8, ⌘⇧7, ⌘⇧9 | Bullet list, numbered list, task list |
 | ⌘⇧. | Quote |
+| ⌥⌘T | Insert a table: three columns, a header and one row, in place of an empty paragraph or after the caret's block |
+| ⌥⌘N | Insert a footnote: a reference after the selection, the next free number as its label, its note after the last note or at the end, and the caret in the note |
+| Tab, ⇧Tab in a table | Next and previous cell; Tab in the last cell adds a row |
+| Enter in a table | The cell below; on the last row a new row, or, on an empty last row, out of the table into a paragraph |
+| Enter in a footnote | Back to the text, just after the note's reference |
 | Tab, ⇧Tab in a list | Indent, outdent |
 | ⌘Z, ⌘⇧Z | Undo, redo (`prosemirror-history`, grouped by 500 ms pauses) |
 | ⌘⇧F, ⌘⇧T | Focus mode, typewriter mode |
@@ -212,6 +221,8 @@ All are small ProseMirror plugins in `src/editor/`:
 - `heading-marker-plugin.ts`: a widget decoration that draws the faint `#` marks in the left margin.
 - `link-popover.ts`: shows a link's URL under it while the caret is inside, with Edit and Open.
 - `images.ts`: resolves relative `src` against the document's folder. Pasting or dropping an image file copies it into an `images/` folder next to the document and inserts a relative link. This is the only time Still writes a file the writer didn't ask for, and it is the same thing iA Writer does.
+- `tables.ts`: the table commands above, and the Format menu's Table submenu (Add Row, Add Column, Delete Row, Delete Column, Delete Table). Structural changes rebuild the table in one step, so each is one undo step. The arrow keys leave a table that starts or ends the document by making a paragraph there, since there is no gap cursor.
+- `footnotes.ts`: Insert Footnote, the footnote input rules, Enter in a note, and clicking a reference, which puts the caret at the end of its note. Labels are kept as the file has them; Still doesn't renumber notes.
 - `stats.ts`: word, character and reading-time counts, computed on idle, never per keystroke for documents over 5,000 words.
 
 ### Style check
@@ -492,7 +503,7 @@ writer finishes a sentence or paragraph
 - **Sentence end:** the writer types `.`, `?`, `!` or `…` (optionally followed by a closing quote or bracket) and then pauses 2 seconds. Only sentence-scope reviewers run.
 - **Paragraph end:** the caret leaves an edited block (Enter at its end, arrow keys or a click elsewhere), or the writer pauses 6 seconds inside an edited block. All enabled reviewers run.
 
-It never submits during IME composition, while text is selected, for blocks under 8 words, for headings, code blocks or `source_block`s, or while the window is in the background. Each submission carries the block's id, its Markdown and its plain text (ProseMirror's `textContent`), plus the document's title, the heading path above the block, and the two blocks before it and the one after it as context. Rust splits the block into sentences with `unicode-segmentation`.
+It never submits during IME composition, while text is selected, for blocks under 8 words, for headings, code blocks, tables, footnotes or `source_block`s, or while the window is in the background. Each submission carries the block's id, its Markdown and its plain text (ProseMirror's `textContent`), plus the document's title, the heading path above the block, and the two blocks before it and the one after it as context. Rust splits the block into sentences with `unicode-segmentation`.
 
 The timing pattern (sequence-numbered debounce, staleness check before acting on a reply, 30-second backoff after failures) comes from Textus's grammar check (`grammar-check-plugin.ts`, `debounced-task.ts`).
 

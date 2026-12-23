@@ -19,6 +19,16 @@ const HEADINGS = [
   { name: "heading-3", label: "Heading 3", keys: "⌘3" },
 ];
 
+const TABLE_ACTIONS = [
+  { name: "table-add-row", label: "Add Row" },
+  { name: "table-add-column", label: "Add Column" },
+  { name: "table-delete-row", label: "Delete Row" },
+  { name: "table-delete-column", label: "Delete Column" },
+  { name: "table-delete", label: "Delete Table" },
+];
+
+const TABLE_ICON = <path d="M2.5 3h11v10h-11zM2.5 6.5h11M2.5 9.8h11M8 6.5V13" strokeWidth="1.3" />;
+
 const GROUPS: { name: string; label: string; keys: string; icon: ReactNode }[][] = [
   [
     { name: "bold", label: "Bold", keys: "⌘B", icon: <path d="M5 3h3.8a2.4 2.4 0 0 1 0 4.8H5zm0 4.8h4.3a2.6 2.6 0 0 1 0 5.2H5z" strokeWidth="1.9" /> },
@@ -67,20 +77,31 @@ const GROUPS: { name: string; label: string; keys: string; icon: ReactNode }[][]
     },
     { name: "quote", label: "Quote", keys: "⇧⌘.", icon: <path d="M3 3v10M6.5 4.5h7M6.5 8h7M6.5 11.5h5" /> },
   ],
+  [
+    {
+      name: "footnote",
+      label: "Insert Footnote",
+      keys: "⌥⌘N",
+      icon: <path d="M2.5 11.5h7M2.5 8h7M11.5 3.2l1.4-.9v4.2M11 6.5h3" strokeWidth="1.3" />,
+    },
+  ],
 ];
 
 const BUTTON =
   "flex h-7 items-center justify-center rounded-md text-ink/70 transition-colors hover:bg-ink/[0.07] hover:text-ink disabled:pointer-events-none disabled:opacity-35";
 const ACTIVE = "bg-ink/10 text-ink";
+const MENU = "absolute bottom-full left-0 mb-1.5 w-44 rounded-lg border border-ink/10 bg-paper p-1 text-[13px] shadow-lg";
+const MENU_ITEM = "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-ink hover:bg-ink/[0.07]";
 
 /** Shows the bar near the bottom of the window. `children` (the status line)
  *  sits just above it, so the counts stay in view. */
 export function FormatBar(props: { editor: Editor | null; typing: boolean; children?: ReactNode }) {
   const { editor, typing } = props;
   const [near, setNear] = useState(false);
-  const [menu, setMenu] = useState(false);
+  // The open menu: headings, or the table's rows and columns.
+  const [menu, setMenu] = useState<"heading" | "table" | null>(null);
   const [state, setState] = useState<FormatState | null>(null);
-  const shown = (near || menu) && !typing && !!editor;
+  const shown = (near || !!menu) && !typing && !!editor;
   const shownRef = useRef(shown);
   shownRef.current = shown;
   const root = useRef<HTMLDivElement>(null);
@@ -115,7 +136,7 @@ export function FormatBar(props: { editor: Editor | null; typing: boolean; child
   useEffect(() => {
     if (typing) {
       setNear(false);
-      setMenu(false);
+      setMenu(null);
     }
   }, [typing]);
 
@@ -126,12 +147,14 @@ export function FormatBar(props: { editor: Editor | null; typing: boolean; child
     return editor.onChange(() => setState(editor.formatState()));
   }, [shown, editor]);
 
-  // The heading menu closes on Escape or a click elsewhere.
+  // A menu closes on Escape or a click elsewhere.
   const menuRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menu) return;
-    const down = (e: MouseEvent) => !menuRef.current?.contains(e.target as Node) && setMenu(false);
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setMenu(false);
+    const ref = menu === "heading" ? menuRef : tableRef;
+    const down = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setMenu(null);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setMenu(null);
     document.addEventListener("mousedown", down);
     document.addEventListener("keydown", key);
     return () => {
@@ -142,7 +165,7 @@ export function FormatBar(props: { editor: Editor | null; typing: boolean; child
 
   const run = (name: string) => {
     editor?.format(name);
-    setMenu(false);
+    setMenu(null);
   };
   const active = (name: string) => !!state?.active.has(name);
   const heading = HEADINGS.find((h) => h.name !== "paragraph" && active(h.name));
@@ -170,14 +193,14 @@ export function FormatBar(props: { editor: Editor | null; typing: boolean; child
           }`}
         >
           <div ref={menuRef} className="relative">
-            <Tip label={heading?.label ?? "Heading"} keys={heading?.keys ?? "⌘1–3"} hidden={menu}>
+            <Tip label={heading?.label ?? "Heading"} keys={heading?.keys ?? "⌘1–3"} hidden={menu === "heading"}>
               <button
                 type="button"
                 aria-label="Heading"
                 aria-haspopup="menu"
-                aria-expanded={menu}
-                onClick={() => setMenu((m) => !m)}
-                className={`${BUTTON} gap-0.5 px-1.5 ${heading || menu ? ACTIVE : ""}`}
+                aria-expanded={menu === "heading"}
+                onClick={() => setMenu((m) => (m === "heading" ? null : "heading"))}
+                className={`${BUTTON} gap-0.5 px-1.5 ${heading || menu === "heading" ? ACTIVE : ""}`}
               >
                 <Icon>
                   <path d="M3 3v10M10.5 3v10M3 8h7.5" />
@@ -188,11 +211,8 @@ export function FormatBar(props: { editor: Editor | null; typing: boolean; child
                 </svg>
               </button>
             </Tip>
-            {menu && (
-              <div
-                role="menu"
-                className="absolute bottom-full left-0 mb-1.5 w-44 rounded-lg border border-ink/10 bg-paper p-1 text-[13px] shadow-lg"
-              >
+            {menu === "heading" && (
+              <div role="menu" className={MENU}>
                 {HEADINGS.map((h) => (
                   <button
                     key={h.name}
@@ -200,7 +220,7 @@ export function FormatBar(props: { editor: Editor | null; typing: boolean; child
                     role="menuitemradio"
                     aria-checked={active(h.name)}
                     onClick={() => run(h.name)}
-                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-ink hover:bg-ink/[0.07]"
+                    className={MENU_ITEM}
                   >
                     <span className="w-3 text-[11px]">{active(h.name) ? "✓" : ""}</span>
                     <span className="flex-1">{h.label}</span>
@@ -229,6 +249,31 @@ export function FormatBar(props: { editor: Editor | null; typing: boolean; child
               ))}
             </div>
           ))}
+          {/* Outside a table this inserts one; inside, it opens the table's menu. */}
+          <div ref={tableRef} className="relative">
+            <Tip label={active("table") ? "Table" : "Insert Table"} keys="⌥⌘T" hidden={menu === "table"}>
+              <button
+                type="button"
+                aria-label={active("table") ? "Table" : "Insert Table"}
+                aria-haspopup={active("table") ? "menu" : undefined}
+                aria-expanded={active("table") ? menu === "table" : undefined}
+                disabled={!!state && !state.available.has("table") && !active("table")}
+                onClick={() => (active("table") ? setMenu((m) => (m === "table" ? null : "table")) : run("table"))}
+                className={`${BUTTON} w-7 ${active("table") ? ACTIVE : ""}`}
+              >
+                <Icon>{TABLE_ICON}</Icon>
+              </button>
+            </Tip>
+            {menu === "table" && (
+              <div role="menu" className={`${MENU} left-auto right-0`}>
+                {TABLE_ACTIONS.map((a, i) => (
+                  <button key={a.name} type="button" role="menuitem" onClick={() => run(a.name)} className={`${MENU_ITEM} ${i === 2 ? "mt-1" : ""}`}>
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </div>

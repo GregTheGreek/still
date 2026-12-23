@@ -3,8 +3,8 @@ import { Schema, type MarkSpec, type NodeSpec } from "prosemirror-model";
 /**
  * Still's document model (ARCHITECTURE.md §4): prosemirror-markdown's schema,
  * with the attributes that let a file's own spelling survive (list bullets,
- * emphasis delimiters, rule markup), task items, and `source_block` for every
- * block-level construct the editor shows as source.
+ * emphasis delimiters, rule markup), task items, GFM tables, footnotes, and
+ * `source_block` for every block-level construct the editor shows as source.
  */
 
 const nodes: Record<string, NodeSpec> = {
@@ -51,8 +51,48 @@ const nodes: Record<string, NodeSpec> = {
     toDOM: () => ["pre", { class: "code-block" }, ["code", 0]],
   },
 
-  // Tables, front matter, HTML blocks, link and footnote definitions and maths
-  // blocks: shown as editable source with a faint label, written back as is.
+  // A GFM table. The first row is the header; each cell remembers its
+  // column's alignment. Cells hold one line of inline content.
+  table: {
+    content: "table_row+",
+    group: "block",
+    isolating: true,
+    parseDOM: [{ tag: "table" }],
+    toDOM: () => ["table", ["tbody", 0]],
+  },
+
+  table_row: {
+    content: "table_cell+",
+    parseDOM: [{ tag: "tr" }],
+    toDOM: () => ["tr", 0],
+  },
+
+  table_cell: {
+    content: "(text | image | footnote_ref)*",
+    isolating: true,
+    attrs: { header: { default: false }, align: { default: null } },
+    parseDOM: ["th", "td"].map((tag) => ({
+      tag,
+      getAttrs: (dom: HTMLElement) => {
+        const align = dom.style.textAlign;
+        return { header: tag === "th", align: ["left", "center", "right"].includes(align) ? align : null };
+      },
+    })),
+    toDOM: (node) => [node.attrs.header ? "th" : "td", node.attrs.align ? { style: `text-align: ${node.attrs.align}` } : {}, 0],
+  },
+
+  // A footnote's text, `[^label]: text`, drawn as a note under a short rule.
+  footnote_def: {
+    content: "inline*",
+    group: "block",
+    attrs: { label: {} },
+    parseDOM: [{ tag: "div.footnote", getAttrs: (dom) => ({ label: (dom as HTMLElement).dataset.label ?? "1" }) }],
+    toDOM: (node) => ["div", { class: "footnote", "data-label": node.attrs.label }, 0],
+  },
+
+  // Front matter, HTML blocks, link definitions, footnotes of more than one
+  // paragraph and maths blocks: shown as editable source with a faint
+  // label, written back as is.
   source_block: {
     content: "text*",
     group: "block",
@@ -146,6 +186,17 @@ const nodes: Record<string, NodeSpec> = {
     ],
     // The editor's image view resolves `src` against the document's folder.
     toDOM: (node) => ["img", { src: node.attrs.src, alt: node.attrs.alt, title: node.attrs.title }],
+  },
+
+  // A footnote reference, `[^label]`, drawn as its label in superscript.
+  footnote_ref: {
+    inline: true,
+    group: "inline",
+    atom: true,
+    attrs: { label: {} },
+    leafText: () => "",
+    parseDOM: [{ tag: "sup.footnote-ref", getAttrs: (dom) => ({ label: (dom as HTMLElement).dataset.label ?? "1" }) }],
+    toDOM: (node) => ["sup", { class: "footnote-ref", "data-label": node.attrs.label }, node.attrs.label],
   },
 
   hard_break: {

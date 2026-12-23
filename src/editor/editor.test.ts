@@ -549,3 +549,104 @@ describe("outline", () => {
     expect($head.parentOffset).toBe(0);
   });
 });
+
+describe("tables", () => {
+  it("Insert Table, Tab and Enter fill it in, and Enter on an empty last row leaves it", () => {
+    open("");
+    expect(editor.format("table")).toBe(true);
+    type("Plan");
+    press("Tab");
+    type("Price");
+    press("Tab");
+    press("Tab");
+    type("Solo");
+    press("Tab");
+    type("$8");
+    press("Tab");
+    press("Tab");
+    type("Team");
+    press("Enter");
+    press("Enter");
+    type("After.");
+    expect(md()).toBe(
+      "| Plan | Price |     |\n| ---- | ----- | --- |\n| Solo | $8    |     |\n| Team |       |     |\n\nAfter.\n",
+    );
+  });
+
+  it("a line typed as | a | b | becomes a table on Enter", () => {
+    open("");
+    type("| Name | Notes \\| more |");
+    press("Enter");
+    type("Ada");
+    expect(md()).toBe("| Name | Notes \\| more |\n| ---- | ------------- |\n| Ada  |               |\n");
+  });
+
+  it("adds and deletes rows and columns, keeping alignment; deleting the header promotes the next row", () => {
+    open("| a | b |\n|:-:|--:|\n| 1 | 2 |", 3);
+    editor.format("table-add-column");
+    type("c");
+    editor.format("table-add-row");
+    type("3");
+    expect(md()).toBe("|  a  | c   |   b |\n| :-: | --- | --: |\n|     | 3   |     |\n|  1  |     |   2 |\n");
+    editor.format("table-delete-column");
+    editor.format("table-delete-row");
+    editor.format("table-delete-row");
+    expect(md()).toBe("|  1  |   2 |\n| :-: | --: |\n");
+    editor.format("table-delete");
+    expect(md()).toBe("");
+  });
+
+  it("an edited table is written in house style, its pipes escaped, other blocks kept as they were", () => {
+    open("Intro  \nkept.\n\n|a|b|\n|-|-|\n|1|2|\n\n* end", 0);
+    const { view } = editor;
+    let cell = 0;
+    view.state.doc.descendants((node, pos) => {
+      if (node.isText && node.text === "2") cell = pos;
+    });
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, cell)));
+    type("x|y");
+    expect(md()).toBe("Intro  \nkept.\n\n| a   | b     |\n| --- | ----- |\n| 1   | x\\|y2 |\n\n* end\n");
+    expect(editor.formatState().active.has("table")).toBe(true);
+    expect(editor.formatState().available.has("table")).toBe(false);
+  });
+
+  it("the arrow keys leave a table that ends the document, which stays as it was", () => {
+    open("| a |\n|---|\n| b |", 8);
+    press("ArrowDown");
+    type("Below");
+    expect(md()).toBe("| a |\n|---|\n| b |\n\nBelow\n");
+  });
+});
+
+describe("footnotes", () => {
+  it("Insert Footnote adds a reference and its note; Enter in the note goes back to the text", () => {
+    open("Claim");
+    expect(editor.format("footnote")).toBe(true);
+    type("Source one.");
+    press("Enter");
+    type(" and more");
+    editor.format("footnote");
+    type("Source two.");
+    expect(md()).toBe("Claim[^1] and more[^2]\n\n[^1]: Source one.\n[^2]: Source two.\n");
+  });
+
+  it("typed [^label] becomes a reference and [^label]: a note", () => {
+    open("");
+    type("Text[^a] more");
+    press("Enter");
+    type("[^a]: The note.");
+    const { doc } = editor.view.state;
+    expect(doc.child(0).child(1).type.name).toBe("footnote_ref");
+    expect(doc.child(1).type.name).toBe("footnote_def");
+    expect(md()).toBe("Text[^a] more\n\n[^a]: The note.\n");
+  });
+
+  it("clicking a reference puts the caret at the end of its note", () => {
+    open("A[^n] b.\n\n[^n]: Note.", 0);
+    const { view } = editor;
+    const node = view.state.doc.child(0).child(1);
+    view.someProp("handleClickOn", (f) => f(view, 2, node, 2, new MouseEvent("click"), true));
+    expect(view.state.selection.$head.parent.type.name).toBe("footnote_def");
+    expect(view.state.selection.$head.parentOffset).toBe(5);
+  });
+});
