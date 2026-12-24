@@ -253,8 +253,6 @@ export interface AiSettings {
     maxResearchersAtOnce: number;
   };
   memory: { enabled: boolean; learnFromDecisions: boolean };
-  /** Shows ChatGPT and Claude subscription sign-in (section 13). */
-  showSubscriptionSignIn: boolean;
 }
 
 export const AI_DEFAULTS: AiSettings = {
@@ -266,7 +264,6 @@ export const AI_DEFAULTS: AiSettings = {
   ambient: { enabled: false, maxRunsPerHour: 30, maxConcurrent: 2, dailyTokenBudget: 300000 },
   research: { enabled: false, webSearch: "none", webSearchKey: false, webSearchUrl: "", maxResearchersAtOnce: 3 },
   memory: { enabled: true, learnFromDecisions: true },
-  showSubscriptionSignIn: false,
 };
 
 /** Settings' `ai` section with defaults for anything missing. */

@@ -738,10 +738,10 @@ A conversation panel for open-ended sparring is not in version 1. The on-demand 
 | OpenAI | API key | `CodexHarness` with `OpenAiAuth::api_key` | |
 | Any OpenAI-compatible endpoint that serves the Responses API (Ollama, LM Studio, OpenRouter, a company gateway) | Base URL and optional key | `PiHarness` with `OpenAiEndpoint` | Phase 4 confirms which local servers work (section 19). |
 | Local servers that only speak Chat Completions | Base URL | Still's own client, `local_chat.rs`, not Nanocode | Workaround for a Nanocode gap; tool-free reviewers only. |
-| ChatGPT subscription | Device-code sign-in in Settings: Still opens the OpenAI page and shows the code with a Copy button, then continues once the writer approves | `CodexHarness` with Nanocode's `ChatGptSubscriptionHost` | Off unless the writer turns on "Show subscription sign-in" in Settings. |
-| Claude subscription | Browser sign-in from Settings: Still opens Claude's page and finishes by itself through a redirect to a local port, or asks the writer to paste the code if it can't open one | `ClaudeHarness` with `ClaudeClient::subscription` and Nanocode's `ClaudeSubscriptionHost` | Same switch. Still doesn't read Claude Code's sign-in, and doesn't need Claude Code. |
+| ChatGPT subscription | Device-code sign-in in Settings: Still opens the OpenAI page and shows the code with a Copy button, then continues once the writer approves | `CodexHarness` with Nanocode's `ChatGptSubscriptionHost` | Always offered in Settings › AI › Providers, with the warning below. |
+| Claude subscription | Browser sign-in from Settings: Still opens Claude's page and finishes by itself through a redirect to a local port, or asks the writer to paste the code if it can't open one | `ClaudeHarness` with `ClaudeClient::subscription` and Nanocode's `ClaudeSubscriptionHost` | Same. Still doesn't read Claude Code's sign-in, and doesn't need Claude Code. |
 
-Subscription sign-in is behind a switch because both providers may treat third-party clients differently from their own apps; Nanocode's README warns that "subscription access remains subject to each provider's terms and enforcement" and that providers "can distinguish third-party clients." Settings repeats that warning next to the switch. API keys and local models are the supported path.
+Subscription sign-in is always offered, at Greg's request. The risk remains: both providers may treat third-party clients differently from their own apps, and Nanocode's README warns that "subscription access remains subject to each provider's terms and enforcement" and that providers "can distinguish third-party clients." Settings shows that warning when the writer picks a subscription. API keys and local models are the supported path.
 
 The writer picks a model for ambient review (a small, fast, cheap model is suggested, from Nanocode's model list for that provider) and one for on-demand requests. **Test connection** runs a one-line request and reports the result in plain words.
 
@@ -1025,7 +1025,7 @@ Memory files, the Memory settings tab, memory selection in prompts, the decision
 
 ### Phase 7: Proposed edits
 
-The ⌘J prompt with presets, "Show edit" on cards, proposal display, per-sentence decisions, Accept as one undo step, change-kind learning, subscription sign-in behind its switch.
+The ⌘J prompt with presets, "Show edit" on cards, proposal display, per-sentence decisions, Accept as one undo step, change-kind learning, subscription sign-in.
 
 **Done when** every AI change to the text has passed through an explicit Accept, and undo restores both text and proposal.
 
@@ -1047,7 +1047,7 @@ Signing and notarization, DMG, the opt-in updater and its signing key, a short R
 - **Local models.** Whether Ollama and LM Studio work through Nanocode's Pi backend is untested. The Chat Completions fallback keeps the tool-free reviewers working either way.
 - **Ambient review being noisy or costly.** Prefilters, dedupe, confidence thresholds, per-block caps and budgets all aim at this, but the real test is use. The defaults in section 8 are starting points to tune during phase 5.
 - **Markdown fidelity.** Source preservation protects untouched blocks; edited blocks are written in house style, and unusual Markdown in an edited block may be normalized. The round-trip corpus is the guard.
-- **Subscription sign-in.** Using ChatGPT or Claude subscriptions from a third-party app may break or be restricted by the providers at any time. It is behind a switch and never the default.
+- **Subscription sign-in.** Using ChatGPT or Claude subscriptions from a third-party app may break or be restricted by the providers at any time. Settings warns about this when the writer picks a subscription.
 
 ### Decisions Greg settled
 

@@ -72,7 +72,6 @@ pub struct AiSettings {
     pub ambient: AmbientSettings,
     pub research: ResearchSettings,
     pub memory: MemorySettings,
-    pub show_subscription_sign_in: bool,
 }
 
 impl AiSettings {

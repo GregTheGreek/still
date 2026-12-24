@@ -101,7 +101,7 @@ function NumberField({ label, value, min, step, onChange }: { label: string; val
   );
 }
 
-function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCommands; showSubscriptions: boolean; onAdded: () => void }) {
+function AddProvider({ commands, onAdded }: { commands: AiCommands; onAdded: () => void }) {
   const [kind, setKind] = useState<ProviderKind>("anthropic");
   const [key, setKey] = useState("");
   const [url, setUrl] = useState("http://localhost:11434/v1");
@@ -188,8 +188,8 @@ function AddProvider({ commands, showSubscriptions, onAdded }: { commands: AiCom
             {k.label}
           </option>
         ))}
-        {showSubscriptions && <option value="chatgpt_subscription">ChatGPT subscription (sign in)</option>}
-        {showSubscriptions && <option value="claude_subscription">Claude subscription (sign in)</option>}
+        <option value="chatgpt_subscription">ChatGPT subscription (sign in)</option>
+        <option value="claude_subscription">Claude subscription (sign in)</option>
       </select>
       {spec?.needs.includes("url") && (
         <input className={`${input} w-full`} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Server address" aria-label="Server address" />
@@ -397,13 +397,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
             </div>
           );
         })}
-        <AddProvider commands={commands} showSubscriptions={ai.showSubscriptionSignIn} onAdded={load} />
-        <Toggle
-          label="Show subscription sign-in"
-          help="Lets you sign in with a ChatGPT or Claude subscription. Subscription access remains subject to each provider's terms, and providers can tell third-party apps apart from their own. API keys and local models are the supported way."
-          checked={ai.showSubscriptionSignIn}
-          onChange={(showSubscriptionSignIn) => onChange({ showSubscriptionSignIn })}
-        />
+        <AddProvider commands={commands} onAdded={load} />
       </Section>
 
       {hasProvider && (
