@@ -68,12 +68,12 @@ function Section({ title, children, note }: { title: string; note?: string; chil
 
 function Toggle({ label, help, checked, disabled, onChange }: { label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
-    <label className="flex items-start gap-2.5">
-      <Switch className="mt-0.5" checked={checked} disabled={disabled} onChange={onChange} />
+    <label className="flex items-start justify-between gap-4">
       <span className={disabled ? "opacity-50" : ""}>
         <span className="block text-[13px]">{label}</span>
         {help && <span className="block text-[12px] text-ink-faint">{help}</span>}
       </span>
+      <Switch className="mt-0.5" checked={checked} disabled={disabled} onChange={onChange} />
     </label>
   );
 }

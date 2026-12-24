@@ -118,9 +118,9 @@ export function Choice<T extends string>(props: {
 
 export function Toggle(props: { label: string; checked: boolean; onChange(v: boolean): void }) {
   return (
-    <label className="inline-flex items-center gap-2 pt-1">
-      <Switch checked={props.checked} onChange={props.onChange} />
+    <label className="flex items-center justify-between gap-4 pt-1">
       {props.label}
+      <Switch checked={props.checked} onChange={props.onChange} />
     </label>
   );
 }
