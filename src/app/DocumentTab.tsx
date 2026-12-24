@@ -58,6 +58,8 @@ export interface TabProps {
   /** The AI feedback key before the first save: "untitled:<window label>:<tab id>". */
   untitledKey: string;
   onState(id: number, state: DocState): void;
+  /** The document went to the Trash with nothing left to save; the window closes the tab. */
+  onGone(id: number): void;
   /** The writer typed; the window hides its chrome. */
   onTyping(): void;
   /** A mode changed, for the View menu's checkmarks. */
@@ -198,7 +200,15 @@ export function DocumentTab(props: TabProps) {
       }),
       onDocumentMoved((from, to) => {
         const s = session.current;
-        if (s && s.path === from) s.moved(to);
+        if (!s?.path) return;
+        // Moving the document, or a folder holding it, to the Trash closes its
+        // tab, unless the tab has text the file never got.
+        if (to === null && (s.path === from || s.path.startsWith(`${from}/`))) {
+          if (s.dirty) s.moved(null);
+          else latest.current.onGone(id);
+        } else if (s.path === from) {
+          s.moved(to);
+        }
       }),
     ];
     return () => subs.forEach((p) => void p.then((un) => un()));

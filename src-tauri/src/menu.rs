@@ -415,8 +415,8 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
             Some(label) => app.emit_to(label.as_str(), "menu-action", id),
             None => new_window(app),
         },
-        // ⌘W closes a tab in a document window (the window with its last
-        // tab) and closes any other window, such as Settings.
+        // ⌘W closes a tab in a document window (the window when its only tab
+        // is empty) and closes any other window, such as Settings.
         "close" => {
             let other = app
                 .webview_windows()

@@ -1,0 +1,191 @@
+// @vitest-environment happy-dom
+// The document window with Rust faked: closing tabs, and documents that are
+// deleted or renamed while a tab shows them.
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { emit } from "@tauri-apps/api/event";
+import type { InvokeArgs } from "@tauri-apps/api/core";
+import type { Settings, TabDoc } from "../platform/commands";
+
+const LIB = "/lib";
+const SETTINGS: Settings = {
+  version: 1,
+  writing: {
+    font: "mono",
+    size: 17,
+    width: "medium",
+    smartPunctuation: true,
+    focusUnit: "sentence",
+    typewriterHeight: 0.4,
+    cursor: "line",
+    theme: "light",
+    syntaxParts: [],
+  },
+  find: { matchCase: false, wholeWord: false },
+  library: { folder: LIB },
+  updates: { automatic: false },
+};
+
+let disk: Map<string, { text: string; mtime: number }>;
+let calls: string[];
+let errors: unknown[];
+let root: Root | null;
+let host: HTMLElement;
+
+beforeEach(() => {
+  disk = new Map();
+  calls = [];
+  errors = [];
+  let clock = 1;
+  mockWindows("doc-1");
+  mockIPC(
+    (cmd: string, args?: InvokeArgs) => {
+      const a = (args ?? {}) as Record<string, string>;
+      calls.push(cmd);
+      switch (cmd) {
+        case "open_document": {
+          const f = disk.get(a.path);
+          if (!f) throw { kind: "NotFound", message: "That file doesn't exist." };
+          return { path: a.path, text: f.text, mtime: f.mtime, readOnly: false };
+        }
+        case "save_document": {
+          const f = disk.get(a.path);
+          if (a.expectedMtime != null && !f) throw { kind: "NotFound", message: "gone" };
+          disk.set(a.path, { text: a.text, mtime: ++clock });
+          return { mtime: clock };
+        }
+        case "create_document": {
+          const path = `${a.folder}/${a.firstLine}.md`;
+          disk.set(path, { text: "", mtime: ++clock });
+          return path;
+        }
+        case "retitle_document":
+          return a.path;
+        case "take_open_requests":
+          return [];
+        default:
+          return null;
+      }
+    },
+    { shouldMockEvents: true },
+  );
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  root = null;
+  host?.remove();
+  clearMocks();
+});
+
+async function openWindow(tabs: TabDoc[]) {
+  const { DocumentWindow } = await import("./Window");
+  host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host, { onUncaughtError: (e) => errors.push(e), onCaughtError: (e) => errors.push(e) });
+  await act(async () => {
+    root!.render(<DocumentWindow init={{ kind: "document", tabs, active: 0, folder: LIB }} initialSettings={SETTINGS} />);
+  });
+  await settle();
+}
+
+async function settle() {
+  for (let i = 0; i < 5; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
+}
+
+const tabTitles = () => [...host.querySelectorAll('[role="tab"]')].map((t) => t.getAttribute("title"));
+const doc = (path: string): TabDoc => ({ path, caret: 0, autoName: true });
+
+async function closeTab(title: string) {
+  const button = host.querySelector<HTMLButtonElement>(`button[aria-label="Close ${title}"]`)!;
+  await act(async () => button.click());
+  await settle();
+}
+
+async function trash(path: string) {
+  disk.delete(path);
+  await act(async () => emit("document-moved", { from: path, to: null }));
+  await settle();
+}
+
+/** Deletes or renames the file behind Still's back, as Finder would. */
+async function goneOutside(path: string) {
+  disk.delete(path);
+  await act(async () => emit("document-changed-on-disk", { path }));
+  await settle();
+}
+
+const closedWindow = () => calls.includes("plugin:window|close");
+const deletedBar = () => host.textContent!.includes("This document was deleted or moved away");
+
+describe("a document moved to the Trash", () => {
+  it("closes its tab", async () => {
+    disk.set(`${LIB}/Welcome.md`, { text: "Welcome\n", mtime: 1 });
+    disk.set(`${LIB}/Page.md`, { text: "Page\n", mtime: 1 });
+    await openWindow([doc(`${LIB}/Welcome.md`), doc(`${LIB}/Page.md`)]);
+    await trash(`${LIB}/Page.md`);
+    expect(tabTitles()).toEqual(["Welcome"]);
+    expect(errors).toEqual([]);
+  });
+
+  it("leaves an untitled tab when it was the only one", async () => {
+    disk.set(`${LIB}/Page.md`, { text: "Page\n", mtime: 1 });
+    await openWindow([doc(`${LIB}/Page.md`)]);
+    await trash(`${LIB}/Page.md`);
+    expect(tabTitles()).toEqual(["Untitled"]);
+    expect(closedWindow()).toBe(false);
+    expect(host.querySelector(".ProseMirror")).not.toBeNull();
+  });
+
+  it("keeps a tab whose text the file never got, with the deleted bar", async () => {
+    disk.set(`${LIB}/Welcome.md`, { text: "Welcome\n", mtime: 1 });
+    disk.set(`${LIB}/Page.md`, { text: "Page\n", mtime: 1 });
+    await openWindow([doc(`${LIB}/Welcome.md`), doc(`${LIB}/Page.md`)]);
+    await act(async () => emit("menu-action", "next-tab"));
+    const editor = host.querySelectorAll<HTMLElement>(".ProseMirror")[1];
+    await act(async () => {
+      editor.querySelector("p")!.append(" more");
+    });
+    await settle();
+    await trash(`${LIB}/Page.md`);
+    expect(tabTitles()).toEqual(["Welcome", "Page"]);
+    expect(deletedBar()).toBe(true);
+  });
+});
+
+describe("closing a tab whose file is gone", () => {
+  it("leaves an untitled tab instead of closing the window", async () => {
+    disk.set(`${LIB}/Page.md`, { text: "Page\n", mtime: 1 });
+    await openWindow([doc(`${LIB}/Page.md`)]);
+    await goneOutside(`${LIB}/Page.md`);
+    expect(deletedBar()).toBe(true);
+    await closeTab("Page");
+    expect(tabTitles()).toEqual(["Untitled"]);
+    expect(closedWindow()).toBe(false);
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps the window working when two closes overlap", async () => {
+    disk.set(`${LIB}/Welcome.md`, { text: "Welcome\n", mtime: 1 });
+    disk.set(`${LIB}/Page.md`, { text: "Page\n", mtime: 1 });
+    await openWindow([doc(`${LIB}/Welcome.md`), doc(`${LIB}/Page.md`)]);
+    await goneOutside(`${LIB}/Page.md`);
+    const close = (title: string) => host.querySelector<HTMLButtonElement>(`button[aria-label="Close ${title}"]`)!;
+    const [page, welcome] = [close("Page"), close("Welcome")];
+    await act(async () => {
+      page.click();
+      welcome.click();
+    });
+    await settle();
+    expect(errors).toEqual([]);
+    expect(tabTitles()).toEqual(["Untitled"]);
+  });
+
+  it("closes the window when the only tab is empty and untitled", async () => {
+    await openWindow([]);
+    await closeTab("Untitled");
+    expect(closedWindow()).toBe(true);
+  });
+});

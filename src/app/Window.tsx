@@ -163,7 +163,21 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     setState({ tabs, activeId });
   }, []);
 
-  /** Closes a tab after saving it; the last tab closes the window. */
+  /** Removes a tab without saving it. The window always keeps a tab: the
+   *  last one gives way to a new, untitled one. */
+  const dropTab = useCallback((id: number) => {
+    setState((s) => {
+      const i = s.tabs.findIndex((t) => t.id === id);
+      if (i < 0) return s;
+      const rest = s.tabs.filter((t) => t.id !== id);
+      const tabs = rest.length ? rest : [makeTab(UNTITLED)];
+      const activeId = s.activeId === id ? tabs[Math.min(i, tabs.length - 1)].id : s.activeId;
+      return { tabs, activeId };
+    });
+  }, []);
+
+  /** Closes a tab after saving it. Closing the only tab closes the window
+   *  when that tab is empty and untitled, and otherwise leaves an untitled tab. */
   const closeTab = useCallback(async (id: number) => {
     const h = handles.current.get(id);
     await h?.save();
@@ -172,18 +186,13 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       h.showError("Choose which version to keep before closing this tab.");
       return;
     }
-    if (cur.current.tabs.length === 1) {
+    const { tabs } = cur.current;
+    if (tabs.length === 1 && tabs[0].id === id && h?.blank()) {
       await getCurrentWindow().close();
       return;
     }
-    setState((s) => {
-      const i = s.tabs.findIndex((t) => t.id === id);
-      if (i < 0) return s;
-      const tabs = s.tabs.filter((t) => t.id !== id);
-      const activeId = s.activeId === id ? tabs[Math.min(i, tabs.length - 1)].id : s.activeId;
-      return { tabs, activeId };
-    });
-  }, []);
+    dropTab(id);
+  }, [dropTab]);
 
   const importFiles = useCallback(
     async (paths: string[]) => {
@@ -427,6 +436,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           outline={outline}
           untitledKey={`untitled:${LABEL}:${t.id}`}
           onState={onTabState}
+          onGone={dropTab}
           onTyping={onTyping}
           onModes={() => setModesVersion((n) => n + 1)}
         />
