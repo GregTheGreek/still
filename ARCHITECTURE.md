@@ -1058,3 +1058,46 @@ Signing and notarization, DMG, the opt-in updater and its signing key, a short R
 - **Renames outside Still:** not expected, since the library is Still's folder; the watcher follows them when it can (section 9).
 
 - **Research:** Textus's research loop is taken and runs on Nanocode as the Research command (section 10, phase 8).
+
+## Proposal: a `still` CLI and MCP server
+
+Status: proposed, not accepted. Nothing here is built, and section 1 still says Still has no extensions. This proposal adds no plugin system. It lets the writer's own scripts and agents reach Still from outside, through a command-line tool and an MCP server, and every change they suggest to a document still waits for the writer's Accept.
+
+The model is Rex, Superlogical's terminal, which became easy to build on through four things: a CLI whose commands print stable IDs with `--json`, a live `rex events` stream, a protocol programs use to report their status, and community MCP servers that are thin wrappers over the CLI with an allowlist of verbs. Still needs the first, second and fourth, adapted to documents.
+
+### Why now
+
+The library is plain Markdown in `~/Still`, so any agent can already read and rewrite those files directly, and the watcher (section 5) quietly picks up the change. A CLI and MCP server give agents a better path: they read through Still, and they suggest changes as margin notes or proposals instead of writing the file.
+
+### Ranked by value to a writer
+
+1. **The `still` CLI.** Commands: `still open <path>`, `still new [--title T] [--from -]`, `still capture "text" [--to Inbox.md]` (appends a line to a capture document), `still ls [folder]`, `still search <query>`, `still read <path>` and `still outline <path>`. Every command takes `--json`; reading commands print paths relative to the library. It gives quick capture from Raycast, Shortcuts, a hotkey or the shell, and conflicts with no principle.
+2. **A local MCP server, `still mcp`.** A stdio server built on the same requests as the CLI. Reading tools: `list_documents`, `read_document`, `search`, `outline`. Writing tools: `add_margin_note` and `propose_edit` only. It lets Claude Code, Claude Desktop or Codex review a draft into Still's margin, using the writer's own agent and subscription.
+3. **`still events --json`.** One JSON object per line for document saved, created, moved or trashed, note accepted or dismissed, proposal accepted or rejected, and research finished. Writers can script a git commit on save, a publish step or a backup without Still adding a feature for each.
+4. **Notes and proposals that name their source.** A card or proposal from outside shows where it came from ("from Claude Code"), the way Rex shows each program's status. Settings › AI lists every source that has written to the margin, with a switch to block it, so the margin stays quiet and the writer can trust it.
+
+### How it works
+
+- **One path into the app.** The app listens on a Unix socket in its data folder (`still.sock`, mode 0600, owned by the writer). The CLI is a small Rust binary bundled in `Still.app/Contents/MacOS/still`; Still › Install Command Line Tool… links it into `/usr/local/bin`, as VS Code does. If Still isn't running, the CLI launches it with `open -b` and waits for the socket.
+- **Reuse, don't duplicate.** Each socket request calls the same Rust code as the existing Tauri commands (`files.rs`, `library.rs`), with the same rule that refuses any path outside the library. Opening a document goes through the existing open-request queue (section 6).
+- **`capture` and `new` write files**, which is what the writer asked for by running them. Neither can change an existing document's text, except that `capture` appends to the capture document it names.
+- **Margin notes from outside** use the anchoring cards already use when a document reopens (quote with text before and after, section 9), stored in the same `feedback/<hash>.json` with a `source` field. A note whose quote can't be found is refused with an error the agent can fix.
+- **Proposals from outside** name their target by quote rather than block id, since block ids exist only inside an open editor. They are validated in Rust like `propose_edit` (section 12) and kept in `proposals/<hash>.json` until the writer decides, because they can arrive while the document is closed. They show with the usual decorations and Accept bar when the document opens. Accept is the only way their text reaches the file.
+- **Agents get the guide from the tool.** `still mcp` serves a `guide` tool that returns the CLI's own help, as rex-mcp does, so prompts and the CLI can't drift apart.
+- **Off by default.** Settings › Library gets one switch, "Allow scripts and agents to use Still". With it off, the socket doesn't exist.
+
+### What it must not do
+
+- **No tool writes to a document directly.** An `edit_document` or `replace_text` tool would break the rule that the AI never changes a document without the writer's approval.
+- **No network transport.** No HTTP mode, OAuth or tunnel like rex-mcp-bridge. Remote access would need accounts and break local-first.
+- **No scripting or plugin layer.** A Lua-style config or reviewer plugins would reopen the no-extensions decision and add settings and chrome.
+- **Nothing that interrupts typing.** Notes and proposals from outside arrive like ambient cards: quietly, in the margin, faded while the writer types.
+
+### Effort
+
+About one to two weeks for the CLI and MCP server, mostly the socket server and the stored proposal queue, since file access and anchoring already exist. The event stream and source labels take a few days each after that. The CLI can come any time after phase 2; the MCP writing tools need phase 7's proposal flow.
+
+### Open questions
+
+- Should the switch also allow reading only, so an agent can read the library but never add notes?
+- Does `capture` need a fixed capture document, or does it take any path?
