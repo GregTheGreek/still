@@ -5,6 +5,7 @@
 import { useEffect, useState, type ComponentType } from "react";
 import { settings as api, type Settings, type SettingsPatch } from "../../platform/commands";
 import { onMenuAction, onSettingsChanged } from "../../platform/events";
+import { Switch } from "../Switch";
 import { AboutTab } from "./AboutTab";
 import { AiTab } from "./AiTab";
 import { LibraryTab } from "./LibraryTab";
@@ -118,7 +119,7 @@ export function Choice<T extends string>(props: {
 export function Toggle(props: { label: string; checked: boolean; onChange(v: boolean): void }) {
   return (
     <label className="inline-flex items-center gap-2 pt-1">
-      <input type="checkbox" checked={props.checked} onChange={(e) => props.onChange(e.target.checked)} />
+      <Switch checked={props.checked} onChange={props.onChange} />
       {props.label}
     </label>
   );

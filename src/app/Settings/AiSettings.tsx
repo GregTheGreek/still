@@ -16,6 +16,7 @@ import {
   type SignInStart,
   type Threshold,
 } from "../../platform/commands";
+import { Switch } from "../Switch";
 
 type Patch = { [K in keyof AiSettings]?: AiSettings[K] extends object ? Partial<AiSettings[K]> : AiSettings[K] };
 
@@ -67,9 +68,9 @@ function Section({ title, children, note }: { title: string; note?: string; chil
 
 function Toggle({ label, help, checked, disabled, onChange }: { label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
-    <label className={`flex items-start gap-2.5 ${disabled ? "opacity-50" : ""}`}>
-      <input type="checkbox" className="mt-0.5 accent-[var(--color-ink)]" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-      <span>
+    <label className="flex items-start gap-2.5">
+      <Switch className="mt-0.5" checked={checked} disabled={disabled} onChange={onChange} />
+      <span className={disabled ? "opacity-50" : ""}>
         <span className="block text-[13px]">{label}</span>
         {help && <span className="block text-[12px] text-ink-faint">{help}</span>}
       </span>
