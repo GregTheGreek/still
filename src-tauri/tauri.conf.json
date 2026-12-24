@@ -37,7 +37,7 @@
   "plugins": {
     "updater": {
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEI4MjQ0NTY5OTM4QkQ4MDYKUldRRzJJdVRhVVVrdU9seGVKRG4wM3QxMW9lUW9aeW5hMk1UR1piVTZlbUhYTTBPZnNEOVZGSEYK",
-      "endpoints": ["https://github.com/gregthegreek/writer/releases/latest/download/latest.json"]
+      "endpoints": ["https://github.com/GregTheGreek/still/releases/latest/download/latest.json"]
     }
   }
 }
