@@ -29,19 +29,6 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      # The app crate links WebKitGTK and libdbus. The runner installs them once
-      # with passwordless sudo, or its owner does by hand.
-      - name: Linux libraries
-        run: |
-          pkgs="libwebkit2gtk-4.1-dev libdbus-1-dev"
-          pkg-config --exists webkit2gtk-4.1 dbus-1 && exit 0
-          if sudo -n true 2>/dev/null; then
-            sudo -n apt-get update -qq
-            sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $pkgs
-          else
-            echo "::error::The runner lacks WebKitGTK or libdbus. Install them once: sudo apt-get install $pkgs"
-            exit 1
-          fi
       - run: npm ci
       - run: npm audit --audit-level=moderate
       - run: npm run typecheck
@@ -54,19 +41,12 @@ jobs:
       - name: cargo fmt
         working-directory: src-tauri
         run: cargo fmt --all --check
-      - name: cargo clippy
+      - name: cargo clippy (helper crates)
         working-directory: src-tauri
-        run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: cargo test
+        run: cargo clippy -p writer-rules -p writer-ai --all-targets --locked -- -D warnings
+      - name: cargo test (helper crates)
         working-directory: src-tauri
-        run: cargo test --workspace --locked
-      # The Linux package, as a debug build: the .deb needs no downloads,
-      # unlike the AppImage, which a release builds. The Tauri CLI asks rustc
-      # for the host from the repository root, outside rust-toolchain.toml.
-      - name: Linux package
-        run: |
-          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' src-tauri/rust-toolchain.toml)
-          npm run tauri build -- --debug --bundles deb
+        run: cargo test -p writer-rules -p writer-ai --locked
       # A prebuilt binary; compiling cargo-audit took about 90 s of every run.
       - uses: taiki-e/install-action@v2.91.6
         with:
@@ -74,3 +54,30 @@ jobs:
       - name: cargo audit
         working-directory: src-tauri
         run: cargo audit
+      # The app crate links WebKitGTK and libdbus, so its steps come last: on a
+      # runner without them, every check above still runs and reports. The
+      # runner installs them with passwordless sudo, or its owner does once.
+      - name: Linux libraries
+        run: |
+          pkgs="pkg-config libwebkit2gtk-4.1-dev libdbus-1-dev"
+          command -v pkg-config >/dev/null && pkg-config --exists webkit2gtk-4.1 dbus-1 && exit 0
+          if sudo -n true 2>/dev/null; then
+            sudo -n apt-get update -qq
+            sudo -n DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $pkgs
+          else
+            echo "::error::The runner lacks WebKitGTK or libdbus, so CI can't check the app crate. Install them once on the runner: sudo apt-get install $pkgs"
+            exit 1
+          fi
+      - name: cargo clippy (app crate)
+        working-directory: src-tauri
+        run: cargo clippy -p writer --all-targets --locked -- -D warnings
+      - name: cargo test (app crate)
+        working-directory: src-tauri
+        run: cargo test -p writer --locked
+      # The Linux package, as a debug build: the .deb needs no downloads,
+      # unlike the AppImage, which a release builds. The Tauri CLI asks rustc
+      # for the host from the repository root, outside rust-toolchain.toml.
+      - name: Linux package
+        run: |
+          export RUSTUP_TOOLCHAIN=$(sed -n 's/^channel = "\(.*\)"$/\1/p' src-tauri/rust-toolchain.toml)
+          npm run tauri build -- --debug --bundles deb
