@@ -1,7 +1,8 @@
 //! The AI commands (ARCHITECTURE.md section 7): the Keychain `SecretStore`,
 //! the one `Ai` value, started while `ai.enabled` is on and updated on every
-//! settings change, and the `ai_*` commands that forward to it. Events go to
-//! every window on the Tauri event `ai`.
+//! settings change, and the `ai_*` commands that forward to it. Sign-in and
+//! Test connection work while AI is off. Events go to every window on the
+//! Tauri event `ai`.
 
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
@@ -11,7 +12,7 @@ use serde_json::json;
 use tauri::{AppHandle, Emitter, Listener, Manager, State};
 use writer_ai::memory::{MemoryInfo, MemoryStore, NewMemory};
 use writer_ai::preferences::{DecisionEntry, NewEntry, Threshold};
-use writer_ai::providers::{models, provider_account, search_account};
+use writer_ai::providers::{self, models, provider_account, search_account, Router};
 use writer_ai::signin::{SignIn, SignInStart};
 use writer_ai::{
     Ai, AiDirs, AiSettings, Decision, Dossier, Feedback, ProposalRequest, ProviderKind,
@@ -77,9 +78,23 @@ fn ai_settings(state: &AppState) -> AiSettings {
 /// Subscription sign-in, which works while AI is off.
 pub struct SignInState(SignIn);
 
+/// The one model router: the running `Ai` uses it, and Test connection
+/// uses it while AI is off, so Nanocode runs on one thread either way.
+pub struct Models(Arc<Router>);
+
 /// Starts AI if it's on, and follows every later settings change.
 pub fn init(app: &AppHandle) {
     app.manage(AiState::default());
+    let state = app.state::<AppState>();
+    let dirs = AiDirs {
+        data: state.data_dir.clone(),
+        library: state.library(),
+    };
+    app.manage(Models(Arc::new(Router::new(
+        &dirs,
+        Arc::new(Keychain),
+        tauri::async_runtime::handle().inner().clone(),
+    ))));
     app.manage(SignInState(SignIn::new(
         Arc::new(Keychain),
         tauri::async_runtime::handle().inner().clone(),
@@ -112,13 +127,14 @@ fn apply(app: &AppHandle) {
         return;
     }
     let events = app.clone();
-    let started = Ai::start(
+    let started = Ai::with_model(
         AiDirs {
             data: state.data_dir.clone(),
             library: library.clone(),
         },
         settings,
         Arc::new(Keychain),
+        app.state::<Models>().0.clone(),
         Arc::new(move |event| {
             let _ = events.emit("ai", &event);
         }),
@@ -379,21 +395,19 @@ pub async fn ai_remove_provider(app: AppHandle, id: String) -> CmdResult<()> {
     save_providers(&app, &state, ai)
 }
 
+/// Test connection, whether or not AI is on.
 #[tauri::command]
-pub async fn ai_test_provider(slot: State<'_, AiState>, id: String) -> CmdResult<TestResult> {
-    let test = match with_ai(&slot, |ai| ai.test_provider(&id)) {
-        Ok(test) => test,
-        Err(e) => {
-            return Ok(TestResult {
-                ok: false,
-                message: e.to_string(),
-            })
-        }
-    };
-    Ok(match test.await {
-        Ok(message) => TestResult { ok: true, message },
-        Err(message) => TestResult { ok: false, message },
-    })
+pub async fn ai_test_provider(
+    state: State<'_, AppState>,
+    models: State<'_, Models>,
+    id: String,
+) -> CmdResult<TestResult> {
+    Ok(
+        match providers::test(models.0.as_ref(), &ai_settings(&state), &id).await {
+            Ok(message) => TestResult { ok: true, message },
+            Err(message) => TestResult { ok: false, message },
+        },
+    )
 }
 
 fn open_in_browser(url: &str) {
@@ -422,7 +436,7 @@ pub async fn ai_sign_in_start(app: AppHandle, kind: ProviderKind) -> CmdResult<S
 }
 
 /// Finishes it, with a pasted code or by waiting for the browser for up to
-/// five minutes, and adds the provider unless it's there already.
+/// fifteen minutes, and adds the provider unless it's there already.
 #[tauri::command]
 pub async fn ai_sign_in_finish(
     app: AppHandle,

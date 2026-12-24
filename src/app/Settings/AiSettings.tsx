@@ -101,7 +101,7 @@ function NumberField({ label, value, min, step, onChange }: { label: string; val
   );
 }
 
-function AddProvider({ commands, onAdded }: { commands: AiCommands; onAdded: () => void }) {
+function AddProvider({ commands, onAdded, onSignedIn }: { commands: AiCommands; onAdded: () => void; onSignedIn: (provider: ProviderInfo) => void }) {
   const [kind, setKind] = useState<ProviderKind>("anthropic");
   const [key, setKey] = useState("");
   const [url, setUrl] = useState("http://localhost:11434/v1");
@@ -122,10 +122,10 @@ function AddProvider({ commands, onAdded }: { commands: AiCommands; onAdded: () 
   };
   const finish = async (n: number, pasted: string) => {
     try {
-      await commands.signInFinish(kind, pasted);
+      const provider = await commands.signInFinish(kind, pasted);
       if (n !== attempt.current) return;
       reset();
-      onAdded();
+      onSignedIn(provider);
     } catch (e) {
       if (n !== attempt.current) return;
       setSignIn(null);
@@ -291,6 +291,12 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
     }
   };
 
+  const runTest = async (id: string) => {
+    setTests((t) => ({ ...t, [id]: "running" }));
+    const result = await commands.testProvider(id).catch((e) => ({ ok: false, message: errorMessage(e) }));
+    setTests((t) => ({ ...t, [id]: result }));
+  };
+
   const hasProvider = (providers?.length ?? 0) > 0;
   const on = ai.enabled && hasProvider;
   const models = (id: string) => providers?.find((p) => p.id === id)?.models ?? [];
@@ -379,11 +385,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
                 type="button"
                 className={button}
                 disabled={test === "running"}
-                onClick={async () => {
-                  setTests((t) => ({ ...t, [p.id]: "running" }));
-                  const result = await commands.testProvider(p.id).catch((e) => ({ ok: false, message: errorMessage(e) }));
-                  setTests((t) => ({ ...t, [p.id]: result }));
-                }}
+                onClick={() => runTest(p.id)}
               >
                 {test === "running" ? "Testing…" : "Test connection"}
               </button>
@@ -397,7 +399,15 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
             </div>
           );
         })}
-        <AddProvider commands={commands} onAdded={load} />
+        <AddProvider
+          commands={commands}
+          onAdded={load}
+          onSignedIn={(p) => {
+            // Confirm the new sign-in works right away, whether or not AI is on.
+            void load();
+            void runTest(p.id);
+          }}
+        />
       </Section>
 
       {hasProvider && (

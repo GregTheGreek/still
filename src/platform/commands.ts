@@ -512,7 +512,7 @@ export const ai = {
   removeProvider: (id: string) => invoke<void>("ai_remove_provider", { id }),
   testProvider: (id: string) => invoke<{ ok: boolean; message: string }>("ai_test_provider", { id }),
   signInStart: (kind: ProviderKind) => invoke<SignInStart>("ai_sign_in_start", { kind }),
-  /** Finishes a sign-in with a pasted code, or with "" waits for the browser (up to five minutes). */
+  /** Finishes a sign-in with a pasted code, or with "" waits for the browser (up to fifteen minutes). */
   signInFinish: (kind: ProviderKind, code: string) =>
     invoke<ProviderInfo>("ai_sign_in_finish", { kind, code }),
   signInCancel: (kind: ProviderKind) => invoke<void>("ai_sign_in_cancel", { kind }),

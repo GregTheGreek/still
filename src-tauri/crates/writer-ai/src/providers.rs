@@ -10,7 +10,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::{AiDirs, AiSettings, Ctx, ProviderKind, ProviderSetting};
+use crate::{AiDirs, AiSettings, ProviderKind, ProviderSetting};
 
 /// API keys, search keys and sign-in tokens. The app crate implements it
 /// over the Keychain; `writer-ai` never touches the Keychain itself.
@@ -219,6 +219,8 @@ pub struct Router {
 
 impl Router {
     pub fn new(dirs: &AiDirs, secrets: Arc<dyn SecretStore>, rt: tokio::runtime::Handle) -> Router {
+        // Before the first HTTP client is built, whether or not AI is on.
+        nanocode_tls::install_default_rustls_crypto_provider();
         Router {
             harness: crate::harness::Harness::new(
                 dirs.data.join("nanocode"),
@@ -249,9 +251,13 @@ pub fn models(kind: ProviderKind) -> Vec<String> {
     crate::harness::models(kind)
 }
 
-/// "Test connection": one short request, reported in plain words.
-pub(crate) async fn test(ctx: &Ctx, id: &str) -> Result<String, String> {
-    let settings = ctx.settings();
+/// "Test connection": one short request, reported in plain words. It needs
+/// no running `Ai`, so it works while AI is off.
+pub async fn test(
+    client: &dyn ReviewModel,
+    settings: &AiSettings,
+    id: &str,
+) -> Result<String, String> {
     let Some(provider) = settings.providers.iter().find(|p| p.id == id).cloned() else {
         return Err("That provider isn't set up.".into());
     };
@@ -269,7 +275,7 @@ pub(crate) async fn test(ctx: &Ctx, id: &str) -> Result<String, String> {
         tools: vec![],
         timeout_secs: 60,
     };
-    match ctx.model.review(turn, CancelToken::new()).await {
+    match client.review(turn, CancelToken::new()).await {
         Ok(out) if !out.final_message.trim().is_empty() => {
             Ok(format!("Connected. {model} answered."))
         }

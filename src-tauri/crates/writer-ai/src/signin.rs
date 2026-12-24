@@ -29,8 +29,9 @@ use crate::ProviderKind;
 
 const CLAUDE_ACCOUNT: &str = "subscription:claude";
 const CHATGPT_ACCOUNT: &str = "subscription:chatgpt";
-/// How long Still waits for the writer to finish in the browser.
-const WAIT: Duration = Duration::from_secs(5 * 60);
+/// How long Still waits for the writer to finish in the browser: as long as
+/// a Claude login lasts, since a first sign-in at claude.ai can take a while.
+const WAIT: Duration = Duration::from_secs(15 * 60);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How a sign-in continues, for the Settings window.
@@ -72,7 +73,7 @@ struct Host {
 
 impl Host {
     fn new(secrets: Arc<dyn SecretStore>, rt: tokio::runtime::Handle) -> Host {
-        // Sign-in works while AI is off, before `Ai::start` installs it.
+        // Sign-in works while AI is off.
         nanocode_tls::install_default_rustls_crypto_provider();
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
@@ -263,10 +264,14 @@ pub(crate) async fn chatgpt(
 
 // Sign-in -----------------------------------------------------------------------------
 
+/// The callback address the browser reached, and where `finish` sends how
+/// the sign-in ended, for the page the browser is waiting on.
+type Callback = (String, oneshot::Sender<Result<(), String>>);
+
 /// A Claude sign-in waiting for the browser.
 struct Pending {
-    /// The callback address the browser reached, from the loopback listener.
-    callback: Option<oneshot::Receiver<String>>,
+    /// The callback from the loopback listener.
+    callback: Option<oneshot::Receiver<Callback>>,
     listener: Option<tokio::task::JoinHandle<()>>,
 }
 
@@ -292,15 +297,16 @@ fn kind_name(kind: ProviderKind) -> Result<&'static str, String> {
 }
 
 /// The page the browser shows after Claude's redirect: "Connected" drawn by
-/// hand, or "Not yet" when the redirect carries an error, then a link that
-/// brings Still to the front through its `still://` scheme.
-fn callback_page(path: &str) -> String {
+/// hand, or "Not yet" when the redirect carries an error or the sign-in
+/// then `failed`, then a link that brings Still to the front through its
+/// `still://` scheme.
+fn callback_page(path: &str, failed: Option<&str>) -> String {
     let reason = if path.contains("error=access_denied") {
         Some("You cancelled the sign-in, so Still isn’t connected to Claude.")
     } else if path.contains("error=") {
         Some("Claude didn’t finish the sign-in. Start again from Settings › AI in Still.")
     } else {
-        None
+        failed
     };
     let (state, title) = match reason {
         None => ("ok", "Connected to Still"),
@@ -312,9 +318,9 @@ fn callback_page(path: &str) -> String {
         .replace("%REASON%", reason.unwrap_or(""))
 }
 
-/// Answers the browser's one request to the loopback address and passes on
-/// the full callback address.
-async fn listen(listener: tokio::net::TcpListener, port: u16, done: oneshot::Sender<String>) {
+/// Passes on the full callback address of the browser's one request to the
+/// loopback address, and answers it once the sign-in has finished.
+async fn listen(listener: tokio::net::TcpListener, port: u16, done: oneshot::Sender<Callback>) {
     while let Ok((mut stream, _)) = listener.accept().await {
         let mut buf = vec![0u8; 8192];
         let n = stream.read(&mut buf).await.unwrap_or(0);
@@ -333,13 +339,18 @@ async fn listen(listener: tokio::net::TcpListener, port: u16, done: oneshot::Sen
                 .await;
             continue;
         }
-        let body = callback_page(&path);
+        let (tx, rx) = oneshot::channel();
+        let stopped = || "Still stopped waiting for this sign-in. Start again from Settings › AI.";
+        let outcome = match done.send((format!("http://localhost:{port}{path}"), tx)) {
+            Ok(()) => rx.await.unwrap_or_else(|_| Err(stopped().into())),
+            Err(_) => Err(stopped().into()),
+        };
+        let body = callback_page(&path, outcome.err().as_deref());
         let reply = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
         );
         let _ = stream.write_all(reply.as_bytes()).await;
-        let _ = done.send(format!("http://localhost:{port}{path}"));
         return;
     }
 }
@@ -443,8 +454,9 @@ impl SignIn {
         let name = kind_name(kind)?;
         let generation = self.generation.load(Ordering::SeqCst);
         let cancelled = || format!("{name} sign-in was cancelled.");
-        let timed_out =
-            format!("{name} sign-in timed out after five minutes. Start again when you're ready.");
+        let timed_out = format!(
+            "{name} sign-in timed out after fifteen minutes. Start again when you're ready."
+        );
         if kind == ProviderKind::ChatgptSubscription {
             let sub = chatgpt(self.secrets.clone(), self.rt.clone())
                 .await
@@ -472,29 +484,37 @@ impl SignIn {
                 }
             }
         }
-        let sub = claude(self.secrets.clone(), self.rt.clone())?;
-        let answer = if code.trim().is_empty() {
-            let rx = self
-                .pending
-                .lock()
-                .unwrap()
-                .as_mut()
-                .and_then(|p| p.callback.take());
-            let Some(rx) = rx else {
-                return Err("Start the Claude sign-in again.".into());
-            };
-            match tokio::time::timeout(WAIT, rx).await {
-                Err(_) => {
-                    self.drop_pending();
-                    return Err(timed_out);
-                }
-                Ok(Err(_)) => return Err(cancelled()),
-                Ok(Ok(url)) => url,
-            }
-        } else {
-            code.trim().to_string()
+        if !code.trim().is_empty() {
+            self.drop_pending();
+            return self.complete_claude(code.trim(), generation).await;
+        }
+        let rx = self
+            .pending
+            .lock()
+            .unwrap()
+            .as_mut()
+            .and_then(|p| p.callback.take());
+        let Some(rx) = rx else {
+            return Err("Start the Claude sign-in again.".into());
         };
-        self.drop_pending();
+        let (url, reply) = match tokio::time::timeout(WAIT, rx).await {
+            Err(_) => {
+                self.drop_pending();
+                return Err(timed_out);
+            }
+            Ok(Err(_)) => return Err(cancelled()),
+            Ok(Ok(callback)) => callback,
+        };
+        // The browser's page waits for this, so it says "Connected" only
+        // once the sign-in is in the Keychain.
+        let result = self.complete_claude(&url, generation).await;
+        let _ = reply.send(result.clone());
+        result
+    }
+
+    /// Exchanges Claude's code, from the redirect or pasted, for tokens.
+    async fn complete_claude(&self, answer: &str, generation: u64) -> Result<(), String> {
+        let cancelled = || "Claude sign-in was cancelled.".to_string();
         if self.generation.load(Ordering::SeqCst) != generation {
             return Err(cancelled());
         }
@@ -505,7 +525,8 @@ impl SignIn {
                 "Claude refused the sign-in.".into()
             });
         }
-        match sub.complete_login(&answer).await.map_err(plain)? {
+        let sub = claude(self.secrets.clone(), self.rt.clone())?;
+        match sub.complete_login(answer).await.map_err(plain)? {
             ClaudeSubscriptionStatus::Authenticated { .. } => Ok(()),
             ClaudeSubscriptionStatus::AccountOnHold => {
                 Err("Claude says this account is on hold.".into())
@@ -651,6 +672,40 @@ mod tests {
             secrets.get(CLAUDE_ACCOUNT).is_none(),
             "sign-out deletes the Keychain item"
         );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_browser_says_connected_only_after_the_sign_in_finishes() {
+        let signin = Arc::new(SignIn::new(
+            Arc::new(Memory::default()),
+            tokio::runtime::Handle::current(),
+        ));
+        let SignInStart::Browser { url, .. } = signin
+            .start(ProviderKind::ClaudeSubscription)
+            .await
+            .unwrap()
+        else {
+            panic!("Claude signs in in the browser");
+        };
+        let url = reqwest::Url::parse(&url).unwrap();
+        let q: HashMap<_, _> = url.query_pairs().into_owned().collect();
+        let waiting = tokio::spawn({
+            let signin = signin.clone();
+            async move { signin.finish(ProviderKind::ClaudeSubscription, "").await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        // A redirect without an error that can't be exchanged: its state
+        // isn't the one Still sent.
+        let page = reqwest::get(format!("{}?code=abc&state=wrong", q["redirect_uri"]))
+            .await
+            .unwrap()
+            .text()
+            .await
+            .unwrap();
+        let error = waiting.await.unwrap().unwrap_err();
+        assert!(error.starts_with("Sign-in didn't work"), "{error}");
+        assert!(page.contains(r#"data-state="no""#), "{page}");
+        assert!(page.contains(&error), "the page says why: {page}");
     }
 
     #[tokio::test(flavor = "multi_thread")]

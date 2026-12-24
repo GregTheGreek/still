@@ -385,22 +385,10 @@ pub struct Ai {
 }
 
 impl Ai {
-    /// Starts the AI subsystem with Nanocode and the local Chat Completions
-    /// client as its models. `rt` runs Still's own network work (web tools,
-    /// the scheduler); Nanocode gets a thread of its own.
-    pub fn start(
-        dirs: AiDirs,
-        settings: AiSettings,
-        secrets: Arc<dyn SecretStore>,
-        events: EventSink,
-        rt: tokio::runtime::Handle,
-    ) -> Result<Ai> {
-        nanocode_tls::install_default_rustls_crypto_provider();
-        let model = providers::Router::new(&dirs, secrets.clone(), rt.clone());
-        Ai::with_model(dirs, settings, secrets, Arc::new(model), events, rt)
-    }
-
-    /// The same with another model, such as a scripted one in tests.
+    /// Starts the AI subsystem on `model`: the app passes its one
+    /// `providers::Router`, which "Test connection" shares while AI is off;
+    /// tests pass a scripted model. `rt` runs Still's own network work (web
+    /// tools, the scheduler); Nanocode gets a thread of its own.
     pub fn with_model(
         dirs: AiDirs,
         settings: AiSettings,
@@ -542,18 +530,6 @@ impl Ai {
 
     pub fn research_get(&self, id: &str) -> Option<Dossier> {
         self.research.get(id)
-    }
-
-    /// One short request to check a provider works, in plain words.
-    /// The future owns what it needs, so callers can drop locks first.
-    pub fn test_provider(
-        &self,
-        id: &str,
-    ) -> impl std::future::Future<Output = std::result::Result<String, String>> + Send + 'static
-    {
-        let ctx = self.ctx.clone();
-        let id = id.to_string();
-        async move { providers::test(&ctx, &id).await }
     }
 
     pub fn shutdown(self) {

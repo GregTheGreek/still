@@ -409,7 +409,7 @@ Events from Rust: `document-changed-on-disk`, `document-moved`, `library-changed
 
 ### Principles in code
 
-- **Off until asked for.** With `ai.enabled` false, the frontend loads none of `src/review/` (it is a lazy-loaded chunk), Rust never starts the AI thread, and no network request is ever made. The editor is the whole app.
+- **Off until asked for.** With `ai.enabled` false, the frontend loads none of `src/review/` (it is a lazy-loaded chunk), Rust never starts the AI thread, and no network request is made except a sign-in or Test connection the writer starts in Settings › AI. The editor is the whole app.
 - **Every feature has its own switch.** Each reviewer, ambient review, research, memory and learning from decisions can be turned on or off separately, and each needs a provider to be on.
 - **The document changes only on Accept.** No AI code path calls anything that writes the document except `EditorHandle.replaceBlocks`, and only the Accept handler of a proposal calls that (section 12).
 - **Silence is a valid answer.** Every reviewer can return no comments, and most of the time should.
@@ -422,10 +422,12 @@ Events from Rust: `document-changed-on-disk`, `document-moved`, `library-changed
 pub struct Ai { /* shared context, scheduler, research runs */ }
 
 impl Ai {
+    // `model` is the app's one `providers::Router`, which Test connection
+    // (`providers::test`) shares while AI is off, or a scripted model in tests.
     // `rt` is the app's Tokio runtime; Nanocode gets a thread of its own.
-    pub fn start(dirs: AiDirs, settings: AiSettings, secrets: Arc<dyn SecretStore>,
-                 events: EventSink, rt: tokio::runtime::Handle) -> Result<Ai>;
-    pub fn with_model(/* the same, plus */ model: Arc<dyn ReviewModel>) -> Result<Ai>; // tests
+    pub fn with_model(dirs: AiDirs, settings: AiSettings, secrets: Arc<dyn SecretStore>,
+                      model: Arc<dyn ReviewModel>, events: EventSink,
+                      rt: tokio::runtime::Handle) -> Result<Ai>;
     pub fn update_settings(&self, settings: AiSettings);
     pub fn submit(&self, req: ReviewRequest);          // ambient or on-demand
     pub fn cancel_document(&self, doc: &str);
@@ -441,7 +443,6 @@ impl Ai {
     pub fn research_cancel(&self, id: &str);
     pub fn research_list(&self) -> Vec<Dossier>;
     pub fn research_get(&self, id: &str) -> Option<Dossier>;
-    pub async fn test_provider(&self, id: &str) -> Result<String, String>;
     pub fn shutdown(self);
 }
 
@@ -483,7 +484,7 @@ pub trait ReviewModel: Send + Sync {
 | `ai_decisions()`, `ai_thresholds()`, `ai_reset_threshold(reviewer, kind)` | What Still learned, for Settings › AI. |
 | `ai_propose(request)` | On-demand edit request (section 12); answered by a `proposal` or `proposal_failed` event. |
 | `ai_providers()`, `ai_add_provider(provider)`, `ai_remove_provider(id)`, `ai_test_provider(id)` | Provider setup (section 13). |
-| `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)`, `ai_sign_in_cancel(kind)` | Subscription sign-in. `start` opens the browser and returns `{type:"browser", url, paste}` for Claude or `{type:"deviceCode", verificationUrl, userCode}` for ChatGPT. `finish` with an empty code waits for the browser (Claude's loopback redirect, or ChatGPT's approval) for up to 5 minutes; with a code it completes a pasted Claude code. Removing a subscription provider signs out. |
+| `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)`, `ai_sign_in_cancel(kind)` | Subscription sign-in. `start` opens the browser and returns `{type:"browser", url, paste}` for Claude or `{type:"deviceCode", verificationUrl, userCode}` for ChatGPT. `finish` with an empty code waits for the browser (Claude's loopback redirect, or ChatGPT's approval) for up to 15 minutes, as long as Claude's login lasts, and Claude's page in the browser says "Connected" only once the tokens are in the Keychain; with a code it completes a pasted Claude code. Sign-in and `ai_test_provider` work while AI is off; Settings tests a new sign-in right away. Removing a subscription provider signs out. |
 | `ai_set_search_key(service, key)` | Store or remove a web search service's key in the Keychain. |
 | `ai_memory_list()`, `ai_memory_open(id)`, `ai_memory_delete(id)`, `ai_memory_add(memory)` | Memory management. |
 | `ai_research_start(question, context)`, `ai_research_cancel(id)`, `ai_research_list()`, `ai_research_get(id)`, `ai_research_save(id, folder)` | Research (section 10). |
