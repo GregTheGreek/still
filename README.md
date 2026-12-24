@@ -11,7 +11,7 @@ A quiet writing app for macOS. You write in plain Markdown files, with formattin
 
 - **Plain files.** Every document is one `.md` file in a folder you own (`~/Still` by default, or one in iCloud Drive). Still saves as you type, and never reformats text you didn't touch.
 - **Formatting as you type.** `##`, `**bold**`, lists, quotes, tables and footnotes take effect as you write them, and the markers step out of the way.
-- **Chrome that stays out of the way.** Tabs, the library and the formatting bar appear when the pointer reaches the window's edges, and the status line fades while you type.
+- **Nothing on screen but your words.** Tabs, the library and the formatting bar appear when the pointer reaches the window's edges, and the word count fades while you type.
 - **Writing modes.** Focus mode, typewriter mode, an outline of your headings, find and replace, light and dark themes.
 - **Syntax Highlight and Style Check.** Color adjectives, adverbs and repeated words, see a readability score, and get plain-English suggestions for wordy phrases. Both run on your Mac.
 - **Optional AI, off by default.** Connect your own Anthropic, OpenAI or OpenAI-compatible provider (Ollama, LM Studio, OpenRouter) to get margin notes, research and proposed edits. AI comments and suggests; it never writes in your document without your say.
