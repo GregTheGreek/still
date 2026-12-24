@@ -14,7 +14,7 @@ use crate::windows;
 /// The key that shows and hides the library sidebar. One place to change it.
 const LIBRARY_KEY: &str = "CmdOrCtrl+Shift+L";
 
-const HELP_URL: &str = "https://github.com/gregthegreek/writer#readme";
+const HELP_URL: &str = "https://github.com/GregTheGreek/still#readme";
 
 fn item<R: Runtime>(
     app: &AppHandle<R>,
