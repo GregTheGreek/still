@@ -170,8 +170,21 @@ function DossierView({ d, actions }: { d: Dossier; actions: ReviewActions }) {
 
 const PANEL_WIDTH = 380;
 
-export function ResearchPanel({ research, actions, column }: { research: ReviewState["research"]; actions: ReviewActions; column: HTMLElement }) {
+export function ResearchPanel({
+  research,
+  actions,
+  column,
+  proposalOpen,
+}: {
+  research: ReviewState["research"];
+  actions: ReviewActions;
+  column: HTMLElement;
+  /** A proposal's own Escape (reject) wins while it shows. */
+  proposalOpen: boolean;
+}) {
   const { asking, dossier, past } = research;
+  const panel = useRef<HTMLElement>(null);
+  const inRun = !!dossier && !past;
   // The text moves left to stay clear of the panel, as it does for the margin.
   useLayoutEffect(() => {
     const fit = () => {
@@ -188,17 +201,49 @@ export function ResearchPanel({ research, actions, column }: { research: ReviewS
       column.style.transform = "";
     };
   }, [column]);
+  // The panel takes focus when its view changes, so Escape reaches it; the
+  // question field keeps the focus it took.
+  useEffect(() => {
+    if (!panel.current?.contains(document.activeElement)) panel.current?.focus();
+  }, [inRun, past]);
+  // Escape in the panel and ⌘[ anywhere step back: from a run to the list
+  // of runs, from the list or the question to the text.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const esc = e.key === "Escape" && !proposalOpen && panel.current?.contains(e.target as Node);
+      const back = e.key === "[" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
+      if (!esc && !back) return;
+      e.preventDefault();
+      actions.research.back();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [actions, proposalOpen]);
   return (
     <aside
+      ref={panel}
+      tabIndex={-1}
       aria-label="Research"
-      className="review-panel-enter fixed top-0 right-0 bottom-0 z-30 flex w-[380px] max-w-full flex-col border-l border-[var(--review-line)] bg-paper font-sans text-[13px] leading-[1.45] text-ink"
-      onKeyDown={(e) => e.key === "Escape" && actions.research.close()}
+      className="review-panel-enter fixed top-0 right-0 bottom-0 z-30 flex w-[380px] max-w-full flex-col border-l border-[var(--review-line)] bg-paper font-sans text-[13px] leading-[1.45] text-ink outline-none"
     >
       <div className="flex items-center justify-between px-4 pt-10 pb-2">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--review-accent)]">Research</span>
-        <button type="button" className={quiet} aria-label="Close research" onClick={actions.research.close}>
-          ✕
-        </button>
+        {inRun ? (
+          <button type="button" className={`${quiet} -ml-1.5`} title="Back to all research (⌘[)" onClick={actions.research.back}>
+            ‹ All research
+          </button>
+        ) : (
+          <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--review-accent)]">Research</span>
+        )}
+        <span className="flex items-center gap-1">
+          {past && (
+            <button type="button" className={quiet} onClick={actions.research.ask}>
+              New question
+            </button>
+          )}
+          <button type="button" className={quiet} aria-label="Close research" title="Back to writing (Esc)" onClick={actions.research.close}>
+            ✕
+          </button>
+        </span>
       </div>
       {past ? (
         <ul className="min-h-0 flex-1 overflow-y-auto px-2">

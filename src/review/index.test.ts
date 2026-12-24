@@ -18,11 +18,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-async function setup() {
+async function setup(research = false) {
   vi.useFakeTimers();
   const editor = testEditor(TEXT);
   const backend = fakeBackend();
-  session = await act(() => startReview({ editor, doc: () => DOC, title: () => "Essay", ambient: false, research: false, backend }));
+  session = await act(() => startReview({ editor, doc: () => DOC, title: () => "Essay", ambient: false, research, backend }));
   return { editor, backend };
 }
 
@@ -64,5 +64,42 @@ describe("review session", () => {
     const memories = await backend.commands.memoryList();
     expect(memories.map((m) => m.preview)).toContain("Don't comment on statistic in my writing (Needs evidence).");
     expect(document.body.textContent).not.toContain("Stop flagging this kind of thing?");
+  });
+
+  it("steps back from a research run to the list of runs, then to the text", async () => {
+    await setup(true);
+    const panel = () => document.querySelector("aside[aria-label=Research]");
+    const key = (init: KeyboardEventInit) =>
+      act(async () => void panel()!.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, ...init })));
+    act(() => session!.action("ai-research"));
+    const field = document.querySelector("textarea")!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, "Do cats dream?");
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Research").click());
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(panel()!.querySelector("h2")?.textContent).toBe("Do cats dream?");
+
+    await key({ key: "Escape" });
+    expect(panel()!.textContent).toContain("Do cats dream?");
+    expect(panel()!.querySelector("h2")).toBeNull();
+    await act(async () => panel()!.querySelector<HTMLButtonElement>("li button")!.click());
+    expect(panel()!.querySelector("h2")?.textContent).toBe("Do cats dream?");
+    await key({ key: "[", metaKey: true });
+    expect(panel()!.querySelector("h2")).toBeNull();
+
+    // From the list, a new question; Escape there goes back to the text.
+    await act(async () => button("New question").click());
+    expect(panel()!.querySelector("textarea")).not.toBeNull();
+    await key({ key: "Escape" });
+    expect(panel()).toBeNull();
+
+    // Research again, after a run was open, asks a new question.
+    await act(async () => session!.action("ai-past-research"));
+    await act(async () => panel()!.querySelector<HTMLButtonElement>("li button")!.click());
+    act(() => session!.action("ai-research"));
+    expect(panel()!.querySelector("h2")).toBeNull();
+    expect(panel()!.querySelector("textarea")).not.toBeNull();
   });
 });

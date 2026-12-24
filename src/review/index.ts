@@ -91,9 +91,13 @@ export interface ReviewActions {
   decideSentence(id: string, index: number, take: boolean | null): void;
   research: {
     start(question: string): void;
+    /** Shows the question form. */
+    ask(): void;
     cancel(): void;
     open(id: string): void;
     close(): void;
+    /** One step back: from a run to the list of runs, from anywhere else to the text. */
+    back(): void;
     insert(sources: number[]): void;
     save(): void;
     past(): void;
@@ -329,6 +333,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
             research({ dossier: dossiers.get(id) ?? saved });
           }, fail("Research couldn't start"));
       },
+      ask: () => research({ asking: "", dossier: null, past: null }),
       cancel() {
         const d = store.get().research.dossier;
         if (d) commands.researchCancel(d.id).catch(fail("Couldn't cancel"));
@@ -339,6 +344,11 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
       close: () => {
         research({ open: false });
         view.focus();
+      },
+      back() {
+        const { dossier, past } = store.get().research;
+        if (dossier && !past) void actions.research.past();
+        else actions.research.close();
       },
       insert(sources) {
         const d = store.get().research.dossier;
@@ -397,7 +407,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
           notice("Turn on research in Settings › AI first.");
           break;
         }
-        research({ open: true, asking: selectionBlocks().selection ?? "", past: null });
+        research({ open: true, asking: selectionBlocks().selection ?? "", dossier: null, past: null });
         break;
       case "ai-toggle-margin":
         store.set({ marginHidden: !store.get().marginHidden });

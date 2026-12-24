@@ -51,7 +51,7 @@ export function ReviewUI({ store, actions, view, column }: { store: ReviewStore;
         <>
           <ProposalBar proposal={proposal} waiting={s.waiting !== null} actions={actions} />
           {s.prompt && <ProposalPrompt top={s.prompt.top} left={s.prompt.left} actions={actions} />}
-          {s.research.open && <ResearchPanel research={s.research} actions={actions} column={column} />}
+          {s.research.open && <ResearchPanel research={s.research} actions={actions} column={column} proposalOpen={!!proposal} />}
           <StatusDot status={s.status} />
           {s.notice && (
             <div className={`${card} review-panel-enter bottom-24 left-1/2 max-w-[420px] -translate-x-1/2 px-4 py-2`} role="status">
