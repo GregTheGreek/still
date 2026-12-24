@@ -16,7 +16,11 @@ A quiet writing app for macOS. You write in plain Markdown files, with formattin
 - **Syntax Highlight and Style Check.** Color adjectives, adverbs and repeated words, see a readability score, and get plain-English suggestions for wordy phrases. Both run on your Mac.
 - **Optional AI, off by default.** Connect your own Anthropic, OpenAI or OpenAI-compatible provider (Ollama, LM Studio, OpenRouter) to get margin notes, research and proposed edits. AI comments and suggests; it never writes in your document without your say.
 
+Move the pointer to an edge of the window for your tabs, the library or the formatting bar. Start typing and they fade away again.
+
 ![The pointer reveals tabs at the top, the library on the left and the formatting bar at the bottom, then the status line fades as the writer types](docs/images/hover-chrome.gif)
+
+Syntax Highlight (⌘⇧H) colors adjectives and adverbs, marks repeated words, and adds a readability score to the status line.
 
 ![Syntax Highlight coloring adjectives and adverbs and marking a repeated word, with a readability score in the status line](docs/images/syntax-highlight.png)
 
