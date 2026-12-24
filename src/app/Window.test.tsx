@@ -139,7 +139,7 @@ describe("a document moved to the Trash", () => {
     expect(host.querySelector(".ProseMirror")).not.toBeNull();
   });
 
-  it("keeps a tab whose text the file never got, with the deleted bar", async () => {
+  it("keeps a tab whose text the file never got until the writer saves or drops it", async () => {
     disk.set(`${LIB}/Welcome.md`, { text: "Welcome\n", mtime: 1 });
     disk.set(`${LIB}/Page.md`, { text: "Page\n", mtime: 1 });
     await openWindow([doc(`${LIB}/Welcome.md`), doc(`${LIB}/Page.md`)]);
@@ -152,6 +152,15 @@ describe("a document moved to the Trash", () => {
     await trash(`${LIB}/Page.md`);
     expect(tabTitles()).toEqual(["Welcome", "Page"]);
     expect(deletedBar()).toBe(true);
+
+    // Closing the tab keeps refusing until the writer saves the text again or drops it.
+    await closeTab("Page");
+    expect(tabTitles()).toEqual(["Welcome", "Page"]);
+    const discard = [...host.querySelectorAll("button")].find((b) => b.textContent === "Close without saving")!;
+    await act(async () => discard.click());
+    await settle();
+    expect(tabTitles()).toEqual(["Welcome"]);
+    expect(disk.has(`${LIB}/Page.md`)).toBe(false);
   });
 });
 

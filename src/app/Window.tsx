@@ -183,7 +183,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     await h?.save();
     if (h?.snapshot().unsaved != null) {
       setState((s) => ({ ...s, activeId: id }));
-      h.showError("Choose which version to keep before closing this tab.");
+      h.showError("Choose which text to keep before closing this tab.");
       return;
     }
     const { tabs } = cur.current;
@@ -233,7 +233,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         if (stuck) {
           e.preventDefault();
           setState((s) => ({ ...s, activeId: stuck.id }));
-          handles.current.get(stuck.id)?.showError("Choose which version to keep before closing this window.");
+          handles.current.get(stuck.id)?.showError("Choose which text to keep before closing this window.");
         }
       }),
       onMenuAction((action) => runAction(action)),

@@ -58,7 +58,8 @@ export interface TabProps {
   /** The AI feedback key before the first save: "untitled:<window label>:<tab id>". */
   untitledKey: string;
   onState(id: number, state: DocState): void;
-  /** The document went to the Trash with nothing left to save; the window closes the tab. */
+  /** The window closes the tab without saving: its document went to the Trash with
+   *  nothing left to save, or the writer chose to close it without saving. */
   onGone(id: number): void;
   /** The writer typed; the window hides its chrome. */
   onTyping(): void;
@@ -291,6 +292,7 @@ export function DocumentTab(props: TabProps) {
       {notice?.kind === "deleted" && (
         <Bar text="This document was deleted or moved away. Your text is still here.">
           <BarButton onClick={() => void session.current?.saveAgain()}>Save it again</BarButton>
+          <BarButton onClick={() => props.onGone(id)}>Close without saving</BarButton>
         </Bar>
       )}
       {notice?.kind === "read-only" && <Bar text="This file isn't UTF-8 text, so Still opened it read-only." />}
