@@ -1,12 +1,34 @@
 # Still
 
-A local-first writing app for macOS. You write in plain Markdown files, with formatting shown as you type. AI is optional and off by default: when you connect your own provider, it acts as a researcher, editor and sparring partner, never as the author.
+A quiet writing app for macOS. You write in plain Markdown files, with formatting shown as you type, in one column of text and nothing else on screen.
 
-Still is in early development. [ARCHITECTURE.md](ARCHITECTURE.md) is the plan, including the roadmap.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/still-dark.png">
+  <img alt="Still showing an essay in a single column of text, with only a word count at the bottom of the window" src="docs/images/still-light.png">
+</picture>
 
-## Building
+## Features
 
-Requirements: macOS 13 or later, Xcode command line tools, Node.js 22 or later, and Rust (the version in `src-tauri/rust-toolchain.toml` installs itself through rustup).
+- **Plain files.** Every document is one `.md` file in a folder you own (`~/Still` by default, or one in iCloud Drive). Still saves as you type, and never reformats text you didn't touch.
+- **Formatting as you type.** `##`, `**bold**`, lists, quotes, tables and footnotes take effect as you write them, and the markers step out of the way.
+- **Chrome that stays out of the way.** Tabs, the library and the formatting bar appear when the pointer reaches the window's edges, and the status line fades while you type.
+- **Writing modes.** Focus mode, typewriter mode, an outline of your headings, find and replace, light and dark themes.
+- **Syntax Highlight and Style Check.** Color adjectives, adverbs and repeated words, see a readability score, and get plain-English suggestions for wordy phrases. Both run on your Mac.
+- **Optional AI, off by default.** Connect your own Anthropic, OpenAI or OpenAI-compatible provider (Ollama, LM Studio, OpenRouter) to get margin notes, research and proposed edits. AI comments and suggests; it never writes in your document without your say.
+
+![The pointer reveals tabs at the top, the library on the left and the formatting bar at the bottom, then the status line fades as the writer types](docs/images/hover-chrome.gif)
+
+![Syntax Highlight coloring adjectives and adverbs and marking a repeated word, with a readability score in the status line](docs/images/syntax-highlight.png)
+
+## Install
+
+Download the DMG from the [latest release](https://github.com/GregTheGreek/still/releases/latest) and drag Still to Applications. It needs a Mac with Apple silicon and macOS 13 or later.
+
+Still isn't signed by Apple yet, so macOS blocks the first launch. Open **System Settings › Privacy & Security**, scroll down, and choose **Open Anyway** next to Still. Updates installed from Settings › About don't ask again.
+
+## Build from source
+
+You need macOS 13 or later, the Xcode command line tools, Node.js 22 or later, and Rust (the version in `src-tauri/rust-toolchain.toml` installs itself through rustup).
 
 ```sh
 npm ci
@@ -14,8 +36,10 @@ npm run tauri dev      # run in development
 npm run tauri build    # build Still.app and a DMG
 ```
 
-Checks: `npm run typecheck`, `npm test`, and in `src-tauri/`: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`.
+Checks: `npm run typecheck` and `npm test`, then in `src-tauri/`: `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test`.
+
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how Still is built: the editor, the library, the macOS shell, the AI subsystem and the release process.
 
 ## License
 
-Apache-2.0 (see [LICENSE](LICENSE)). Third-party material and its licenses are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Still is licensed under [Apache-2.0](LICENSE). Parts of the editor, Style Check and AI code are adapted from [Textus](https://github.com/CatVinci-Studio/Textus) and keep Textus's MIT license notice. The IBM Plex fonts are under the SIL Open Font License. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists the adapted files and every license in full.
