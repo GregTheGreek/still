@@ -10,6 +10,7 @@ name=Still_${version}_aarch64
 die() { echo "$*; not signing" >&2; exit 1; }
 
 for c in gh op node npx plutil; do command -v "$c" >/dev/null || die "this needs $c"; done
+gh auth status >/dev/null 2>&1 || die "gh is not signed in (gh auth login)"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 

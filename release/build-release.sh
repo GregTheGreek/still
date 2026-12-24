@@ -8,6 +8,7 @@ slug=${STILL_RELEASE_REPO:-GregTheGreek/still}
 die() { echo "$*; not building" >&2; exit 1; }
 
 for c in gh node npm cargo; do command -v "$c" >/dev/null || die "this needs $c"; done
+gh auth status >/dev/null 2>&1 || die "gh is not signed in (gh auth login, or set GH_TOKEN)"
 [[ $(uname -sm) == "Darwin arm64" ]] || die "a release is built on a Mac with Apple silicon"
 commit=$(git rev-parse --verify -q "$tag^{commit}") || die "there is no tag $tag here: run release/tag-release.sh $tag first"
 [[ $(git rev-parse HEAD) == "$commit" ]] || die "HEAD is not $tag: check it out first (git switch --detach $tag)"
