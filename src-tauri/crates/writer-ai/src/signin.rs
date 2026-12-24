@@ -315,7 +315,15 @@ fn callback_page(path: &str, failed: Option<&str>) -> String {
     include_str!("signin.html")
         .replace("%STATE%", state)
         .replace("%TITLE%", title)
-        .replace("%REASON%", reason.unwrap_or(""))
+        // The reason can quote Claude's server, so it goes in as text.
+        .replace(
+            "%REASON%",
+            &reason
+                .unwrap_or("")
+                .replace('&', "&amp;")
+                .replace('<', "&lt;")
+                .replace('>', "&gt;"),
+        )
 }
 
 /// Passes on the full callback address of the browser's one request to the
@@ -706,6 +714,16 @@ mod tests {
         assert!(error.starts_with("Sign-in didn't work"), "{error}");
         assert!(page.contains(r#"data-state="no""#), "{page}");
         assert!(page.contains(&error), "the page says why: {page}");
+    }
+
+    #[test]
+    fn the_page_shows_a_reason_as_text() {
+        let page = callback_page("/callback?code=a", Some("bad <b>token</b> & more"));
+        assert!(
+            page.contains("bad &lt;b&gt;token&lt;/b&gt; &amp; more"),
+            "{page}"
+        );
+        assert!(!page.contains("<b>token"));
     }
 
     #[tokio::test(flavor = "multi_thread")]
