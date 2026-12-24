@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Merged into the app's Info.plist by the Tauri bundler. The still:// scheme
+     only brings Still to the front: the sign-in page's "Take me back to
+     Still" link opens it, and Still ignores the address itself. -->
+<plist version="1.0">
+<dict>
+  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.gregthegreek.still</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>still</string>
+      </array>
+    </dict>
+  </array>
+</dict>
+</plist>

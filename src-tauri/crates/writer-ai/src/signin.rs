@@ -291,6 +291,27 @@ fn kind_name(kind: ProviderKind) -> Result<&'static str, String> {
     }
 }
 
+/// The page the browser shows after Claude's redirect: "Connected" drawn by
+/// hand, or "Not yet" when the redirect carries an error, then a link that
+/// brings Still to the front through its `still://` scheme.
+fn callback_page(path: &str) -> String {
+    let reason = if path.contains("error=access_denied") {
+        Some("You cancelled the sign-in, so Still isn’t connected to Claude.")
+    } else if path.contains("error=") {
+        Some("Claude didn’t finish the sign-in. Start again from Settings › AI in Still.")
+    } else {
+        None
+    };
+    let (state, title) = match reason {
+        None => ("ok", "Connected to Still"),
+        Some(_) => ("no", "Not connected to Still"),
+    };
+    include_str!("signin.html")
+        .replace("%STATE%", state)
+        .replace("%TITLE%", title)
+        .replace("%REASON%", reason.unwrap_or(""))
+}
+
 /// Answers the browser's one request to the loopback address and passes on
 /// the full callback address.
 async fn listen(listener: tokio::net::TcpListener, port: u16, done: oneshot::Sender<String>) {
@@ -312,7 +333,7 @@ async fn listen(listener: tokio::net::TcpListener, port: u16, done: oneshot::Sen
                 .await;
             continue;
         }
-        let body = "<!doctype html><meta charset=utf-8><title>Still</title><body style=\"font:16px -apple-system,sans-serif;margin:4em auto;max-width:28em\"><p>You can close this tab and go back to Still.</p>";
+        let body = callback_page(&path);
         let reply = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
             body.len()
@@ -616,7 +637,9 @@ mod tests {
         ))
         .await
         .unwrap();
-        assert!(page.text().await.unwrap().contains("go back to Still"));
+        let page = page.text().await.unwrap();
+        assert!(page.contains(r#"data-state="no""#), "{page}");
+        assert!(page.contains("You cancelled the sign-in"));
         let (signin, result) = waiting.await.unwrap();
         assert_eq!(result.unwrap_err(), "Claude sign-in was cancelled.");
         assert!(!signin.signed_in(ProviderKind::ClaudeSubscription).await);

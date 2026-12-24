@@ -60,3 +60,5 @@ SOFTWARE.
 ## IBM Plex
 
 Files: `src/styles/fonts/IBMPlex*.woff2`. Source: https://github.com/IBM/plex (Mono 2.5.0, Sans 1.3.6, Serif 2.0.0). Licensed under the SIL Open Font License 1.1; the full license is in `src/styles/fonts/OFL.txt`.
+
+The sign-in page `src-tauri/crates/writer-ai/src/signin.html` inlines a subset of IBM Plex Sans Regular (Latin letters only) and draws the words "Connected" and "Not yet" as SVG paths built from the glyphs of EMS Allure, a single-stroke font by Sheldon B. Michaels derived from Allura by Rob Leuschke (TypeSETit). Source: https://gitlab.com/inkscape/extensions/-/blob/master/svg_fonts/EMSAllure.svg. Both are licensed under the SIL Open Font License 1.1, the same license as `src/styles/fonts/OFL.txt`.
