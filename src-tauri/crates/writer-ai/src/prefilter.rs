@@ -86,6 +86,15 @@ pub fn matches(triggers: &[String], min_words: usize, text: &str, markdown: &str
         && (triggers.is_empty() || triggers.iter().any(|t| one(t, text, markdown)))
 }
 
+/// The triggers that match a passage, named in the activity log.
+pub fn matching<'a>(triggers: &'a [String], text: &str, markdown: &str) -> Vec<&'a str> {
+    triggers
+        .iter()
+        .filter(|t| one(t, text, markdown))
+        .map(String::as_str)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

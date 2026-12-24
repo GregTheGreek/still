@@ -63,15 +63,39 @@ export const MENU_ACTIONS = {
   "ai-research": "⌘⇧E",
   "ai-toggle-margin": "⌘⇧M",
   "ai-past-research": "",
+  "ai-review-activity": "⌘⌥⇧A",
 } as const;
 export type MenuAction = keyof typeof MENU_ACTIONS;
+
+/** One line of the developer activity log. `faint` is a skip; `card` a
+ *  review that added cards; `error` a failure or a pause. */
+export interface ActivityEntry {
+  at: number;
+  tone: "plain" | "faint" | "card" | "error";
+  text: string;
+}
+
+/** Developer mode keeps the dot visible and opens the activity log from it.
+ *  Saved per Mac, like a view preference, and shared by every window. */
+const DEV_MODE_KEY = "still.reviewActivity";
+const LOG_SIZE = 200;
+const PAUSED_LOG: Record<PauseReason, string> = {
+  hourly_limit: "paused · this hour's run limit is reached",
+  daily_budget: "paused · today's token budget is spent",
+  offline: "paused · offline",
+  provider_backoff: "paused · backing off after a provider error",
+};
 
 export interface ReviewState {
   feedback: Record<string, Feedback>;
   notes: PlacedNote[];
   hot: string | null;
   proposals: PendingProposal[];
-  status: { running: number; queued: number; paused: PauseReason | null };
+  status: { running: number; queued: number; paused: PauseReason | null; runsThisHour: number; maxRunsPerHour: number; tokensToday: number; dailyTokenBudget: number };
+  /** Newest first, at most LOG_SIZE: kept even while developer mode is off. */
+  activity: ActivityEntry[];
+  devMode: boolean;
+  activityOpen: boolean;
   /** A passing message: a provider error or a proposal that failed. */
   notice: string | null;
   marginHidden: boolean;
@@ -111,6 +135,7 @@ export interface ReviewActions {
     past(): void;
   };
   openUrl(url: string): void;
+  toggleActivity(): void;
 }
 
 const isMac = /Mac/.test(navigator.platform);
@@ -127,7 +152,10 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
     notes: [],
     hot: null,
     proposals: [],
-    status: { running: 0, queued: 0, paused: null },
+    status: { running: 0, queued: 0, paused: null, runsThisHour: 0, maxRunsPerHour: 0, tokensToday: 0, dailyTokenBudget: 0 },
+    activity: [],
+    devMode: localStorage.getItem(DEV_MODE_KEY) === "on",
+    activityOpen: false,
     notice: null,
     marginHidden: false,
     suggestion: null,
@@ -143,6 +171,19 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
     noticeTimer = setTimeout(() => store.set({ notice: null }), 6000);
   };
   const fail = (what: string) => (e: unknown) => notice(`${what}: ${errorMessage(e)}`);
+
+  const log = (tone: ActivityEntry["tone"], text: string) =>
+    store.set({ activity: [{ at: Date.now(), tone, text }, ...store.get().activity].slice(0, LOG_SIZE) });
+  // The start of each block sent, so the log can say which paragraph a step is about.
+  const snippets = new Map<string, string>();
+  const snippet = (text: string) => {
+    const words = text.trim().split(/\s+/);
+    return `“${words.slice(0, 5).join(" ")}${words.length > 5 ? "…" : ""}”`;
+  };
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === DEV_MODE_KEY) store.set({ devMode: e.newValue === "on", activityOpen: false });
+  };
+  window.addEventListener("storage", onStorage);
 
   editor.addPlugin(notesPlugin((notes, hot) => store.set({ notes, hot })));
   const proposals = createProposals(editor, (list) => store.set({ proposals: list }));
@@ -200,9 +241,21 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
         store.set({ waiting: null });
         notice(event.message);
         break;
-      case "status":
-        store.set({ status: { running: event.running, queued: event.queued, paused: event.paused } });
+      case "status": {
+        const was = store.get().status.paused;
+        if (event.paused !== was) log(event.paused ? "error" : "plain", event.paused ? PAUSED_LOG[event.paused] : "review resumed");
+        const { type: _, ...status } = event;
+        store.set({ status });
         break;
+      }
+      case "activity": {
+        const who = event.reviewer || "review";
+        const block = snippets.get(event.blockId) ?? "";
+        const text = event.step === "done" ? `${who} → ${event.detail}` : `${who} ${event.step} · ${event.detail}`;
+        const tone = event.step === "skipped" || event.step === "cancelled" ? "faint" : event.step === "failed" ? "error" : event.step === "done" && /^\d+ (card|source)/.test(event.detail) ? "card" : "plain";
+        log(tone, event.step === "queued" || event.step === "failed" ? `${block} ${text}`.trim() : text);
+        break;
+      }
       case "provider_error":
         notice(`${event.provider}: ${event.message}`);
         break;
@@ -218,13 +271,19 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
   const submitBlock = (block: { id: string; from: number; to: number; markdown: string }, trigger: "sentence" | "paragraph" | "on_demand", context: ReviewContext) => {
     view.dispatch(notesMeta(view.state.tr, { type: "pending", review: { blockId: block.id, from: block.from, to: block.to } }));
     const node = view.state.doc.nodeAt(block.from);
+    const text = node?.textContent ?? "";
+    snippets.set(block.id, snippet(text));
+    const words = text.split(/\s+/).filter(Boolean).length;
+    log("plain", `${snippet(text)} sent · ${trigger === "on_demand" ? "Review this" : `${trigger} end`} · ${words} words`);
     return commands.submit({ doc: opts.doc(), blockId: block.id, markdown: block.markdown, text: node?.textContent ?? "", trigger, context });
   };
 
   let trigger: AmbientTrigger | null = null;
   const setTrigger = () => {
     trigger?.stop();
-    trigger = options.ambient ? new AmbientTrigger({ editor, title: opts.title, submit: submitBlock }) : null;
+    trigger = options.ambient
+      ? new AmbientTrigger({ editor, title: opts.title, submit: submitBlock, onSkip: (text, why) => log("faint", `${snippet(text)} not sent · ${why}`) })
+      : null;
   };
   setTrigger();
 
@@ -389,6 +448,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
       // Sources open in the default browser through Rust; in a plain browser, a new tab.
       window.open(url, "_blank", "noopener");
     },
+    toggleActivity: () => store.set({ activityOpen: !store.get().activityOpen }),
   };
 
   function action(id: MenuAction) {
@@ -423,12 +483,27 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
       case "ai-past-research":
         void actions.research.past();
         break;
+      case "ai-review-activity": {
+        const devMode = !store.get().devMode;
+        const newValue = devMode ? "on" : "off";
+        localStorage.setItem(DEV_MODE_KEY, newValue);
+        // Other windows hear "storage" by themselves; other tabs in this one don't.
+        window.dispatchEvent(new StorageEvent("storage", { key: DEV_MODE_KEY, newValue }));
+        store.set({ activityOpen: devMode });
+        break;
+      }
     }
   }
 
   const onKey = (e: KeyboardEvent) => {
     const mod = isMac ? e.metaKey : e.ctrlKey;
-    if (!mod || e.altKey) return;
+    if (!mod) return;
+    // ⌥ changes e.key on a Mac (⌥⇧A is "Å"), so this one goes by the key's position.
+    if (e.altKey) {
+      if (!e.shiftKey || e.code !== "KeyA") return;
+      e.preventDefault();
+      return action("ai-review-activity");
+    }
     const key = e.key.toLowerCase();
     const id: MenuAction | null =
       e.shiftKey && key === "r" ? "ai-review" : !e.shiftKey && key === "j" ? "ai-propose" : e.shiftKey && key === "e" ? "ai-research" : e.shiftKey && key === "m" ? "ai-toggle-margin" : null;
@@ -479,6 +554,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
       trigger?.stop();
       unlisten();
       window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("storage", onStorage);
       clearTimeout(noticeTimer);
       commands.cancel(opts.doc()).catch(() => {});
       root.unmount();

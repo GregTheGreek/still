@@ -1,10 +1,10 @@
 /** Everything the review layer draws: the margin beside the text, and, over
  *  the window, the proposal bar, the ⌘J prompt, the research panel, the
- *  status dot, passing notices and the "Stop flagging?" question. */
+ *  status dot and its developer activity log, passing notices and the "Stop flagging?" question. */
 
 import { createPortal } from "react-dom";
 import type { EditorView } from "prosemirror-view";
-import type { ReviewActions, ReviewState, ReviewStore } from "./index";
+import type { ActivityEntry, ReviewActions, ReviewState, ReviewStore } from "./index";
 import { Margin } from "./Margin";
 import { ProposalBar, ProposalPrompt } from "./ProposalBar";
 import { ResearchPanel } from "./ResearchPanel";
@@ -17,15 +17,58 @@ const PAUSED: Record<NonNullable<ReviewState["status"]["paused"]>, string> = {
   provider_backoff: "Ambient review paused after a provider error; retrying soon",
 };
 
-function StatusDot({ status }: { status: ReviewState["status"] }) {
+/** Shows while a review runs or is paused. In developer mode it stays, faint
+ *  while idle, and opens the activity log. */
+function StatusDot({ status, devMode, onClick }: { status: ReviewState["status"]; devMode: boolean; onClick: () => void }) {
   const { running, queued, paused } = status;
-  if (!paused && running + queued === 0) return null;
+  const idle = !paused && running + queued === 0;
+  if (idle && !devMode) return null;
   const label = paused
     ? PAUSED[paused]
-    : `Reviewing ${running} ${running === 1 ? "passage" : "passages"}${queued ? `, ${queued} waiting` : ""}`;
+    : idle
+      ? "Ambient review is idle"
+      : `Reviewing ${running} ${running === 1 ? "passage" : "passages"}${queued ? `, ${queued} waiting` : ""}`;
+  const dot = <span className={`h-2 w-2 rounded-full ${paused ? "bg-[#c9a227]" : idle ? "bg-ink-faint opacity-40" : "animate-pulse bg-ink-faint"}`} />;
+  const place = "fixed right-4 bottom-3 z-40 flex h-4 w-4 items-center justify-center";
+  if (!devMode)
+    return (
+      <div className={place} title={label} role="status" aria-label={label}>
+        {dot}
+      </div>
+    );
   return (
-    <div className="fixed right-4 bottom-3 z-40 flex h-4 w-4 items-center justify-center" title={label} role="status" aria-label={label}>
-      <span className={`h-2 w-2 rounded-full ${paused ? "bg-[#c9a227]" : "animate-pulse bg-ink-faint"}`} />
+    <button type="button" className={`${place} cursor-pointer`} title={`${label}. Click for review activity.`} aria-label={`${label}. Review activity`} onClick={onClick}>
+      {dot}
+    </button>
+  );
+}
+
+const thousands = (n: number) => (n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
+const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+const TONE: Record<ActivityEntry["tone"], string> = { plain: "", faint: "text-ink-faint", card: "font-semibold", error: "text-[var(--review-accent)]" };
+
+/** The developer activity log: every step of ambient review, newest first. */
+function ActivityPanel({ status, activity }: { status: ReviewState["status"]; activity: ActivityEntry[] }) {
+  return (
+    <div className={`${card} review-panel-enter right-4 bottom-9 flex max-h-[min(420px,60vh)] w-[360px] flex-col overflow-hidden`} role="log" aria-label="Review activity">
+      <div className="flex items-baseline justify-between gap-2 border-b border-[var(--review-line)] px-3 py-2">
+        <span className="font-medium">Review activity</span>
+        <span className="text-[12px] text-ink-faint">
+          {status.runsThisHour}/{status.maxRunsPerHour} runs this hour · {thousands(status.tokensToday)}/{thousands(status.dailyTokenBudget)} tokens today
+        </span>
+      </div>
+      {activity.length === 0 ? (
+        <p className="px-3 py-3 text-ink-faint">Nothing yet. Finish a sentence or a paragraph.</p>
+      ) : (
+        <ol className="overflow-y-auto px-3 py-2 font-mono text-[11.5px] leading-[1.5]">
+          {activity.map((e, i) => (
+            <li key={activity.length - i} className={`grid grid-cols-[58px_1fr] gap-1.5 py-px ${TONE[e.tone]}`}>
+              <time className="font-normal text-ink-faint">{clock(e.at)}</time>
+              <span className="break-words">{e.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
     </div>
   );
 }
@@ -52,7 +95,8 @@ export function ReviewUI({ store, actions, view, column }: { store: ReviewStore;
           <ProposalBar proposal={proposal} waiting={s.waiting !== null} actions={actions} />
           {s.prompt && <ProposalPrompt top={s.prompt.top} left={s.prompt.left} actions={actions} />}
           {s.research.open && <ResearchPanel research={s.research} actions={actions} column={column} proposalOpen={!!proposal} />}
-          <StatusDot status={s.status} />
+          <StatusDot status={s.status} devMode={s.devMode} onClick={actions.toggleActivity} />
+          {s.devMode && s.activityOpen && <ActivityPanel status={s.status} activity={s.activity} />}
           {s.notice && (
             <div className={`${card} review-panel-enter bottom-24 left-1/2 max-w-[420px] -translate-x-1/2 px-4 py-2`} role="status">
               {s.notice}

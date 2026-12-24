@@ -8,7 +8,7 @@ import { aiSettings, type Settings } from "../platform/commands";
 import { onMenuAction } from "../platform/events";
 import type { MenuAction, ReviewSession } from "../review";
 
-const AI_ACTIONS = new Set<string>(["ai-review", "ai-propose", "ai-research", "ai-toggle-margin", "ai-past-research"]);
+const AI_ACTIONS = new Set<string>(["ai-review", "ai-propose", "ai-research", "ai-toggle-margin", "ai-past-research", "ai-review-activity"]);
 
 export function useReview(
   editor: EditorHandle | null,

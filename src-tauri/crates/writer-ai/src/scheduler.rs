@@ -1,7 +1,7 @@
 //! The review scheduler (section 8): many cheap submissions in, few model
 //! calls out. In order: supersede older text, dedupe against past reviews,
 //! prefilter, budget, queue, back off, and pause while offline. Work that is
-//! cancelled never produces an event.
+//! cancelled never produces feedback; the activity log notes it.
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
@@ -18,8 +18,8 @@ use crate::reviewers::{self, Reviewer, Scope, SubmitReview};
 use crate::sentences::{sentences, Sentence};
 use crate::util::{day, fnv1a64, iso, normalize, now_ms, words, write_atomic};
 use crate::{
-    AiEvent, Ctx, Feedback, FeedbackStatus, PauseReason, ProviderSetting, ReviewContext,
-    ReviewRequest, Trigger,
+    ActivityStep, AiEvent, Ctx, Feedback, FeedbackStatus, PauseReason, ProviderSetting,
+    ReviewContext, ReviewRequest, Trigger,
 };
 
 const HOUR_MS: u64 = 3600 * 1000;
@@ -56,6 +56,7 @@ struct Job {
 struct Running {
     id: u64,
     doc: String,
+    reviewer: String,
     norm: String,
     cancel: CancelToken,
 }
@@ -87,6 +88,10 @@ struct Shared {
 
 pub struct Scheduler {
     shared: Arc<Shared>,
+}
+
+fn plural(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
 }
 
 fn cache_key(reviewer: &str, text: &str) -> String {
@@ -179,11 +184,26 @@ impl Shared {
     }
 
     fn status(&self, state: &State) -> AiEvent {
+        let s = self.ctx.settings().ambient;
         AiEvent::Status {
             running: state.running.len(),
             queued: state.queue.len(),
             paused: self.paused(state),
+            runs_this_hour: state.hourly.len(),
+            max_runs_per_hour: s.max_runs_per_hour,
+            tokens_today: state.daily.1,
+            daily_token_budget: s.daily_token_budget,
         }
+    }
+
+    fn activity(&self, job: &Job, step: ActivityStep, detail: impl Into<String>) {
+        self.ctx.emit(AiEvent::Activity {
+            doc: job.doc.clone(),
+            block_id: job.block_id.clone(),
+            reviewer: job.reviewer.id.clone(),
+            step,
+            detail: detail.into(),
+        });
     }
 
     fn emit_status(&self) {
@@ -238,6 +258,7 @@ impl Shared {
         state.running.push(Running {
             id: job.id,
             doc: job.doc.clone(),
+            reviewer: job.reviewer.id.clone(),
             norm: normalize(&job.text),
             cancel: job.cancel.clone(),
         });
@@ -295,6 +316,14 @@ impl Shared {
         let provider = match resolve(&s, model_ref) {
             Ok(p) => p,
             Err(e) => {
+                // An empty reviewer: no reviewer ran, the block failed as a whole.
+                self.ctx.emit(AiEvent::Activity {
+                    doc: req.doc.clone(),
+                    block_id: req.block_id.clone(),
+                    reviewer: String::new(),
+                    step: ActivityStep::Failed,
+                    detail: e.to_string(),
+                });
                 self.ctx.emit(AiEvent::ProviderError {
                     provider: model_ref.provider.clone(),
                     message: e.to_string(),
@@ -306,6 +335,17 @@ impl Shared {
         let all = sentences(&req.block_id, &req.text);
         let norm = normalize(&req.text);
         let mut queued = false;
+        // Activity for the developer log, emitted once the lock is released.
+        let mut log: Vec<AiEvent> = Vec::new();
+        let mut note = |reviewer: &str, step: ActivityStep, detail: String| {
+            log.push(AiEvent::Activity {
+                doc: req.doc.clone(),
+                block_id: req.block_id.clone(),
+                reviewer: reviewer.to_string(),
+                step,
+                detail,
+            })
+        };
         {
             let mut state = self.state.lock().unwrap();
             // Supersede: newer text of the same block replaces older work.
@@ -319,6 +359,11 @@ impl Shared {
                 .collect();
             for j in state.queue.iter().filter(|j| old.contains(&j.id)) {
                 j.cancel.cancel();
+                note(
+                    &j.reviewer.id,
+                    ActivityStep::Cancelled,
+                    "newer text replaced it".into(),
+                );
             }
             state.queue.retain(|j| !old.contains(&j.id));
             for r in state
@@ -327,6 +372,11 @@ impl Shared {
                 .filter(|r| r.doc == req.doc && same_block(&r.norm, &norm))
             {
                 r.cancel.cancel();
+                note(
+                    &r.reviewer,
+                    ActivityStep::Cancelled,
+                    "newer text replaced it".into(),
+                );
             }
             // A new submission is the probe that ends an offline pause.
             state.offline = false;
@@ -336,26 +386,57 @@ impl Shared {
                 }
                 let needs_tools = !reviewer.tools.is_empty();
                 if needs_tools && !supports_tools(&provider, &model_ref.model) {
+                    note(
+                        &reviewer.id,
+                        ActivityStep::Skipped,
+                        "the model can't use tools".into(),
+                    );
                     continue;
                 }
                 let (under_review, keys): (Vec<Sentence>, Vec<String>) = match &reviewer.scope {
                     Scope::Follows(_) => continue,
-                    Scope::Paragraph if req.trigger == Trigger::Sentence => continue,
-                    Scope::Sentence => all
-                        .iter()
-                        .filter_map(|sentence| {
-                            let key = cache_key(&reviewer.id, &sentence.text);
-                            let fresh = on_demand || !state.cache.contains_key(&key);
-                            let wanted = on_demand
-                                || prefilter::matches(
-                                    &reviewer.triggers,
-                                    reviewer.min_words,
-                                    &sentence.text,
-                                    &sentence.text,
-                                );
-                            (fresh && wanted).then(|| (sentence.clone(), key))
-                        })
-                        .unzip(),
+                    Scope::Paragraph if req.trigger == Trigger::Sentence => {
+                        note(
+                            &reviewer.id,
+                            ActivityStep::Skipped,
+                            "waits for the paragraph's end".into(),
+                        );
+                        continue;
+                    }
+                    Scope::Sentence => {
+                        let (mut seen, mut unmatched) = (0, 0);
+                        let picked: (Vec<Sentence>, Vec<String>) = all
+                            .iter()
+                            .filter_map(|sentence| {
+                                let key = cache_key(&reviewer.id, &sentence.text);
+                                let fresh = on_demand || !state.cache.contains_key(&key);
+                                let wanted = on_demand
+                                    || prefilter::matches(
+                                        &reviewer.triggers,
+                                        reviewer.min_words,
+                                        &sentence.text,
+                                        &sentence.text,
+                                    );
+                                seen += usize::from(!fresh);
+                                unmatched += usize::from(fresh && !wanted);
+                                (fresh && wanted).then(|| (sentence.clone(), key))
+                            })
+                            .unzip();
+                        if picked.0.is_empty() {
+                            let mut why = Vec::new();
+                            if unmatched > 0 {
+                                why.push(format!(
+                                    "no trigger matched in {}",
+                                    plural(unmatched, "sentence")
+                                ));
+                            }
+                            if seen > 0 {
+                                why.push(format!("{} already reviewed", plural(seen, "sentence")));
+                            }
+                            note(&reviewer.id, ActivityStep::Skipped, why.join(", "));
+                        }
+                        picked
+                    }
                     Scope::Paragraph => {
                         let key = cache_key(&reviewer.id, &req.text);
                         let fresh = on_demand || !state.cache.contains_key(&key);
@@ -369,6 +450,14 @@ impl Shared {
                         if fresh && wanted {
                             (all.clone(), vec![key])
                         } else {
+                            let why = if !fresh {
+                                "already reviewed".to_string()
+                            } else if req.text.split_whitespace().count() < reviewer.min_words {
+                                format!("under {} words", reviewer.min_words)
+                            } else {
+                                "no trigger matched".to_string()
+                            };
+                            note(&reviewer.id, ActivityStep::Skipped, why);
                             (vec![], vec![])
                         }
                     }
@@ -377,6 +466,41 @@ impl Shared {
                     continue;
                 }
                 queued = true;
+                let detail = if on_demand {
+                    "asked for by the writer".to_string()
+                } else {
+                    let matched: Vec<&str> = under_review
+                        .iter()
+                        .flat_map(|sentence| {
+                            let text = if reviewer.scope == Scope::Sentence {
+                                &sentence.text
+                            } else {
+                                &req.text
+                            };
+                            let markdown = if reviewer.scope == Scope::Sentence {
+                                &sentence.text
+                            } else {
+                                &req.markdown
+                            };
+                            prefilter::matching(&reviewer.triggers, text, markdown)
+                        })
+                        .fold(Vec::new(), |mut acc, t| {
+                            if !acc.contains(&t) {
+                                acc.push(t);
+                            }
+                            acc
+                        });
+                    format!(
+                        "{} · matched: {}",
+                        plural(under_review.len(), "sentence"),
+                        if matched.is_empty() {
+                            "no triggers needed".to_string()
+                        } else {
+                            matched.join(", ")
+                        }
+                    )
+                };
+                note(&reviewer.id, ActivityStep::Queued, detail);
                 self.enqueue(
                     &mut state,
                     Job {
@@ -397,6 +521,9 @@ impl Shared {
                     },
                 );
             }
+        }
+        for event in log {
+            self.ctx.emit(event);
         }
         if !queued {
             self.settle(&req.doc, &req.block_id);
@@ -547,6 +674,7 @@ impl Shared {
                 ModelError::Cancelled => {}
             }
         }
+        self.activity(job, ActivityStep::Failed, error.to_string());
         // Offline pauses quietly; the status shows it.
         if !matches!(error, ModelError::Offline(_)) {
             let name = if job.provider.label.is_empty() {
@@ -565,6 +693,13 @@ impl Shared {
     }
 
     async fn run(self: Arc<Self>, job: Job) {
+        let started = now_ms();
+        let model = if job.model.is_empty() {
+            "default model"
+        } else {
+            job.model.as_str()
+        };
+        self.activity(&job, ActivityStep::Running, model);
         let prepared = self.turn(&job).await;
         let result = if job.cancel.is_cancelled() {
             Err(ModelError::Cancelled)
@@ -606,36 +741,45 @@ impl Shared {
                     self.save_cache(&state);
                     self.save_budget(&state);
                 }
-                self.finish(
+                let result = self.finish(
                     &job,
                     prepared.review,
                     prepared.sourcing,
                     prepared.unreachable,
+                );
+                let secs = now_ms().saturating_sub(started) as f64 / 1000.0;
+                self.activity(
+                    &job,
+                    ActivityStep::Done,
+                    format!("{result} · {secs:.1} s · {} tokens", out.tokens),
                 );
             }
         }
         self.emit_status();
     }
 
+    /// Saves and sends a turn's cards, and says in a few words what came of it.
     fn finish(
         &self,
         job: &Job,
         review: Option<Arc<SubmitReview>>,
         sourcing: Option<Arc<crate::web::SubmitSources>>,
         unreachable: Vec<crate::web::Unreachable>,
-    ) {
+    ) -> String {
         if let (Some(mut card), Some(tool)) = (job.card.clone(), sourcing) {
             card.sources = tool.sources();
             if !card.sources.is_empty()
                 && self.ctx.feedback.update(&job.doc, &card).unwrap_or(false)
             {
+                let added = plural(card.sources.len(), "source");
                 self.ctx.emit(AiEvent::Feedback {
                     doc: job.doc.clone(),
                     block_id: job.block_id.clone(),
                     items: vec![card],
                 });
+                return format!("{added} added");
             }
-            return;
+            return "no sources found".into();
         }
         let mut accepted = review.map(|r| r.accepted()).unwrap_or_default();
         for u in unreachable {
@@ -651,7 +795,16 @@ impl Shared {
                 });
             }
         }
+        let proposed = accepted.len();
         let cards = self.cards(job, accepted);
+        let result = match (proposed, cards.len()) {
+            (0, _) => "nothing to say".to_string(),
+            (p, 0) => format!(
+                "{}, none kept (low confidence, a repeat, or the block is full)",
+                plural(p, "comment")
+            ),
+            (_, n) => plural(n, "card"),
+        };
         if let Err(e) = self.ctx.feedback.add(&job.doc, &cards) {
             eprintln!("Still: couldn't save feedback: {e}");
         }
@@ -683,6 +836,7 @@ impl Shared {
             block_id: job.block_id.clone(),
             items: cards,
         });
+        result
     }
 }
 
@@ -836,6 +990,24 @@ mod tests {
         })
     }
 
+    /// The activity log's steps for one block, in order.
+    fn steps(events: &Events, block: &str) -> Vec<(ActivityStep, String)> {
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(|e| match e {
+                AiEvent::Activity {
+                    block_id,
+                    step,
+                    detail,
+                    ..
+                } if block_id == block => Some((*step, detail.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
     async fn settle() {
         tokio::time::sleep(Duration::from_millis(200)).await;
     }
@@ -861,6 +1033,29 @@ mod tests {
         assert!(wait_for(&events, feedback_for("b3")).await.is_empty());
         settle().await;
         assert_eq!(model.turns.lock().unwrap().len(), 1);
+        // The activity log tells a skip apart from a review that ran.
+        let b1 = steps(&events, "b1");
+        assert_eq!(
+            b1.iter().map(|(s, _)| *s).collect::<Vec<_>>(),
+            [
+                ActivityStep::Queued,
+                ActivityStep::Running,
+                ActivityStep::Done
+            ]
+        );
+        assert!(b1[0].1.contains("matched: statistic-word"), "{}", b1[0].1);
+        assert!(b1[2].1.starts_with("1 card ·"), "{}", b1[2].1);
+        assert_eq!(
+            steps(&events, "b2"),
+            [(ActivityStep::Skipped, "1 sentence already reviewed".into())]
+        );
+        assert_eq!(
+            steps(&events, "b3"),
+            [(
+                ActivityStep::Skipped,
+                "no trigger matched in 1 sentence".into()
+            )]
+        );
         // "Review this" reviews it again regardless.
         ai.submit(request("b4", CLAIM, Trigger::OnDemand));
         wait_for(&events, feedback_for("b4")).await;

@@ -24,6 +24,8 @@ export interface TriggerOptions {
   editor: EditorHandle;
   title: () => string;
   submit: (block: Block, trigger: ReviewRequest["trigger"], context: ReviewContext) => Promise<void>;
+  /** A settled block that wasn't sent, and why: for the activity log. */
+  onSkip?: (text: string, reason: string) => void;
   /** The window is in front and visible. */
   active?: () => boolean;
   now?: () => number;
@@ -134,9 +136,22 @@ export class AmbientTrigger {
     const { editor } = this.opts;
     const { view } = editor;
     const { state } = view;
-    if (this.now() < this.pausedUntil || view.composing || !state.selection.empty || !this.active()) return;
+    if (view.composing) return;
     const node = state.doc.nodeAt(start);
-    if (!node || SKIPPED.has(node.type.name) || wordCount(node.textContent) < MIN_WORDS) return;
+    if (!node) return;
+    const why =
+      this.now() < this.pausedUntil
+        ? "paused after a failed submit"
+        : !state.selection.empty
+          ? "text is selected"
+          : !this.active()
+            ? "window is in the background"
+            : SKIPPED.has(node.type.name)
+              ? `${node.type.name.replace("_", " ")}s aren't reviewed`
+              : wordCount(node.textContent) < MIN_WORDS
+                ? `under ${MIN_WORDS} words`
+                : null;
+    if (why) return this.opts.onSkip?.(node.textContent, why);
     const blocks = editor.blocks();
     const index = blocks.findIndex((b) => b.from === start);
     if (index === -1) return;

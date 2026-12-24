@@ -456,7 +456,12 @@ pub enum AiEvent {
     FeedbackRemoved { doc: DocKey, ids: Vec<FeedbackId> },
     Proposal { doc: DocKey, request_id: u64, proposal: Proposal },
     ProposalFailed { doc: DocKey, request_id: u64, message: String },
-    Status { running: usize, queued: usize, paused: Option<PauseReason> },
+    Status { running: usize, queued: usize, paused: Option<PauseReason>,
+             runs_this_hour: usize, max_runs_per_hour: u32,
+             tokens_today: u64, daily_token_budget: u64 },
+    // One reviewer's step on a block (queued, skipped, running, done, failed,
+    // cancelled) with a short reason or result, for the activity log.
+    Activity { doc: DocKey, block_id: String, reviewer: String, step: ActivityStep, detail: String },
     ProviderError { provider: String, message: String },
     Research { dossier: Dossier },                      // the whole dossier each time
 }
@@ -531,6 +536,10 @@ The timing pattern (sequence-numbered debounce, staleness check before acting on
 5. **Queue.** A semaphore allows `maxConcurrent` turns at once (default 2). The queue is per document, newest first; work for a closed window is dropped.
 6. **Backoff.** A provider error pauses that provider for 30 seconds, doubling to 10 minutes; a rate-limit response honors its retry-after time.
 7. **Offline.** If the network is unreachable, ambient review pauses quietly and resumes on the next submission after a successful probe.
+
+### Seeing what it does
+
+Most submissions end without a model call, so a quiet margin doesn't say whether review is working. For writers, the status dot shows only while a reviewer runs or while review is paused. **View › Review Activity** (⌘⌥⇧A) turns on developer mode, saved per Mac: the dot then stays, faint while idle, and clicking it opens a log of each step, newest first. The log shows a block sent or not sent and why (from the trigger), and each reviewer queued with the triggers it matched, skipped and why, running on which model, done with its result, time and tokens, failed, or cancelled by newer text (from `AiEvent::Activity`). It also shows pauses, plus this hour's runs and today's tokens against their limits. The log keeps the last 200 steps per window, even while developer mode is off.
 
 ### Reviewers
 

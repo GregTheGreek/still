@@ -298,6 +298,17 @@ pub enum PauseReason {
     ProviderBackoff,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivityStep {
+    Queued,
+    Skipped,
+    Running,
+    Done,
+    Failed,
+    Cancelled,
+}
+
 /// Everything the frontend hears from `writer-ai`, on the Tauri event `ai`.
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(
@@ -330,6 +341,19 @@ pub enum AiEvent {
         running: usize,
         queued: usize,
         paused: Option<PauseReason>,
+        runs_this_hour: usize,
+        max_runs_per_hour: u32,
+        tokens_today: u64,
+        daily_token_budget: u64,
+    },
+    /// One reviewer's step on a block, for the developer activity log.
+    /// `detail` is a short plain-words reason or result.
+    Activity {
+        doc: DocKey,
+        block_id: String,
+        reviewer: String,
+        step: ActivityStep,
+        detail: String,
     },
     ProviderError {
         provider: String,
@@ -639,10 +663,27 @@ pub(crate) mod tests {
             running: 1,
             queued: 0,
             paused: Some(PauseReason::HourlyLimit),
+            runs_this_hour: 30,
+            max_runs_per_hour: 30,
+            tokens_today: 1200,
+            daily_token_budget: 300_000,
         };
         assert_eq!(
             serde_json::to_value(&e).unwrap(),
-            serde_json::json!({ "type": "status", "running": 1, "queued": 0, "paused": "hourly_limit" })
+            serde_json::json!({ "type": "status", "running": 1, "queued": 0, "paused": "hourly_limit",
+                "runsThisHour": 30, "maxRunsPerHour": 30, "tokensToday": 1200, "dailyTokenBudget": 300000 })
+        );
+        let e = AiEvent::Activity {
+            doc: "/a.md".into(),
+            block_id: "k3f9".into(),
+            reviewer: "claims".into(),
+            step: ActivityStep::Skipped,
+            detail: "no trigger matched".into(),
+        };
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({ "type": "activity", "doc": "/a.md", "blockId": "k3f9", "reviewer": "claims",
+                "step": "skipped", "detail": "no trigger matched" })
         );
     }
 

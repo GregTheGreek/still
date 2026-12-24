@@ -369,6 +369,8 @@ export interface Proposal {
 
 export type PauseReason = "hourly_limit" | "daily_budget" | "offline" | "provider_backoff";
 
+export type ActivityStep = "queued" | "skipped" | "running" | "done" | "failed" | "cancelled";
+
 export type ResearchPhase = "planning" | "researching" | "done" | "cancelled" | "failed";
 
 export interface ResearchQuestion {
@@ -420,7 +422,17 @@ export type AiEvent =
   | { type: "feedback_removed"; doc: DocKey; ids: FeedbackId[] }
   | { type: "proposal"; doc: DocKey; requestId: number; proposal: Proposal }
   | { type: "proposal_failed"; doc: DocKey; requestId: number; message: string }
-  | { type: "status"; running: number; queued: number; paused: PauseReason | null }
+  | {
+      type: "status";
+      running: number;
+      queued: number;
+      paused: PauseReason | null;
+      runsThisHour: number;
+      maxRunsPerHour: number;
+      tokensToday: number;
+      dailyTokenBudget: number;
+    }
+  | { type: "activity"; doc: DocKey; blockId: string; reviewer: string; step: ActivityStep; detail: string }
   | { type: "provider_error"; provider: string; message: string }
   | { type: "research"; dossier: Dossier };
 

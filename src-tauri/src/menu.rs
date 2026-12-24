@@ -214,12 +214,19 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             Some("CmdOrCtrl+Alt+O"),
         )?);
     if ai {
-        view = view.item(&item(
-            app,
-            "ai-toggle-margin",
-            "Show/Hide Margin",
-            Some("CmdOrCtrl+Shift+M"),
-        )?);
+        view = view
+            .item(&item(
+                app,
+                "ai-toggle-margin",
+                "Show/Hide Margin",
+                Some("CmdOrCtrl+Shift+M"),
+            )?)
+            .item(&item(
+                app,
+                "ai-review-activity",
+                "Review Activity",
+                Some("CmdOrCtrl+Alt+Shift+A"),
+            )?);
     }
     let view = view
         .item(&sep()?)

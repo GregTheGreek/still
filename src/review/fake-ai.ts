@@ -35,7 +35,7 @@ export function fakeBackend(): AiBackend {
   let running = 0;
   const status = (delta: number) => {
     running += delta;
-    emit({ type: "status", running, queued: 0, paused: null });
+    emit({ type: "status", running, queued: 0, paused: null, runsThisHour: 0, maxRunsPerHour: 30, tokensToday: 0, dailyTokenBudget: 300_000 });
   };
   let providers: ProviderInfo[] = [];
   let memories: MemoryInfo[] = [

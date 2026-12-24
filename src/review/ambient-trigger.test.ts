@@ -10,6 +10,7 @@ function setup(markdown = DOC) {
   const editor = testEditor(markdown);
   const calls: { kind: string; trigger: string; text: string; headings: string[] }[] = [];
   const result = { fail: false };
+  const skips: string[] = [];
   const trigger = new AmbientTrigger({
     editor,
     title: () => "Essay",
@@ -18,11 +19,12 @@ function setup(markdown = DOC) {
       calls.push({ kind: block.kind, trigger: t, text: block.markdown.trim(), headings: context.headingPath });
       if (result.fail) throw new Error("offline");
     },
+    onSkip: (_text, why) => skips.push(why),
   });
   // The end of the long paragraph (the third block).
   const para = editor.blocks()[2];
   editor.caret(para.to - 1);
-  return { editor, calls, trigger, result, para };
+  return { editor, calls, skips, trigger, result, para };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -59,14 +61,16 @@ describe("ambient trigger", () => {
     expect(calls).toHaveLength(1);
   });
 
-  it("skips headings and short blocks", () => {
-    const { editor, calls } = setup();
+  it("skips headings and short blocks, and says why", () => {
+    const { editor, calls, skips } = setup();
     editor.caret(editor.blocks()[0].to - 1);
     editor.type(" again and again and again and again and again.");
     editor.caret(editor.blocks()[3].to - 1);
     editor.type(" Short.");
     vi.advanceTimersByTime(PARAGRAPH_PAUSE_MS);
     expect(calls).toEqual([]);
+    // The sentence pause and then the paragraph pause each consider the short block.
+    expect(skips).toEqual(["headings aren't reviewed", "under 8 words", "under 8 words"]);
   });
 
   it("backs off for thirty seconds after a failure", async () => {
