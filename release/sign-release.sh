@@ -64,7 +64,7 @@ node -e '
   const fs = require("fs");
   const [version, notes, sig, url, out] = process.argv.slice(1);
   const archive = { signature: fs.readFileSync(sig, "utf8"), url };
-  const feed = { version, notes: fs.readFileSync(notes, "utf8").trim(), pub_date: new Date().toISOString(), platforms: { "darwin-aarch64": archive, "darwin-aarch64-app": archive } };
+  const feed = { version, notes: fs.readFileSync(notes, "utf8").trim().replace(/\*\*(.+?)\*\*/g, (_, s) => s), pub_date: new Date().toISOString(), platforms: { "darwin-aarch64": archive, "darwin-aarch64-app": archive } };
   fs.writeFileSync(out, JSON.stringify(feed, null, 2) + "\n");
 ' "$version" "$tmp/notes" "$archive.sig" "https://github.com/$slug/releases/download/$tag/$name.app.tar.gz" "$tmp/latest.json"
 
