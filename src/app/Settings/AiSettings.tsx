@@ -354,7 +354,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
 
   return (
     <div className="font-sans text-[13px] leading-[1.45] text-ink">
-      <Section title="AI" note="Off by default. With AI off, Still makes no network requests.">
+      <Section title="AI" note="Off by default. With AI off, Still makes no network requests except a sign-in or Test connection you start here.">
         <Toggle
           label="Use AI"
           help={hasProvider ? "Turns on the reviewers, edits and research you choose below." : "Add a provider below first."}
