@@ -4,6 +4,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Editor } from "../editor/editor-handle";
+import { keys } from "../platform/system";
 
 /** How close to the bottom of the window the pointer reveals the bar. */
 const REVEAL_PX = 40;
@@ -224,7 +225,7 @@ export function FormatBar(props: { editor: Editor | null; typing: boolean; child
                   >
                     <span className="w-3 text-[11px]">{active(h.name) ? "✓" : ""}</span>
                     <span className="flex-1">{h.label}</span>
-                    <span className="text-[12px] text-ink-faint">{h.keys}</span>
+                    <span className="text-[12px] text-ink-faint">{keys(h.keys)}</span>
                   </button>
                 ))}
               </div>
@@ -308,7 +309,7 @@ function Tip(props: { label: string; keys: string; hidden?: boolean; children: R
           role="tooltip"
           className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-[12px] text-paper opacity-0 transition-opacity group-hover/tip:opacity-100 group-hover/tip:delay-500"
         >
-          {props.label} <span className="opacity-60">{props.keys}</span>
+          {props.label} <span className="opacity-60">{keys(props.keys)}</span>
         </div>
       )}
     </div>

@@ -1,6 +1,6 @@
 //! Document windows and their tabs, `windows.json`, restoring windows on
-//! launch, the hidden traffic lights, and quitting only after every window
-//! has saved (ARCHITECTURE.md section 6).
+//! launch, the hidden traffic lights on the Mac, and quitting only after
+//! every window has saved (ARCHITECTURE.md section 6).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -8,8 +8,7 @@ use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use tauri::{
-    AppHandle, Emitter, LogicalPosition, LogicalSize, Manager, TitleBarStyle, WebviewUrl,
-    WebviewWindow, WebviewWindowBuilder,
+    AppHandle, Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
 };
 
 use crate::files::write_atomic;
@@ -37,16 +36,26 @@ pub fn open_window(app: &AppHandle, doc: WindowDoc) -> tauri::Result<String> {
     state.windows.lock().unwrap().insert(label.clone(), doc);
     let mut builder = WebviewWindowBuilder::new(app, &label, WebviewUrl::default())
         .title(title)
-        .min_inner_size(420.0, 320.0)
-        .title_bar_style(TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(LogicalPosition::new(18.0, 20.0));
+        .min_inner_size(420.0, 320.0);
+    // On the Mac the page runs under the title bar and the traffic lights
+    // sit on the tab bar. Linux windows keep the system's own title bar.
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(tauri::LogicalPosition::new(18.0, 20.0));
+    }
     builder = match frame {
         Some(f) => builder.inner_size(f.width, f.height).position(f.x, f.y),
         None => builder.inner_size(900.0, 760.0).center(),
     };
     match builder.build() {
-        Ok(w) => set_traffic_lights(&w, false),
+        Ok(w) => {
+            set_traffic_lights(&w, false);
+            #[cfg(target_os = "linux")]
+            enable_spell_check(&w);
+        }
         Err(e) => {
             state.windows.lock().unwrap().remove(&label);
             return Err(e);
@@ -153,16 +162,43 @@ pub fn open_settings(app: &AppHandle, tab: Option<&str>) -> tauri::Result<()> {
         }
         return w.set_focus();
     }
-    WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::default())
+    let builder = WebviewWindowBuilder::new(app, SETTINGS_LABEL, WebviewUrl::default())
         .title("Settings")
         .inner_size(620.0, 520.0)
         .resizable(false)
         .minimizable(false)
-        .title_bar_style(TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .center()
-        .build()?;
+        .center();
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    builder.build()?;
     Ok(())
+}
+
+/// WebKitGTK checks spelling only when its web context turns it on, in the
+/// writer's language, through Enchant and whichever Hunspell or Aspell
+/// dictionaries the system has. A C or POSIX locale names no language, so
+/// then it checks US English.
+#[cfg(target_os = "linux")]
+fn enable_spell_check(window: &WebviewWindow) {
+    let language = gio::glib::language_names()
+        .iter()
+        .map(|name| {
+            name.split(['.', '@'])
+                .next()
+                .unwrap_or_default()
+                .to_string()
+        })
+        .find(|name| !name.is_empty() && name != "C" && name != "POSIX")
+        .unwrap_or_else(|| "en_US".into());
+    let _ = window.with_webview(move |webview| {
+        use webkit2gtk::{WebContextExt, WebViewExt};
+        if let Some(context) = webview.inner().context() {
+            context.set_spell_checking_enabled(true);
+            context.set_spell_checking_languages(&[language.as_str()]);
+        }
+    });
 }
 
 fn frame_of(w: &WebviewWindow) -> Option<Frame> {
@@ -235,12 +271,17 @@ pub fn restore(app: &AppHandle) -> usize {
     opened
 }
 
-/// Called when a window closes for good.
+/// Called when a window closes for good. On Linux closing the last window
+/// quits Still, so `windows.json` keeps that window to restore next launch.
 pub fn forget(app: &AppHandle, label: &str) {
     let state = app.state::<AppState>();
-    let removed = state.windows.lock().unwrap().remove(label).is_some();
+    let (removed, last) = {
+        let mut windows = state.windows.lock().unwrap();
+        (windows.remove(label).is_some(), windows.is_empty())
+    };
     state.quit_pending.lock().unwrap().remove(label);
-    if removed && !state.quitting.load(Ordering::SeqCst) {
+    let quits = last && cfg!(target_os = "linux");
+    if removed && !quits && !state.quitting.load(Ordering::SeqCst) {
         persist(app);
     }
 }

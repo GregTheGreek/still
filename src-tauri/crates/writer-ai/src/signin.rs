@@ -77,7 +77,11 @@ impl Host {
         nanocode_tls::install_default_rustls_crypto_provider();
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
-            .user_agent("Still (macOS writing app)")
+            .user_agent(if cfg!(target_os = "macos") {
+                "Still (macOS writing app)"
+            } else {
+                "Still (Linux writing app)"
+            })
             .build()
             .unwrap_or_default();
         Host { secrets, rt, http }

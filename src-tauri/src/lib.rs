@@ -4,6 +4,8 @@ mod files;
 mod library;
 mod menu;
 mod settings;
+#[cfg(target_os = "linux")]
+mod single_instance;
 mod state;
 mod trash;
 mod updater;
@@ -20,6 +22,14 @@ use crate::state::{AppState, WindowDoc};
 const WELCOME: &str = include_str!("welcome.md");
 
 pub fn run() {
+    #[cfg(target_os = "linux")]
+    {
+        let files = single_instance::launch_files();
+        if single_instance::hand_off(&files) {
+            return;
+        }
+        commands::library::queue_launch_drops(files);
+    }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -38,6 +48,10 @@ pub fn run() {
                         *state.last_focused.lock().unwrap() = Some(window.label().to_string());
                     }
                 }
+                // On Linux closing the last window quits, so save the windows
+                // while this one is still open; `forget` keeps it for next launch.
+                #[cfg(target_os = "linux")]
+                WindowEvent::CloseRequested { .. } => windows::persist(app),
                 WindowEvent::Destroyed => windows::forget(app, window.label()),
                 _ => {}
             }
@@ -110,13 +124,18 @@ pub fn run() {
     app.run(|app, event| match event {
         // Closing the last window keeps Still running, as Mac apps do;
         // quitting goes through `request_quit` so every window saves first.
+        // Linux has no Dock to reopen a window from, so there closing the
+        // last window quits, as Linux apps do.
         RunEvent::ExitRequested {
             code: None, api, ..
         } => {
             let state = app.state::<AppState>();
-            if !state.quitting.load(std::sync::atomic::Ordering::SeqCst) {
+            let open = !state.windows.lock().unwrap().is_empty();
+            if !state.quitting.load(std::sync::atomic::Ordering::SeqCst)
+                && (cfg!(target_os = "macos") || open)
+            {
                 api.prevent_exit();
-                if !state.windows.lock().unwrap().is_empty() {
+                if open {
                     windows::request_quit(app);
                 }
             }
@@ -174,7 +193,16 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         state.settings.save()?;
         let welcome = library.join("Welcome to Still.md");
         if !welcome.exists() {
-            files::write_atomic(&welcome, WELCOME.as_bytes())?;
+            // The document names the Mac's keys; Linux has Ctrl and Shift.
+            let text = if cfg!(target_os = "macos") {
+                WELCOME.to_string()
+            } else {
+                WELCOME
+                    .replace("⌘⇧L", "Ctrl+Shift+L")
+                    .replace("⌘T", "Ctrl+T")
+                    .replace("⌘,", "Ctrl+,")
+            };
+            files::write_atomic(&welcome, text.as_bytes())?;
         }
         windows::open_window(
             app,
@@ -194,5 +222,7 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // Starts AI if it's on, and follows settings changes (group C).
     commands::ai::init(app);
     updater::start_automatic(app);
+    #[cfg(target_os = "linux")]
+    single_instance::listen(app);
     Ok(())
 }

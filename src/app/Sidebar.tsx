@@ -13,6 +13,7 @@ import {
   type SearchEvent,
 } from "../platform/commands";
 import { onLibraryChanged } from "../platform/events";
+import { FILE_MANAGER, keys, modKey } from "../platform/system";
 
 type Hit = Extract<SearchEvent, { kind: "hit" }>;
 
@@ -22,7 +23,7 @@ export interface SidebarProps {
   /** The folder new documents go to. */
   folder: string;
   onSelectFolder(path: string): void;
-  /** `newWindow` is true for ⌘-click. */
+  /** `newWindow` is true for ⌘-click, Ctrl-click on Linux. */
   onOpen(path: string, newWindow: boolean): void;
   /** Set to focus the search field; bumping it again refocuses. */
   focusSearch: number;
@@ -144,7 +145,7 @@ export function Sidebar(props: SidebarProps) {
       <li key={d.path}>
         <button
           type="button"
-          onClick={(e) => props.onOpen(d.path, e.metaKey)}
+          onClick={(e) => props.onOpen(d.path, modKey(e))}
           onContextMenu={(e) => {
             e.preventDefault();
             setMenu({ doc: d, folder: d.path.slice(0, d.path.lastIndexOf("/")), x: e.clientX, y: e.clientY });
@@ -243,7 +244,7 @@ export function Sidebar(props: SidebarProps) {
               <li key={`${h.path}:${h.lineNumber ?? 0}:${i}`}>
                 <button
                   type="button"
-                  onClick={(e) => props.onOpen(h.path, e.metaKey)}
+                  onClick={(e) => props.onOpen(h.path, modKey(e))}
                   className="block w-full rounded-md px-2 py-1 text-left hover:bg-ink/5"
                 >
                   <span className="block truncate text-ink">{h.title || displayName(h)}</span>
@@ -298,7 +299,7 @@ export function Sidebar(props: SidebarProps) {
                   onClick={() => props.research?.onAction("ai-research")}
                   className="block w-full rounded-md px-2 py-1 text-left text-ink-faint hover:bg-ink/5 hover:text-ink"
                 >
-                  Ask a question… ⌘⇧E
+                  {keys("Ask a question… ⌘⇧E")}
                 </button>
               </li>
             )}
@@ -313,7 +314,7 @@ export function Sidebar(props: SidebarProps) {
               <MenuButton onClick={() => props.onOpen(menu.doc!.path, true)}>Open in New Window</MenuButton>
               <MenuButton onClick={() => setMoving(menu.doc!.path)}>Move To…</MenuButton>
               <MenuButton onClick={() => void act(() => library.revealInFinder(menu.doc!.path))}>
-                Show in Finder
+                Show in {FILE_MANAGER}
               </MenuButton>
               <MenuButton onClick={() => void act(() => files.trash(menu.doc!.path))}>Move to Trash</MenuButton>
             </>
@@ -322,7 +323,7 @@ export function Sidebar(props: SidebarProps) {
             <>
               <MenuButton onClick={() => setNewFolderIn(menu.folder)}>New Folder…</MenuButton>
               <MenuButton onClick={() => void act(() => library.revealInFinder(menu.folder))}>
-                Show in Finder
+                Show in {FILE_MANAGER}
               </MenuButton>
               {tree && menu.folder !== tree.path && (
                 <MenuButton onClick={() => void act(() => files.trash(menu.folder))}>Move to Trash</MenuButton>

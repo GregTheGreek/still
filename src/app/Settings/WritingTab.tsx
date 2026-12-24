@@ -1,5 +1,6 @@
 import type { WritingSettings } from "../../platform/commands";
 import { Choice, Row, Toggle, type TabProps } from "./SettingsWindow";
+import { keys } from "../../platform/system";
 
 export function WritingTab({ settings, update }: TabProps) {
   const w = settings.writing;
@@ -14,7 +15,7 @@ export function WritingTab({ settings, update }: TabProps) {
           onChange={(font) => set({ font })}
         />
       </Row>
-      <Row label="Text size" hint="⌘+ and ⌘− change it while writing.">
+      <Row label="Text size" hint={keys("⌘+ and ⌘− change it while writing.")}>
         <label className="inline-flex items-center gap-3 pt-1">
           <input
             type="range"

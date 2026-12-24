@@ -5,6 +5,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dossier, ResearchNote } from "../platform/commands";
 import type { ReviewActions, ReviewState } from "./index";
+import { keys } from "../platform/system";
 
 const STATE_LABEL = { queued: "Waiting", running: "Searching…", done: "Done", failed: "Failed" } as const;
 const PHASE_LABEL = {
@@ -228,7 +229,7 @@ export function ResearchPanel({
     >
       <div className="flex items-center justify-between px-4 pt-10 pb-2">
         {inRun ? (
-          <button type="button" className={`${quiet} -ml-1.5`} title="Back to all research (⌘[)" onClick={actions.research.back}>
+          <button type="button" className={`${quiet} -ml-1.5`} title={keys("Back to all research (⌘[)")} onClick={actions.research.back}>
             ‹ All research
           </button>
         ) : (

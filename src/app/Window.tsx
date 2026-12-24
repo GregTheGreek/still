@@ -267,9 +267,11 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       }),
     ];
     // macOS keeps ⌃Tab for moving focus, so the menu's ⌃Tab and ⌃⇧Tab never
-    // fire; the window catches them itself.
+    // fire; the window catches them itself, and on Linux too, where GTK
+    // menus don't take Tab shortcuts. WebKitGTK names Shift-Tab
+    // "ISO_Left_Tab", so the key is matched by its code.
     const keys = (e: KeyboardEvent) => {
-      if (e.ctrlKey && !e.metaKey && !e.altKey && e.key === "Tab") {
+      if (e.ctrlKey && !e.metaKey && !e.altKey && (e.key === "Tab" || e.code === "Tab")) {
         e.preventDefault();
         runAction(e.shiftKey ? "previous-tab" : "next-tab");
       }

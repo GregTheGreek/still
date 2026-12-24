@@ -1,5 +1,6 @@
 //! Moving files to the Trash with the system's own call, so the writer can
-//! put them back from Finder (ARCHITECTURE.md section 5).
+//! put them back from Finder, or from the file manager's Trash on Linux
+//! (ARCHITECTURE.md section 5).
 
 use std::path::Path;
 
@@ -13,9 +14,13 @@ pub fn trash(path: &Path) -> std::io::Result<()> {
         .map_err(|e| std::io::Error::other(e.localizedDescription().to_string()))
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn trash(_path: &Path) -> std::io::Result<()> {
-    Err(std::io::Error::other(
-        "Moving to the Trash is only supported on macOS.",
-    ))
+/// GIO follows the freedesktop.org Trash specification, which every Linux
+/// file manager reads.
+#[cfg(target_os = "linux")]
+pub fn trash(path: &Path) -> std::io::Result<()> {
+    use gio::prelude::FileExt;
+
+    gio::File::for_path(path)
+        .trash(gio::Cancellable::NONE)
+        .map_err(|e| std::io::Error::other(e.message().to_string()))
 }

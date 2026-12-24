@@ -1,4 +1,5 @@
-//! The AI commands (ARCHITECTURE.md section 7): the Keychain `SecretStore`,
+//! The AI commands (ARCHITECTURE.md section 7): the `SecretStore` over the
+//! Keychain, or the desktop keyring on Linux,
 //! the one `Ai` value, started while `ai.enabled` is on and updated on every
 //! settings change, and the `ai_*` commands that forward to it. Sign-in and
 //! Test connection work while AI is off. Events go to every window on the
@@ -22,11 +23,12 @@ use writer_ai::{
 use crate::error::{CmdResult, CommandError};
 use crate::state::AppState;
 
-/// Keychain items are filed under the app's bundle id.
+/// Keychain and keyring items are filed under the app's bundle id.
 const SERVICE: &str = "com.gregthegreek.still";
 
 // The Keychain ------------------------------------------------------------------
 
+/// The system's secret store: the Keychain on the Mac, the Secret Service on Linux.
 pub struct Keychain;
 
 #[cfg(target_os = "macos")]
@@ -51,17 +53,93 @@ impl SecretStore for Keychain {
     }
 }
 
-/// Still is a Mac app; elsewhere (CI on other systems) nothing is stored.
-#[cfg(not(target_os = "macos"))]
+/// On Linux, the desktop's keyring through the freedesktop.org Secret
+/// Service: GNOME Keyring, KWallet or KeePassXC. Items carry the same
+/// service and account as Keychain items, so `secret-tool` finds them.
+#[cfg(target_os = "linux")]
+mod keyring {
+    use std::collections::HashMap;
+
+    use dbus_secret_service::{EncryptionType, Error, Item, SecretService};
+
+    use super::SERVICE;
+
+    const MISSING: &str =
+        "Still keeps keys in the desktop's keyring, and none is running. Install GNOME Keyring or KWallet";
+
+    fn connect() -> Result<SecretService, String> {
+        // The secret travels over the writer's own session bus, unencrypted
+        // there as with `secret-tool`; the keyring encrypts it at rest.
+        SecretService::connect(EncryptionType::Plain).map_err(|e| match e {
+            Error::Unavailable => MISSING.to_string(),
+            e => e.to_string(),
+        })
+    }
+
+    fn attributes(account: &str) -> HashMap<&str, &str> {
+        HashMap::from([("service", SERVICE), ("account", account)])
+    }
+
+    /// The account's items, unlocked; unlocking may show the keyring's prompt.
+    fn items<'a>(ss: &'a SecretService, account: &str) -> Result<Vec<Item<'a>>, Error> {
+        let found = ss.search_items(attributes(account))?;
+        for item in &found.locked {
+            item.unlock()?;
+        }
+        Ok(found.unlocked.into_iter().chain(found.locked).collect())
+    }
+
+    pub fn get(account: &str) -> Option<String> {
+        let ss = connect().ok()?;
+        let secret = items(&ss, account).ok()?.first()?.get_secret().ok()?;
+        String::from_utf8(secret).ok()
+    }
+
+    pub fn set(account: &str, secret: &str) -> Result<(), String> {
+        let saved = || -> Result<(), String> {
+            let ss = connect()?;
+            let collection = ss.get_any_collection().map_err(|e| e.to_string())?;
+            collection.ensure_unlocked().map_err(|e| e.to_string())?;
+            collection
+                .create_item(
+                    &format!("Still: {account}"),
+                    attributes(account),
+                    secret.as_bytes(),
+                    true,
+                    "text/plain",
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(())
+        };
+        saved().map_err(|e| format!("Couldn't save to the keyring: {e}"))
+    }
+
+    pub fn delete(account: &str) -> Result<(), String> {
+        let removed = || -> Result<(), String> {
+            let ss = match SecretService::connect(EncryptionType::Plain) {
+                // Without a keyring nothing was saved.
+                Err(Error::Unavailable) => return Ok(()),
+                connected => connected.map_err(|e| e.to_string())?,
+            };
+            for item in items(&ss, account).map_err(|e| e.to_string())? {
+                item.delete().map_err(|e| e.to_string())?;
+            }
+            Ok(())
+        };
+        removed().map_err(|e| format!("Couldn't remove it from the keyring: {e}"))
+    }
+}
+
+#[cfg(target_os = "linux")]
 impl SecretStore for Keychain {
-    fn get(&self, _: &str) -> Option<String> {
-        None
+    fn get(&self, account: &str) -> Option<String> {
+        keyring::get(account)
     }
-    fn set(&self, _: &str, _: &str) -> Result<(), String> {
-        Err("The Keychain is only available on macOS.".into())
+    fn set(&self, account: &str, secret: &str) -> Result<(), String> {
+        keyring::set(account, secret)
     }
-    fn delete(&self, _: &str) -> Result<(), String> {
-        Ok(())
+    fn delete(&self, account: &str) -> Result<(), String> {
+        keyring::delete(account)
     }
 }
 
@@ -411,9 +489,7 @@ pub async fn ai_test_provider(
 }
 
 fn open_in_browser(url: &str) {
-    let _ = std::process::Command::new("/usr/bin/open")
-        .arg(url)
-        .status();
+    let _ = super::links::system_open().arg(url).status();
 }
 
 /// Starts a subscription sign-in in Still and opens the browser: Claude's

@@ -109,13 +109,21 @@ pub fn create_folder(
         .into_owned())
 }
 
+/// Shows a file or folder in Finder. Linux has no common way to select a
+/// file in the file manager, so it opens the folder that holds the file,
+/// or the folder itself.
 #[tauri::command]
 pub fn reveal_in_finder(state: State<'_, AppState>, path: String) -> CmdResult<()> {
     let path = state.inside(&path)?;
-    std::process::Command::new("/usr/bin/open")
-        .arg("-R")
-        .arg(path)
-        .spawn()?;
+    let mut open = super::links::system_open();
+    if cfg!(target_os = "macos") {
+        open.arg("-R").arg(&path);
+    } else if path.is_dir() {
+        open.arg(&path);
+    } else {
+        open.arg(path.parent().unwrap_or(&path));
+    }
+    open.spawn()?;
     Ok(())
 }
 
@@ -150,6 +158,13 @@ pub fn open_dropped(app: &AppHandle, paths: Vec<PathBuf>) {
 }
 
 static LAUNCH_DROPS: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// Files named on the command line at launch, as file managers pass them
+/// on Linux; they open like files dropped on the Dock at launch.
+#[cfg(target_os = "linux")]
+pub fn queue_launch_drops(paths: Vec<PathBuf>) {
+    LAUNCH_DROPS.lock().unwrap().extend(paths);
+}
 
 /// Opens files dropped on the Dock icon before setup finished. Returns
 /// false when there were none.

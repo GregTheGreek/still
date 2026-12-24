@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { errorMessage, library } from "../../platform/commands";
 import { Button, Row, type TabProps } from "./SettingsWindow";
+import { FILE_MANAGER, isMac } from "../../platform/system";
 
 export function LibraryTab({ settings }: TabProps) {
   const [busy, setBusy] = useState(false);
@@ -30,13 +31,13 @@ export function LibraryTab({ settings }: TabProps) {
       >
         <p className="break-all pt-1 font-mono text-[12px]">{folder}</p>
         <div className="mt-2 flex gap-2">
-          <Button onClick={() => void library.revealInFinder(folder)}>Show in Finder</Button>
+          <Button onClick={() => void library.revealInFinder(folder)}>Show in {FILE_MANAGER}</Button>
           <Button disabled={busy} onClick={() => void move()}>
             {busy ? "Moving…" : "Move Library…"}
           </Button>
         </div>
       </Row>
-      <Row label="" hint="Moving copies every file to the new place and checks the copy before the old folder goes to the Trash. Choose a folder in iCloud Drive to reach your drafts on other devices.">
+      <Row label="" hint={`Moving copies every file to the new place and checks the copy before the old folder goes to the Trash. Choose a folder ${isMac ? "in iCloud Drive" : "that a sync service such as Nextcloud or Dropbox keeps"} to reach your drafts on other devices.`}>
         {message && <p className="pt-1">{message}</p>}
       </Row>
     </div>

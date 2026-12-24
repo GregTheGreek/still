@@ -23,6 +23,7 @@ import { createProposals, type PendingProposal } from "./proposals-plugin";
 import { Store } from "./store";
 import { ReviewUI } from "./ReviewUI";
 import "./review.css";
+import { isMac } from "../platform/system";
 
 export interface ReviewOptions {
   editor: EditorHandle;
@@ -137,8 +138,6 @@ export interface ReviewActions {
   openUrl(url: string): void;
   toggleActivity(): void;
 }
-
-const isMac = /Mac/.test(navigator.platform);
 
 export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
   const backend = opts.backend ?? (await defaultBackend());

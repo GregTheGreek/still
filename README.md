@@ -1,6 +1,6 @@
 # Still
 
-A quiet writing app for macOS. You write in plain Markdown files, with formatting shown as you type, in one column of text and nothing else on screen.
+A quiet writing app for macOS, with an early Linux build. You write in plain Markdown files, with formatting shown as you type, in one column of text and nothing else on screen.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/still-dark.png">
@@ -30,6 +30,8 @@ Download the DMG from the [latest release](https://github.com/GregTheGreek/still
 
 Still isn't signed by Apple yet, so macOS blocks the first launch. Open **System Settings › Privacy & Security**, scroll down, and choose **Open Anyway** next to Still. Updates installed from Settings › About don't ask again.
 
+There is no Linux download yet; build it from source as below.
+
 ## Build from source
 
 You need macOS 13 or later, the Xcode command line tools, Node.js 22 or later, and Rust (the version in `src-tauri/rust-toolchain.toml` installs itself through rustup).
@@ -40,9 +42,19 @@ npm run tauri dev      # run in development
 npm run tauri build    # build Still.app and a DMG
 ```
 
+On Linux (x86_64), install WebKitGTK and the D-Bus headers first, then build a .deb and an AppImage the same way. On Debian or Ubuntu:
+
+```sh
+sudo apt install build-essential libwebkit2gtk-4.1-dev libdbus-1-dev
+npm ci
+npm run tauri build    # build a .deb and an AppImage
+```
+
+On Linux, Syntax Highlight marks repeated words but not parts of speech, keys are kept in your desktop's keyring (GNOME Keyring or KWallet), and closing the last window quits Still. [ARCHITECTURE.md](ARCHITECTURE.md) section 6 lists every difference.
+
 Checks: `npm run typecheck` and `npm test`, then in `src-tauri/`: `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test`.
 
-[ARCHITECTURE.md](ARCHITECTURE.md) explains how Still is built: the editor, the library, the macOS shell, the AI subsystem and the release process.
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how Still is built: the editor, the library, the macOS and Linux shell, the AI subsystem and the release process.
 
 ## License
 

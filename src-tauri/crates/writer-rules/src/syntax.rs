@@ -1,7 +1,9 @@
 //! Syntax highlight (ARCHITECTURE.md section 4): each word's part of speech,
 //! and content words a paragraph repeats. Parts of speech come from Apple's
-//! NaturalLanguage framework, which runs on the Mac with no network; on other
-//! systems no word is tagged. Repetition is plain Rust over the tagged words.
+//! NaturalLanguage framework, which runs on the Mac with no network, and
+//! repetition is plain Rust over the tagged words. Linux has no tagger, so
+//! there no word gets a part of speech and a repeat is the same word twice
+//! in English text, outside a list of function words.
 
 use crate::text::Text;
 use std::collections::HashMap;
@@ -61,8 +63,175 @@ const COMMON: &[&str] = &[
 /// maths are left alone, as the Style check leaves them.
 pub fn highlight(text: &str) -> Vec<Highlight> {
     let t = Text::new(text);
-    let words = tag(text, crate::detect::is_english(text));
-    mark(&t, words)
+    let english = crate::detect::is_english(text);
+    #[cfg(target_os = "macos")]
+    {
+        mark(&t, tag(text, english))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        repeats(&t, english)
+    }
+}
+
+/// Words a paragraph needs however it is written, which `repeats` skips
+/// without a tagger to say they aren't content words. Two-letter words are
+/// skipped anyway.
+#[cfg(any(not(target_os = "macos"), test))]
+const FUNCTION_WORDS: &[&str] = &[
+    "the",
+    "and",
+    "but",
+    "for",
+    "nor",
+    "yet",
+    "because",
+    "although",
+    "though",
+    "while",
+    "unless",
+    "until",
+    "since",
+    "whether",
+    "than",
+    "that",
+    "this",
+    "these",
+    "those",
+    "with",
+    "from",
+    "into",
+    "onto",
+    "upon",
+    "about",
+    "above",
+    "below",
+    "after",
+    "before",
+    "over",
+    "under",
+    "through",
+    "between",
+    "among",
+    "against",
+    "during",
+    "without",
+    "within",
+    "around",
+    "across",
+    "along",
+    "behind",
+    "beyond",
+    "toward",
+    "towards",
+    "off",
+    "out",
+    "per",
+    "via",
+    "its",
+    "his",
+    "her",
+    "hers",
+    "him",
+    "she",
+    "they",
+    "them",
+    "their",
+    "theirs",
+    "you",
+    "your",
+    "yours",
+    "our",
+    "ours",
+    "who",
+    "whom",
+    "whose",
+    "which",
+    "what",
+    "whatever",
+    "are",
+    "was",
+    "were",
+    "been",
+    "being",
+    "has",
+    "had",
+    "does",
+    "did",
+    "doing",
+    "having",
+    "all",
+    "any",
+    "each",
+    "every",
+    "some",
+    "such",
+    "own",
+    "same",
+    "other",
+    "both",
+    "few",
+    "many",
+    "much",
+    "myself",
+    "yourself",
+    "itself",
+    "himself",
+    "herself",
+    "themselves",
+    "ourselves",
+    "it's",
+    "i'm",
+    "i've",
+    "you're",
+    "they're",
+    "we're",
+    "that's",
+    "there's",
+    "let's",
+    "don't",
+    "isn't",
+    "can't",
+    "won't",
+    "didn't",
+    "doesn't",
+    "wasn't",
+    "aren't",
+];
+
+/// Syntax Highlight without a tagger: words the paragraph uses twice, by
+/// their lowercase form, so "run" and "ran" don't count as one.
+#[cfg(any(not(target_os = "macos"), test))]
+fn repeats(t: &Text, english: bool) -> Vec<Highlight> {
+    if !english {
+        return Vec::new();
+    }
+    let words: Vec<(usize, usize, String)> = t
+        .words()
+        .into_iter()
+        .filter(|&(a, b)| !t.guarded(a, b))
+        .map(|(a, b)| (a, b, t.slice(a, b).to_lowercase().replace('’', "'")))
+        .filter(|(_, _, w)| {
+            w.chars().count() > 2
+                && w.chars().any(char::is_alphabetic)
+                && !COMMON.contains(&w.as_str())
+                && !FUNCTION_WORDS.contains(&w.as_str())
+        })
+        .collect();
+    let mut uses: HashMap<&str, usize> = HashMap::new();
+    for (_, _, w) in &words {
+        *uses.entry(w.as_str()).or_default() += 1;
+    }
+    words
+        .iter()
+        .filter(|(_, _, w)| uses[w.as_str()] > 1)
+        .map(|&(start, end, _)| Highlight {
+            start,
+            end,
+            part: None,
+            repeated: true,
+        })
+        .collect()
 }
 
 /// Turns tagged words into highlights: a noun, verb, adjective or adverb
@@ -197,11 +366,6 @@ pub fn tag(text: &str, english: bool) -> Vec<Word> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
-pub fn tag(_text: &str, _english: bool) -> Vec<Word> {
-    Vec::new()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,6 +424,19 @@ mod tests {
                 repeated: false
             }]
         );
+    }
+
+    #[test]
+    fn without_a_tagger_the_same_content_word_twice_is_a_repeat() {
+        let s = "The Writer writes, and the writer waits for the reader.";
+        let got: Vec<(usize, usize)> = repeats(&Text::new(s), true)
+            .into_iter()
+            .inspect(|h| assert!(h.repeated && h.part.is_none()))
+            .map(|h| (h.start, h.end))
+            .collect();
+        // Both "writer"s, whatever their case; not "the", "and" or "writes".
+        assert_eq!(got, vec![(4, 10), (27, 33)]);
+        assert!(repeats(&Text::new("Le chat et le chat dorment."), false).is_empty());
     }
 
     #[cfg(target_os = "macos")]

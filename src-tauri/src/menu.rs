@@ -1,6 +1,7 @@
 //! The menu bar (ARCHITECTURE.md section 6). Items that act on a document
 //! send a `menu-action` event to the document window the writer used last;
-//! the rest are handled here.
+//! the rest are handled here. Linux has no app menu, so there Settings ends
+//! the Edit menu, Quit the File menu and About the Help menu.
 
 use tauri::menu::{
     CheckMenuItem, CheckMenuItemBuilder, Menu, MenuEvent, MenuItem, MenuItemBuilder,
@@ -44,9 +45,22 @@ fn check<R: Runtime>(
     b.build(app)
 }
 
+const MAC: bool = cfg!(target_os = "macos");
+
 /// View › Highlighted Words: what Syntax Highlight colors, saved in settings.
+/// Parts of speech come from Apple's tagger, so Linux offers only repeats.
 fn highlighted_words<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Submenu<R>> {
     let mut sub = SubmenuBuilder::new(app, "Highlighted Words");
+    if !MAC {
+        return sub
+            .item(&check(
+                app,
+                "syntax-part:repetition",
+                "Repeated Words",
+                None,
+            )?)
+            .build();
+    }
     for (part, text) in [
         ("adjectives", "Adjectives"),
         ("nouns", "Nouns"),
@@ -105,21 +119,27 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let sep = || PredefinedMenuItem::separator(app);
     let ai = ai_enabled(app);
 
-    let writer = SubmenuBuilder::new(app, "Still")
-        .item(&item(app, "about", "About Still", None)?)
-        .item(&sep()?)
-        .item(&item(app, "settings", "Settings…", Some("CmdOrCtrl+,"))?)
-        .item(&sep()?)
-        .item(&PredefinedMenuItem::services(app, None)?)
-        .item(&sep()?)
-        .item(&PredefinedMenuItem::hide(app, None)?)
-        .item(&PredefinedMenuItem::hide_others(app, None)?)
-        .item(&PredefinedMenuItem::show_all(app, None)?)
-        .item(&sep()?)
-        .item(&item(app, "quit", "Quit Still", Some("CmdOrCtrl+Q"))?)
-        .build()?;
+    let writer = if MAC {
+        Some(
+            SubmenuBuilder::new(app, "Still")
+                .item(&item(app, "about", "About Still", None)?)
+                .item(&sep()?)
+                .item(&item(app, "settings", "Settings…", Some("CmdOrCtrl+,"))?)
+                .item(&sep()?)
+                .item(&PredefinedMenuItem::services(app, None)?)
+                .item(&sep()?)
+                .item(&PredefinedMenuItem::hide(app, None)?)
+                .item(&PredefinedMenuItem::hide_others(app, None)?)
+                .item(&PredefinedMenuItem::show_all(app, None)?)
+                .item(&sep()?)
+                .item(&item(app, "quit", "Quit Still", Some("CmdOrCtrl+Q"))?)
+                .build()?,
+        )
+    } else {
+        None
+    };
 
-    let file = SubmenuBuilder::new(app, "File")
+    let mut file = SubmenuBuilder::new(app, "File")
         .item(&item(app, "new-tab", "New Tab", Some("CmdOrCtrl+T"))?)
         .item(&item(app, "new-window", "New Window", None)?)
         .item(&item(app, "new-folder", "New Folder…", None)?)
@@ -130,10 +150,15 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&item(app, "move", "Move To…", None)?)
         .item(&item(app, "trash", "Move to Trash", None)?)
         .item(&sep()?)
-        .item(&item(app, "print", "Print…", Some("CmdOrCtrl+P"))?)
-        .build()?;
+        .item(&item(app, "print", "Print…", Some("CmdOrCtrl+P"))?);
+    if !MAC {
+        file = file
+            .item(&sep()?)
+            .item(&item(app, "quit", "Quit", Some("CmdOrCtrl+Q"))?);
+    }
+    let file = file.build()?;
 
-    let edit = SubmenuBuilder::new(app, "Edit")
+    let mut edit = SubmenuBuilder::new(app, "Edit")
         .item(&PredefinedMenuItem::undo(app, None)?)
         .item(&PredefinedMenuItem::redo(app, None)?)
         .item(&sep()?)
@@ -148,8 +173,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             "search-library",
             "Search Library",
             Some("CmdOrCtrl+Shift+O"),
-        )?)
-        .build()?;
+        )?);
+    if !MAC {
+        edit = edit
+            .item(&sep()?)
+            .item(&item(app, "settings", "Settings…", Some("CmdOrCtrl+,"))?);
+    }
+    let edit = edit.build()?;
 
     let format = SubmenuBuilder::new(app, "Format")
         .item(&item(app, "format:bold", "Bold", Some("CmdOrCtrl+B"))?)
@@ -267,10 +297,15 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&PredefinedMenuItem::fullscreen(app, None)?)
         .build()?;
 
-    let mut window = SubmenuBuilder::new(app, "Window")
-        .item(&PredefinedMenuItem::minimize(app, None)?)
-        .item(&PredefinedMenuItem::maximize(app, None)?)
-        .item(&sep()?)
+    let mut window = SubmenuBuilder::new(app, "Window");
+    // GTK menus can't minimize or zoom; Linux windows have their own buttons.
+    if MAC {
+        window = window
+            .item(&PredefinedMenuItem::minimize(app, None)?)
+            .item(&PredefinedMenuItem::maximize(app, None)?)
+            .item(&sep()?);
+    }
+    let mut window = window
         .item(&item(app, "next-tab", "Show Next Tab", Some("Ctrl+Tab"))?)
         .item(&item(
             app,
@@ -282,27 +317,46 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     // ⌃1–⌃8 pick a tab by position and ⌃9 the last one, as ⌘1–⌘9 do in
     // browsers; ⌘1–⌘6 stay with the headings. macOS's "Switch to Desktop N"
     // shortcuts also use ⌃1–⌃9 but are off by default; when turned on they win.
+    // On Linux the headings have Ctrl, so tabs take Alt as browsers do there.
+    let tab_key = if MAC { "Ctrl" } else { "Alt" };
     for n in 1..=8 {
         window = window.item(&item(
             app,
             &format!("select-tab:{n}"),
             &format!("Tab {n}"),
-            Some(&format!("Ctrl+{n}")),
+            Some(&format!("{tab_key}+{n}")),
         )?);
     }
     let window = window
-        .item(&item(app, "select-tab:last", "Last Tab", Some("Ctrl+9"))?)
-        .build()?;
-
-    let help = SubmenuBuilder::new(app, "Help")
-        .item(&item(app, "help", "Still Help", None)?)
-        .build()?;
-
-    if !ai {
-        return Menu::with_items(
+        .item(&item(
             app,
-            &[&writer, &file, &edit, &format, &view, &window, &help],
-        );
+            "select-tab:last",
+            "Last Tab",
+            Some(&format!("{tab_key}+9")),
+        )?)
+        .build()?;
+
+    let mut help = SubmenuBuilder::new(app, "Help").item(&item(app, "help", "Still Help", None)?);
+    if !MAC {
+        help = help
+            .item(&sep()?)
+            .item(&item(app, "about", "About Still", None)?);
+    }
+    let help = help.build()?;
+
+    let mut menus: Vec<&dyn tauri::menu::IsMenuItem<Wry>> = Vec::new();
+    if let Some(writer) = &writer {
+        menus.push(writer);
+    }
+    menus.extend([
+        &file as &dyn tauri::menu::IsMenuItem<Wry>,
+        &edit,
+        &format,
+        &view,
+    ]);
+    if !ai {
+        menus.extend([&window as &dyn tauri::menu::IsMenuItem<Wry>, &help]);
+        return Menu::with_items(app, &menus);
     }
     // Section 6: the AI menu appears only once a provider is set up. Its
     // items go to the focused window as `menu-action` (src/app/useReview.ts).
@@ -328,12 +382,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         )?)
         .item(&item(app, "ai-past-research", "Past Research", None)?)
         .build()?;
-    Menu::with_items(
-        app,
-        &[
-            &writer, &file, &edit, &format, &view, &ai_menu, &window, &help,
-        ],
-    )
+    menus.extend([
+        &ai_menu as &dyn tauri::menu::IsMenuItem<Wry>,
+        &window,
+        &help,
+    ]);
+    Menu::with_items(app, &menus)
 }
 
 /// Edit › Find. The items act on the window's document (src/app/FindBar.tsx).
@@ -451,9 +505,7 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
             }
         }
         "help" => {
-            let _ = std::process::Command::new("/usr/bin/open")
-                .arg(HELP_URL)
-                .spawn();
+            let _ = crate::commands::links::system_open().arg(HELP_URL).spawn();
             Ok(())
         }
         action => {

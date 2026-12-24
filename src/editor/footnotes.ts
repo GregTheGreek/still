@@ -2,6 +2,7 @@ import { InputRule } from "prosemirror-inputrules";
 import type { Node } from "prosemirror-model";
 import { Plugin, TextSelection, type Command, type EditorState, type Transaction } from "prosemirror-state";
 import { schema } from "./schema";
+import { modKey } from "../platform/system";
 
 /**
  * Footnotes (ARCHITECTURE.md §4): a reference, `[^label]`, drawn as its
@@ -86,7 +87,7 @@ export const leaveNote: Command = (state, dispatch) => {
 export const footnotesPlugin = new Plugin({
   props: {
     handleClickOn(view, _pos, node, _nodePos, event, direct) {
-      if (!direct || node.type !== footnote_ref || event.metaKey || event.shiftKey) return false;
+      if (!direct || node.type !== footnote_ref || modKey(event) || event.shiftKey) return false;
       const note = noteFor(view.state.doc, node.attrs.label);
       if (note === null) return false;
       const end = note + view.state.doc.nodeAt(note)!.nodeSize - 1;

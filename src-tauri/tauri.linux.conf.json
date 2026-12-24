@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "mainBinaryName": "still",
+  "bundle": {
+    "targets": ["deb", "appimage"],
+    "linux": {
+      "deb": { "desktopTemplate": "linux/still.desktop" }
+    }
+  }
+}

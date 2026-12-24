@@ -1,7 +1,19 @@
 //! Opening links from the document in the default browser or mail app
-//! (ARCHITECTURE.md sections 4 and 15): `/usr/bin/open`, no opener plugin.
+//! (ARCHITECTURE.md sections 4 and 15): `/usr/bin/open` on the Mac and
+//! `xdg-open` on Linux, no opener plugin.
+
+use std::process::Command;
 
 use crate::error::{CmdResult, CommandError};
+
+/// The system's command for opening a URL or file with its default app.
+pub fn system_open() -> Command {
+    Command::new(if cfg!(target_os = "macos") {
+        "/usr/bin/open"
+    } else {
+        "xdg-open"
+    })
+}
 
 /// Only web and mail links: a link in a document must not run a file or app.
 fn allowed(url: &str) -> bool {
@@ -19,7 +31,7 @@ pub fn open_url(url: String) -> CmdResult<()> {
             "Still opens only web and mail links, not “{url}”."
         )));
     }
-    std::process::Command::new("/usr/bin/open")
+    system_open()
         .arg(&url)
         .spawn()
         .map_err(|e| CommandError::Io(e.to_string()))?;

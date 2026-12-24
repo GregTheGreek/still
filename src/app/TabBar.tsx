@@ -1,6 +1,7 @@
 // The tab bar (ARCHITECTURE.md section 6). Hidden until the pointer nears the
 // top of the window; the traffic lights show and hide with it. The bar's
 // empty space drags the window.
+import { keys } from "../platform/system";
 
 export interface TabSummary {
   id: number;
@@ -68,7 +69,7 @@ export function TabBar(props: {
       <button
         type="button"
         aria-label="New tab"
-        title="New Tab (⌘T)"
+        title={keys("New Tab (⌘T)")}
         onClick={props.onNew}
         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-ink/50 hover:bg-ink/5 hover:text-ink"
       >

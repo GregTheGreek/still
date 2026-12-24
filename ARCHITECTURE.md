@@ -1,6 +1,6 @@
 # Still architecture
 
-Still is a macOS writing app for people who write in plain Markdown files, with AI as an optional researcher, editor and sparring partner. This document is the plan for building it: what it does, how it is built, what it takes from Textus and Nanocode, which dependencies it uses, and the order to build it in. Nothing has been built yet; Greg confirms this plan before the build starts.
+Still is a writing app for macOS, with a Linux build, for people who write in plain Markdown files, with AI as an optional researcher, editor and sparring partner. This document is the plan for building it: what it does, how it is built, what it takes from Textus and Nanocode, which dependencies it uses, and the order to build it in. Nothing has been built yet; Greg confirms this plan before the build starts.
 
 The plan puts the writing experience first. Phases 1 to 3 build an editor that is good to use with AI turned off, and they ship nothing AI-related. Phases 4 to 8 add AI on top, behind a provider setup that is off by default. The sections below are meant to be specific enough to build the whole app from; the questions still open for Greg are listed at the end.
 
@@ -11,7 +11,7 @@ Contents:
 3. System overview
 4. The editor
 5. Documents, library and files
-6. The macOS shell
+6. The desktop shell, on macOS and Linux
 7. The AI subsystem
 8. Ambient review
 9. Margin feedback
@@ -30,7 +30,7 @@ Contents:
 
 | Question | Decision | Why |
 |---|---|---|
-| Platform | macOS 13 or later, Apple Silicon and Intel | Greg's brief. Lets Still use WKWebView, the Keychain and the macOS menu bar without cross-platform layers. |
+| Platform | macOS 13 or later, Apple Silicon and Intel; and Linux on x86_64 with WebKitGTK 4.1 | macOS was Greg's brief, and it stays the reference: Still uses WKWebView, the Keychain and the macOS menu bar without cross-platform layers. Greg then asked for a Linux build. Each Mac-only piece has a Linux answer or a Linux gap, listed in section 6. |
 | What a document is | One plain `.md` file | Any tool can read it, Git can diff it, iCloud Drive can sync it, and export as Markdown is the file itself. Section 5 explains why a bundle or library folder per document loses. |
 | What a library is | One folder Still owns, `~/Still` by default, holding `.md` files and subfolders | Still works only inside its own folder instead of across the writer's filesystem, as Obsidian does with a vault. Files from elsewhere are imported as copies. |
 | Editor engine | ProseMirror, used directly, without Milkdown or Tiptap | Formatting styled as you type needs a structured editor. ProseMirror is the engine underneath both alternatives, and using it directly keeps the dependency list to ProseMirror's own packages. |
@@ -48,7 +48,7 @@ Still follows iA Writer's principles (one column of text, chrome that steps back
 
 ### What the writer sees
 
-A window holds one or more documents as tabs. What shows is a single column of text, about 64 characters wide, centred, in IBM Plex Mono by default. There is no toolbar and no visible title bar: the tab bar and the macOS traffic lights stay hidden until the pointer comes within about 40 px of the top of the window, then slide in together, and hide again about a second after the pointer leaves. Switching tabs from the keyboard shows the bar briefly so the writer can see where they are. Still's own chrome (the status line, the margin's controls) fades out while the writer types; moving the pointer or pausing brings it back, and nothing that reveals on hover appears while the writer is typing.
+A window holds one or more documents as tabs. What shows is a single column of text, about 64 characters wide, centred, in IBM Plex Mono by default. There is no toolbar and, on the Mac, no visible title bar: the tab bar and the macOS traffic lights stay hidden until the pointer comes within about 40 px of the top of the window, then slide in together, and hide again about a second after the pointer leaves. Switching tabs from the keyboard shows the bar briefly so the writer can see where they are. Still's own chrome (the status line, the margin's controls) fades out while the writer types; moving the pointer or pausing brings it back, and nothing that reveals on hover appears while the writer is typing.
 
 Formatting appears as it is typed. Typing `## ` at the start of a line turns the line into a heading; typing `**word**` makes the word bold; `- ` starts a list; `> ` starts a quote. The Markdown markers disappear once they take effect. Headings show a faint `#` hanging in the left margin so the writer can still see the level, as iA Writer does. Tables show as tables, and footnotes as a small raised label in the text with the note itself at the end of the document. Writing raw Markdown is not a goal, but anything typed as Markdown works and anything in the file survives a save.
 
@@ -74,7 +74,7 @@ A status line at the bottom shows words, characters and reading time, and fades 
 
 ### What Still does not do
 
-No accounts, sync service, collaboration, plugin system, export formats beyond the Markdown file itself, Windows or Linux build, or hosted AI. Print to PDF comes free from the system's print dialog (⌘P), which prints the styled document.
+No accounts, sync service, collaboration, plugin system, export formats beyond the Markdown file itself, Windows build, or hosted AI. Print to PDF comes free from the system's print dialog (⌘P), which prints the styled document.
 
 ## 3. System overview
 
@@ -94,7 +94,7 @@ Still has three parts with one-way dependencies between them. The editor knows n
                                             │ Tauri commands and events (JSON)
 ┌───────────────────────────────────────────┴───────────────────────────────────────────┐
 │ src-tauri/ (Rust, the `writer` app crate)                                             │
-│   files, library, watching, settings, Keychain, menus, window management              │
+│   files, library, watching, settings, secrets, menus, window management               │
 │   commands/ai.rs: thin wrappers that forward to writer-ai                             │
 │                                                                                       │
 │ src-tauri/crates/writer-ai/   No Tauri, no UI. Reviewers, scheduler, tools, memory,   │
@@ -126,7 +126,10 @@ src/
 src-tauri/
   Cargo.toml  Cargo.lock  rust-toolchain.toml  tauri.conf.json  capabilities/default.json
   src/          main.rs, lib.rs, commands/{files,library,settings,ai}.rs, library.rs,
-                files.rs, watch.rs, settings.rs, keychain.rs, menu.rs, trash.rs
+                files.rs, watch.rs, settings.rs, menu.rs, trash.rs, windows.rs,
+                single_instance.rs (Linux)
+  linux/        still.desktop (the .desktop template)
+  tauri.linux.conf.json (merged over tauri.conf.json on Linux)
   crates/
     writer-ai/    src/{lib,scheduler,reviewers,prefilter,anchors,blocks,sentences,
                   feedback_store,memory,preferences,grounding,web,providers,harness,
@@ -214,6 +217,8 @@ A file opened and saved without changes is therefore byte-identical, and an edit
 | ⌃1 to ⌃8, ⌃9, ⌃Tab, ⌃⇧Tab | Tab 1 to 8, last tab, next and previous tab (section 6) |
 | ⌘-click on a link | Open it in the default browser |
 
+On Linux ⌘ is Ctrl and ⌥ is Alt, as in the menus' `CmdOrCtrl` shortcuts, and the tabs take Alt+1 to Alt+9 instead of ⌃1 to ⌃9 (section 6).
+
 ### Plugins inside the editor
 
 All are small ProseMirror plugins in `src/editor/`:
@@ -235,7 +240,7 @@ An optional, deterministic check (View › Style Check, off by default) underlin
 
 Syntax Highlight (View › Syntax Highlight, ⌘⇧H, off by default, per tab like the other modes) colors adjectives, nouns, adverbs, verbs and conjunctions and puts a faint wash behind repeated words, as iA Writer's syntax highlight does. View › Highlighted Words picks which of the six show; the choice is saved in settings (`writing.syntaxParts`) and starts as adjectives, adverbs and repeated words, because coloring every noun and verb turns the page into a rainbow. The colors are each hue mixed with the ink color, so they stay muted in light and dark.
 
-- **Tagging** runs in Rust (`writer-rules/src/syntax.rs`, the `syntax_highlight` command) with Apple's NaturalLanguage framework (`NLTagger`, lexical class and lemma schemes). It ships with macOS, runs on the Mac with no network and no model to download, reads words in context ("run" as noun or verb), and tags English plus the other languages Apple supports. A 200-word paragraph takes under 1 ms after the first call. Off macOS no word is tagged.
+- **Tagging** runs in Rust (`writer-rules/src/syntax.rs`, the `syntax_highlight` command) with Apple's NaturalLanguage framework (`NLTagger`, lexical class and lemma schemes). It ships with macOS, runs on the Mac with no network and no model to download, reads words in context ("run" as noun or verb), and tags English plus the other languages Apple supports. A 200-word paragraph takes under 1 ms after the first call. Linux has no tagger, so there no word gets a part of speech, and Repeated Words works without lemmas: in English text, a word the paragraph uses twice, by its lowercase form, outside a list of function words. View › Highlighted Words shows only Repeated Words on Linux.
 - **Repetition**: a noun, verb, adjective or adverb is repeated when its paragraph has another word with the same lemma ("painted" and "paints"), leaving out auxiliaries and a short list of common words.
 - **Scheduling** shares the Style check's paragraph scheduler (`paragraphCheckPlugin` in `style-check.ts`): turning it on tags every paragraph; afterwards only edited paragraphs, once typing pauses for 1 second. An edit uncolors only the words it touches, so the rest of the paragraph keeps its colors while the writer types. Every tagged word carries all its classes, and the editor's `data-syntax` attribute tells CSS which to show, so changing the choice tags nothing again. Words in code, links and paths are left alone.
 - **Readability** is the Flesch Reading Ease (206.835 − 1.015 × words per sentence − 84.6 × syllables per word, 0 to 100, higher is easier), computed by `stats.ts` for the selection or else the document, and named with Flesch's bands ("plain English" is 60 to 69). Each line counts as at least one sentence, so headings and list items don't run into the next sentence. Syllables come from vowel groups less a silent final "e". It is shown from 10 words on, is computed only while Syntax Highlight is on, and assumes English. After an edit it waits until typing pauses for 1 second, since the status line is hidden while the writer types; per keystroke it would add about 1 ms on a 5,000-word document.
@@ -281,7 +286,7 @@ Still does not work across the writer's filesystem. It has one library folder, `
 - **Settings › Library** shows the folder and can move it. Moving copies the folder to the new place, checks the copy, and only then removes the old one.
 - **Subfolders** are the writer's own organization (one per project, say). The sidebar shows them as a tree.
 - **What the sidebar shows:** `.md`, `.markdown` and `.txt` files and the folders that hold them. Hidden entries are skipped. Still creates no files of its own in the library: no `.writer` folder, no sidecars. Still's own state lives in the app data folder.
-- **Files from elsewhere** come in through File › Import… (⌘⇧I) or by dropping them on the window or the Dock icon. Still copies them into the library, together with any images they link to with relative paths, and opens the copy. The original is never touched. Still does not register as an editor for `.md` files in Finder, so double-clicking a Markdown file elsewhere keeps opening it in whatever app the writer already uses.
+- **Files from elsewhere** come in through File › Import… (⌘⇧I) or by dropping them on the window or the Dock icon (on Linux, the window, or `still <file>` from a terminal or a launcher). Still copies them into the library, together with any images they link to with relative paths, and opens the copy. The original is never touched. Still does not register as an editor for `.md` files in Finder, or for any file type in its Linux `.desktop` file, so double-clicking a Markdown file elsewhere keeps opening it in whatever app the writer already uses.
 
 Because every file is in a folder Still watches, the writer has no reason to rename files in Finder. When it happens anyway, Still usually keeps the margin feedback (section 9).
 
@@ -300,7 +305,7 @@ Because every file is in a folder Still watches, the writer has no reason to ren
 
 ### Changes made by other apps
 
-Rust watches each open document's folder with `notify` (FSEvents on macOS) and tells the window when its file changes.
+Rust watches each open document's folder with `notify` (FSEvents on macOS, inotify on Linux) and tells the window when its file changes.
 
 - If the window has no edits since the last save, it reloads the file and keeps the caret in the same block where possible.
 - If it does, a quiet bar at the top offers **Keep mine** (overwrite on next save) or **Use the file on disk**.
@@ -326,18 +331,37 @@ Everything is under `~/Library/Application Support/<bundle id>/`:
 | `cache/reviews.json`, `cache/web/` | Results of past reviews and fetched pages, so unchanged text is never sent twice. |
 | `nanocode/` | Nanocode's home folder (`NANOCODE_HOME`), so nothing lands in `~/.nanocode`. |
 
-API keys and sign-in tokens are not here; they are in the macOS Keychain (section 13).
+API keys and sign-in tokens are not here; they are in the macOS Keychain, or the desktop keyring on Linux (section 13).
 
-## 6. The macOS shell
+## 6. The desktop shell, on macOS and Linux
 
 ### Windows and menus
 
-- Windows are created by Rust (`WebviewWindowBuilder`) with `titleBarStyle: Overlay` and a hidden title. Windows remember their frame.
+- Windows are created by Rust (`WebviewWindowBuilder`), on the Mac with `titleBarStyle: Overlay` and a hidden title. Windows remember their frame.
 - **Tabs are Still's own**, drawn in the webview, not macOS window tabs, because the native tab bar can't stay hidden until the pointer comes near. Each tab has its own document session and editor (so its own undo history); every tab stays mounted and only the one in front shows. ⌘T opens a tab after the current one, ⌘W closes the tab (saving it first; the only tab gives way to an untitled one, and an empty untitled tab closes the window), a document moved to the Trash closes its tab unless the tab holds text the file never got (its bar offers Save it again and Close without saving), and a tab whose text can't be saved because of a conflict stays open until the writer picks a version. ⌃1 to ⌃8 select tabs 1 to 8 and ⌃9 the last tab, as ⌘1 to ⌘9 do in browsers; ⌘1 to ⌘6 stay with the headings. ⌃Tab and ⌃⇧Tab cycle; macOS keeps those keys for moving focus, so the window handles them itself as well as listing them in the Window menu. macOS's "Switch to Desktop N" shortcuts also use ⌃1 to ⌃9; they are off by default, and win when turned on.
 - **Opening a document** from the sidebar, an import or the Dock selects its tab in whichever window has it; otherwise it opens in a new tab of the window used last (an empty untitled tab in front gives way to it). ⌘-click in the sidebar opens a window of its own. Rust queues each request for the target window and nudges it with an `open-requests` event; the window drains the queue (`take_open_requests`) when it starts and on every nudge, so a request made before the window has loaded, such as a Dock drop that launches Still, isn't lost.
-- **The traffic lights follow the tab bar**: Rust hides and shows the window's standard buttons with `standardWindowButton(…).setHidden` (objc2-app-kit), starting hidden. The revealed bar's empty space drags the window.
+- **The traffic lights follow the tab bar** on the Mac: Rust hides and shows the window's standard buttons with `standardWindowButton(…).setHidden` (objc2-app-kit), starting hidden. The revealed bar's empty space drags the window.
 - The app reopens the windows open at quit, each with its tabs (those with a file), the tab in front and their carets (`windows.json`).
 - The menu bar is built in Rust (`menu.rs`) with Tauri's menu API: Still, File, Edit, Format, View, Window, Help. An **AI** menu appears only once a provider is set up. Menu items send events the focused window handles, so every command also has a keyboard shortcut and no on-screen button is needed.
+
+### On Linux
+
+Still builds and runs on Linux, on x86_64 with WebKitGTK 4.1 in place of WKWebView. The Mac app is unchanged; on Linux each Mac-only piece gets the nearest Linux equivalent or goes without. Rust code that differs sits behind `cfg(target_os = …)`, and the frontend asks `src/platform/system.ts`.
+
+| On the Mac | On Linux |
+|---|---|
+| The page runs under an overlaid title bar; the traffic lights hide and show with the tab bar | The system's title bar and buttons stay. The tab bar still reveals at the top of the page; `set_window_chrome` does nothing. |
+| One menu bar at the top of the screen, with a Still menu | A GTK menu bar in each window, without a Still menu: Settings… ends Edit, Quit ends File, About Still is in Help. Services, Hide, Show All, Minimize and Zoom are left out. |
+| ⌃1–⌃9 pick a tab; ⌘-click opens a window | Alt+1–Alt+9 pick a tab, because Ctrl+1–Ctrl+6 are the headings. Ctrl-click opens a window. Shortcut hints in the UI say Ctrl, Alt and Shift. GTK menus don't take Tab shortcuts, so Ctrl+Tab and Ctrl+Shift+Tab work through the window's own handler, as on the Mac. |
+| Closing the last window keeps Still running; the Dock opens a new one | Closing the last window quits Still. `windows.json` keeps that window, saved when the close began, so the next launch restores it. |
+| macOS starts Still once and hands it files dropped on the Dock | `single_instance.rs`: a launch first offers its command-line files to a running Still over `$XDG_RUNTIME_DIR/com.gregthegreek.still.sock` and exits if one answers. The running Still opens those files as it does Dock drops, or brings its last window forward. Files named at the first launch open the same way. |
+| `still://` in Info.plist brings Still to the front | `x-scheme-handler/still` in the `.desktop` file launches `still`, which hands off to the running Still and brings it forward. The .deb registers it; an AppImage registers it only if the desktop integrates the AppImage. |
+| Keys and sign-ins in the login Keychain | In the desktop keyring through the freedesktop Secret Service (GNOME Keyring, KWallet or KeePassXC), with the same service and account names, so `secret-tool` finds them. With no keyring running, saving a key fails with a message that says so. |
+| Spell check from macOS, turned on through `NSUserDefaults` | WebKitGTK's spell check through Enchant, in the first language the locale names (US English under a C or POSIX locale), with whatever Hunspell or Aspell dictionaries are installed. |
+| Syntax Highlight colours parts of speech from NaturalLanguage | Repeated Words only, by exact word (section 4). |
+| Move to Trash with `NSFileManager` | GIO's trash, which follows the freedesktop.org Trash specification. |
+| Links, Help and Show in Finder through `/usr/bin/open` | `xdg-open`. Show in Files opens the folder that holds the file, because Linux file managers have no common way to select one. |
+| The .app and DMG, ad-hoc signed | A .deb and an AppImage, from `tauri.linux.conf.json`, which Tauri merges over `tauri.conf.json` only on Linux. The binary is `still`, not the crate's name, `writer`. |
 
 ### Settings
 
@@ -366,7 +390,7 @@ A Settings window (⌘,) with four tabs: **Writing** (font, size, line width, sm
 }
 ```
 
-Secrets never appear in this file; `webSearchKey: true` only records that a key is in the Keychain.
+Secrets never appear in this file; `webSearchKey: true` only records that a key is in the Keychain or keyring.
 
 ### Updates
 
@@ -375,6 +399,7 @@ Still includes Tauri's updater, off by default. Settings › About has **Check f
 ### Tauri configuration
 
 - `tauri.conf.json`: `bundle.targets: ["app", "dmg"]`, `macOS.minimumSystemVersion: "13.0"`, one file association for `.md`, `.markdown` and `.txt` with `LSHandlerRank` None (so the Dock icon accepts dropped files while Finder never picks Still to open them), a strict CSP (`default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'`), and the asset protocol scoped at runtime to the library folder.
+- `tauri.linux.conf.json`, merged on Linux only: the binary name `still`, `bundle.targets: ["deb", "appimage"]`, and `linux/still.desktop` as the `.desktop` template, which registers `still://` and no file types.
 - `capabilities/default.json` grants windows only Still's own commands, `core:event` and `core:window`; dialogs are opened from Rust. There is no filesystem plugin: all file access goes through Still's commands, which refuse any path outside the library folder (imports only read the files the writer picked in the Import panel or dropped).
 - The webview never talks to the network. Model and web requests happen in Rust.
 
@@ -467,7 +492,7 @@ pub enum AiEvent {
 }
 ```
 
-`SecretStore` is implemented by the app crate over the Keychain; `writer-ai` never touches the Keychain itself. Every Nanocode type stays inside `harness.rs`; the rest of the crate talks to a small trait, which also lets tests run reviewers against a scripted fake.
+`SecretStore` is implemented by the app crate over the Keychain, or the Secret Service on Linux; `writer-ai` never touches either itself. Every Nanocode type stays inside `harness.rs`; the rest of the crate talks to a small trait, which also lets tests run reviewers against a scripted fake.
 
 ```rust
 pub trait ReviewModel: Send + Sync {
@@ -490,7 +515,7 @@ pub trait ReviewModel: Send + Sync {
 | `ai_propose(request)` | On-demand edit request (section 12); answered by a `proposal` or `proposal_failed` event. |
 | `ai_providers()`, `ai_add_provider(provider)`, `ai_remove_provider(id)`, `ai_test_provider(id)` | Provider setup (section 13). |
 | `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)`, `ai_sign_in_cancel(kind)` | Subscription sign-in. `start` opens the browser and returns `{type:"browser", url, paste}` for Claude or `{type:"deviceCode", verificationUrl, userCode}` for ChatGPT. `finish` with an empty code waits for the browser (Claude's loopback redirect, or ChatGPT's approval) for up to 15 minutes, as long as Claude's login lasts, and Claude's page in the browser says "Connected" only once the tokens are in the Keychain; with a code it completes a pasted Claude code. Sign-in and `ai_test_provider` work while AI is off; Settings tests a new sign-in right away. Removing a subscription provider signs out. |
-| `ai_set_search_key(service, key)` | Store or remove a web search service's key in the Keychain. |
+| `ai_set_search_key(service, key)` | Store or remove a web search service's key in the Keychain or keyring. |
 | `ai_memory_list()`, `ai_memory_open(id)`, `ai_memory_delete(id)`, `ai_memory_add(memory)` | Memory management. |
 | `ai_research_start(question, context)`, `ai_research_cancel(id)`, `ai_research_list()`, `ai_research_get(id)`, `ai_research_save(id, folder)` | Research (section 10). |
 
@@ -759,6 +784,8 @@ The writer picks a model for ambient review (a small, fast, cheap model is sugge
 
 API keys, search-service keys and sign-in tokens are stored in the macOS login Keychain as generic passwords, service `<bundle id>`, account `provider:<id>` or `search:<service>`, through the `security-framework` crate. The app crate implements `writer-ai`'s `SecretStore` over it; `writer-ai/src/signin.rs` implements Nanocode's two subscription host traits on top of `SecretStore`, under accounts `subscription:claude` and `subscription:chatgpt`, so sign-in tokens never touch disk outside the Keychain. Each item holds `{revision, payload}` so Nanocode's compare-and-swap writes work. Textus keeps keys in a JSON file; Still doesn't.
 
+On Linux the same items go to the desktop keyring through the freedesktop Secret Service, with attributes `service` and `account` holding the same values. `dbus-secret-service` talks to it over the session bus with a plain session, as `secret-tool` does, and the keyring encrypts the items at rest. An item in a locked collection shows the keyring's unlock prompt.
+
 ### How Still uses Nanocode
 
 Nanocode is a dependency like any other: `nanocode = { version = "=1.0.0", default-features = false, features = ["codex", "pi"] }`. Still does not fork it, patch it or copy its code. `harness.rs` is the only file that imports it.
@@ -887,13 +914,21 @@ Not used, deliberately: a state library (React state and one small store per win
 | `tauri-plugin-dialog` | 2.9.0 | Native open and save panels. |
 | `serde` (derive), `serde_json` | 1.0.230, 1.0.157 | Commands, settings, feedback files. Already in Tauri's tree. |
 | `tokio` (`fs`, `sync`, `time`) | 1.55.0 | Async file work and channels. Already in Tauri's tree. |
-| `notify` | 9.0.1 | Watching open files and the library through FSEvents. |
+| `notify` | 9.0.1 | Watching open files and the library through FSEvents, or inotify on Linux. |
 | `security-framework` | 3.7.0 | Keychain access. Chosen over `keyring`, which wraps it and adds cross-platform code Still doesn't need. |
 | `objc2-foundation` (`NSFileManager`, `NSURL`, `NSUserDefaults`) | 0.3.2 | Move to Trash with the system's own call, and turn on WebKit's spell check as you type, which is off by default in apps. Already in Tauri's tree through `wry`. |
 | `objc2-app-kit` (`NSWindow`, `NSButton`) | 0.3.2 | Hiding the traffic lights until the tab bar reveals (section 6). Already in Tauri's tree through `wry`. |
 | `tauri-plugin-updater` | 2.14.1 | Opt-in updates (section 6). Greg chose to include it. Driven from Rust, so no JavaScript package. |
 
-Opening links in the browser uses `/usr/bin/open` through `std::process::Command`, so Still needs no opener plugin.
+On Linux, in place of the three Mac crates above:
+
+| Crate | Version | Why |
+|---|---|---|
+| `webkit2gtk` | 3.1.0 | Turning on WebKitGTK's spell check and choosing its language. Already in Tauri's tree through `wry`. |
+| `gio` | 0.22.11 | Move to Trash with the system's own call. Already in Tauri's tree through GTK. |
+| `dbus-secret-service` (no default features) | 4.2.1 | Keys and sign-ins in the desktop keyring through the Secret Service. Chosen over `keyring`, which wraps it and adds code for other systems, and over the `zbus`-based crates, which would add an async D-Bus stack; this one uses `dbus`, already in Tauri's tree through `tao`, and adds only itself. Without its crypto features it brings no cryptography crates. |
+
+Opening links in the browser uses `/usr/bin/open`, or `xdg-open` on Linux, through `std::process::Command`, so Still needs no opener plugin.
 
 ### Rust, `writer-ai`
 
@@ -910,7 +945,7 @@ Opening links in the browser uses `/usr/bin/open` through `std::process::Command
 
 ### Rust, `writer-rules`
 
-`regex` and `unicode-segmentation`, as above, and on macOS:
+`regex` and `unicode-segmentation`, as above, and on macOS (Linux has no tagger and needs nothing more):
 
 | Crate | Version | Why |
 |---|---|---|
@@ -971,7 +1006,7 @@ A development-only overlay (⌘⌥⇧P) shows keystroke timings, so the budgets 
 
 ### CI
 
-GitHub Actions on Greg's self-hosted Linux runner, on every push: `tsc --noEmit`, `vitest run`, the frontend build, `cargo fmt --check`, the two audits, and `cargo clippy -- -D warnings` and `cargo test` for the helper crates (`writer-rules`, `writer-ai`). There is no macOS runner and no GitHub-hosted runner, so CI does not build the main app crate or the app bundle. Before pushing Rust or Tauri changes, run on a Mac: `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` and `npm run tauri build -- --debug --bundles app`.
+GitHub Actions on Greg's self-hosted Linux runner, on every push: `tsc --noEmit`, `vitest run`, the frontend build, `cargo fmt --check`, the two audits, `cargo clippy -- -D warnings` and `cargo test` for the whole workspace, the app crate included, and a debug build of the Linux .deb. The job installs WebKitGTK and libdbus headers when the runner has passwordless sudo, and otherwise stops with the command to install them once. There is no macOS runner and no GitHub-hosted runner, so CI builds none of the Mac-only code (AppKit, the Keychain, NaturalLanguage) and no app bundle. Before pushing Rust or Tauri changes, run on a Mac: `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` and `npm run tauri build -- --debug --bundles app`.
 
 Releases take three scripts; no workflow runs on tags. The build runs on any Mac, such as an Amp Mac satellite. Only the signature needs Greg: the updater key never leaves his computer.
 
@@ -981,6 +1016,16 @@ Releases take three scripts; no workflow runs on tags. The build runs on any Mac
 4. `release/sign-release.sh vX.Y.Z`, on Greg's Mac, fetches the tag and refuses unless it is on main and names the version in its `tauri.conf.json`, the release is still a draft, and the draft's archive holds a `Still.app` of that version. It signs the archive with `tauri signer sign` and the updater key read from 1Password, refuses unless the signature comes from the key in the tag's `tauri.conf.json`, uploads the `.sig` and `latest.json`, and publishes the draft as the latest release. It needs `gh` and the 1Password CLI (`op`), both signed in, and Node. The signature vouches for what the build Mac made: the script checks the version, not the binary.
 
 `latest.json` is `{"version", "notes", "pub_date", "platforms": {"darwin-aarch64": {"signature", "url"}, "darwin-aarch64-app": (the same)}}`, where `signature` is the contents of the `.sig` file and `url` is the archive's download URL in the release.
+
+### Proposal: Linux releases
+
+Status: proposed, not built. The scripts above release only the Mac app.
+
+- **Built by hand on Linux, never by a workflow.** Any x86_64 Linux machine with the CI libraries can build: an Amp orb, or Greg's runner from a shell. Nothing runs on tags and no GitHub-hosted runner is involved. `release/build-release.sh` gets a Linux branch: on `Linux x86_64` it runs the same throwaway-key build with `--bundles deb,appimage` and uploads `Still_<version>_amd64.AppImage` and `Still_<version>_amd64.deb` to the release's draft, creating the draft if the Mac build hasn't yet. The Mac and Linux builds then fill one draft in either order.
+- **No extra archives.** The updater replaces an AppImage with the new AppImage and installs a .deb with `pkexec dpkg -i`, so the files the writer downloads are also the update archives.
+- **Signed with everything else.** `release/sign-release.sh` downloads the AppImage and the .deb with the Mac archive, signs all three with the one updater key from 1Password, checks each signature's key, and refuses to publish a draft that lacks any of them, unless Greg passes `--mac-only`.
+- **`latest.json` gains two entries**: `linux-x86_64-appimage` and `linux-x86_64-deb`, each with its file's signature and URL. The updater looks for `{os}-{arch}-{installer}` first, so each install type finds its own file. There is no plain `linux-x86_64` entry: a .deb install falling back to it would download an AppImage it can't install.
+- **Notes say which file to take**: the .deb for Debian and Ubuntu, where updates ask for an administrator password; the AppImage elsewhere, where updates need no password.
 
 Release builds are ad-hoc signed, not signed with a Developer ID certificate or notarized (Greg's choice for now). So the first launch of a downloaded DMG needs **Open Anyway** in System Settings › Privacy & Security. Updates the app installs itself arrive without the quarantine flag and open without asking. Because an ad-hoc signature changes with every build, macOS asks again for Keychain access to saved AI keys after each update. Adding Developer ID signing and notarization later removes both prompts and needs no change to the updater key.
 
@@ -1111,3 +1156,4 @@ About one to two weeks for the CLI and MCP server, mostly the socket server and 
 
 - Should the switch also allow reading only, so an agent can read the library but never add notes?
 - Does `capture` need a fixed capture document, or does it take any path?
+- On Linux the app's own binary is already `still`, and it already listens on a socket in `$XDG_RUNTIME_DIR` for later launches (section 6). Should the CLI be subcommands of that binary on Linux, and should the CLI's socket be that one?

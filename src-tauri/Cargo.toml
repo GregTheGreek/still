@@ -1,7 +1,7 @@
 [package]
 name = "writer"
 version = "0.2.2"
-description = "Still: a local-first Markdown writing app for macOS"
+description = "Still: a local-first Markdown writing app for macOS and Linux"
 authors = ["gregthegreek"]
 license = "Apache-2.0"
 edition = "2021"
@@ -33,6 +33,13 @@ writer-ai = { path = "crates/writer-ai" }
 objc2-foundation = { version = "=0.3.2", features = ["NSFileManager", "NSURL", "NSString", "NSError", "NSUserDefaults"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSWindow", "NSButton", "NSControl", "NSView", "NSResponder"] }
 security-framework = "=3.7.0"
+
+# The Linux answers to the Mac-only pieces above (ARCHITECTURE.md section 6).
+# webkit2gtk and gio are already in the tree through Tauri; dbus through tao.
+[target.'cfg(target_os = "linux")'.dependencies]
+webkit2gtk = "=3.1.0"
+gio = "=0.22.11"
+dbus-secret-service = { version = "=4.2.1", default-features = false }
 
 [profile.release]
 strip = true

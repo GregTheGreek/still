@@ -17,6 +17,9 @@ import {
   type Threshold,
 } from "../../platform/commands";
 import { Switch } from "../Switch";
+import { isMac, keys, SECRET_STORE } from "../../platform/system";
+
+const STORE_NAME = isMac ? "the macOS Keychain" : "your desktop's keyring";
 
 type Patch = { [K in keyof AiSettings]?: AiSettings[K] extends object ? Partial<AiSettings[K]> : AiSettings[K] };
 
@@ -239,7 +242,7 @@ function AddProvider({ commands, onAdded, onSignedIn }: { commands: AiCommands; 
         ))}
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] text-ink-faint">
-          {subscription ? "Tokens are kept in the macOS Keychain." : "Keys are kept in the macOS Keychain, never in a file."}
+          {subscription ? `Tokens are kept in ${STORE_NAME}.` : `Keys are kept in ${STORE_NAME}, never in a file.`}
         </span>
         <span className="flex gap-2">
           {signIn && (
@@ -377,7 +380,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
                     ? p.signedIn
                       ? "Signed in"
                       : "Signed out; sign out and sign in again"
-                    : (p.baseUrl ?? (p.signedIn ? "Key in Keychain" : "No key"))}
+                    : (p.baseUrl ?? (p.signedIn ? `Key in ${SECRET_STORE}` : "No key"))}
                   {test && test !== "running" && <span className={test.ok ? "text-[#2f6f4f]" : "text-[#b4532a]"}> · {test.message}</span>}
                 </span>
               </span>
@@ -413,7 +416,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
       {hasProvider && (
         <Section title="Models">
           {modelPicker("ambientModel", "While you write", "A small, fast model keeps ambient review cheap.")}
-          {modelPicker("onDemandModel", "When you ask", "Used for ⌘J edits, Review this paragraph and research.")}
+          {modelPicker("onDemandModel", "When you ask", keys("Used for ⌘J edits, Review this paragraph and research."))}
         </Section>
       )}
 
@@ -430,7 +433,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
         ))}
       </Section>
 
-      <Section title="Review while I write" note="Reviews a paragraph once you finish it. Without this, reviews run only when you ask (⌘⇧R).">
+      <Section title="Review while I write" note={keys("Reviews a paragraph once you finish it. Without this, reviews run only when you ask (⌘⇧R).")}>
         <Toggle label="Ambient review" checked={ai.ambient.enabled} disabled={!on} onChange={(enabled) => onChange({ ambient: { enabled } })} />
         <NumberField label="Reviews per hour, at most" value={ai.ambient.maxRunsPerHour} min={1} onChange={(maxRunsPerHour) => onChange({ ambient: { maxRunsPerHour } })} />
         <NumberField label="Reviews at once" value={ai.ambient.maxConcurrent} min={1} onChange={(maxConcurrent) => onChange({ ambient: { maxConcurrent } })} />
@@ -476,7 +479,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
               autoComplete="off"
               value={searchKey}
               onChange={(e) => setSearchKey(e.target.value)}
-              placeholder={ai.research.webSearchKey ? "Key saved in Keychain" : "API key"}
+              placeholder={ai.research.webSearchKey ? `Key saved in ${SECRET_STORE}` : "API key"}
               aria-label="Search service key"
             />
             <button

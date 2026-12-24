@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReviewActions } from "./index";
 import type { PendingProposal } from "./proposals-plugin";
+import { keys } from "../platform/system";
 
 const PRESETS: [label: string, instruction: string][] = [
   ["Tighten", "Tighten this passage: cut words that add nothing, keep the meaning and the voice."],
@@ -99,7 +100,7 @@ export function ProposalBar({ proposal, waiting, actions }: { proposal: PendingP
           className="rounded-lg bg-ink px-3 py-1 text-paper hover:opacity-90 disabled:opacity-40"
           disabled={taken === 0}
           onClick={() => actions.accept(proposal.id)}
-          title="Accept (⌘↩)"
+          title={keys("Accept (⌘↩)")}
         >
           Accept
         </button>

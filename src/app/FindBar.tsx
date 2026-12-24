@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Editor } from "../editor/editor-handle";
 import type { FindOptions } from "../editor/find";
 import { settings } from "../platform/commands";
+import { keys as keyNames, modKey } from "../platform/system";
 
 export type FindAction = "find" | "find-replace" | "find-next" | "find-previous";
 
@@ -133,7 +134,7 @@ export function FindBar(props: {
     if (e.key === "Escape") {
       e.preventDefault();
       close();
-    } else if (e.metaKey && e.key.toLowerCase() === "z" && undoesDocument.current) {
+    } else if (modKey(e) && e.key.toLowerCase() === "z" && undoesDocument.current) {
       // Handled here, the menu's Undo doesn't also run.
       e.preventDefault();
       if (e.shiftKey) editor?.redo();
@@ -155,7 +156,7 @@ export function FindBar(props: {
           type="button"
           aria-label={replacing ? "Hide replace" : "Show replace"}
           aria-expanded={replacing}
-          title={replacing ? "Hide Replace" : "Replace (⌥⌘F)"}
+          title={replacing ? "Hide Replace" : keyNames("Replace (⌥⌘F)")}
           onClick={() => setReplacing((v) => !v)}
           className={ICON}
         >
@@ -208,7 +209,7 @@ export function FindBar(props: {
         <button
           type="button"
           aria-label="Previous match"
-          title="Previous (⇧⌘G)"
+          title={keyNames("Previous (⇧⌘G)")}
           disabled={!status.count}
           onClick={() => editor?.findNext(true)}
           className={ICON}
@@ -220,7 +221,7 @@ export function FindBar(props: {
         <button
           type="button"
           aria-label="Next match"
-          title="Next (⌘G)"
+          title={keyNames("Next (⌘G)")}
           disabled={!status.count}
           onClick={() => editor?.findNext()}
           className={ICON}
