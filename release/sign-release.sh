@@ -5,7 +5,7 @@ cd "$(git rev-parse --show-toplevel)"
 tag=${1:?usage: release/sign-release.sh vX.Y.Z}
 version=${tag#v}
 slug=${STILL_RELEASE_REPO:-GregTheGreek/still}
-key=${STILL_UPDATER_KEY:-op://writer/writer updater signing key}
+item=${STILL_UPDATER_ITEM:-Writer updater signing key}
 name=Still_${version}_aarch64
 die() { echo "$*; not signing" >&2; exit 1; }
 
@@ -31,9 +31,25 @@ built=$(plutil -extract CFBundleShortVersionString raw "$tmp/Info.plist")
 echo "the draft of $tag holds Still $version, built from commit ${commit:0:12} on main"
 
 # The updater key leaves 1Password only for this signature; it is never written to disk.
+# The item is found by its title in any vault: the key is in a field named
+# "private key" or in its notes, the key's password in its password field.
 echo "1Password asks to unlock the updater key"
-TAURI_SIGNING_PRIVATE_KEY=$(op read "$key/Private Key") TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$(op read "$key/password") \
+entry=$(op item get "$item" --reveal --format json) || die "1Password has no item \"$item\" that op can read (set STILL_UPDATER_ITEM to its title)"
+pick() { printf %s "$entry" | node -e '
+  const fields = JSON.parse(require("fs").readFileSync(0, "utf8")).fields || [];
+  const isKey = (f) => (f.label || "").toLowerCase() === "private key" || f.id === "notesPlain";
+  const looksLikeKey = (v) => Buffer.from(v.trim(), "base64").toString().startsWith("untrusted comment:");
+  const f = process.argv[1] === "key"
+    ? fields.find((f) => isKey(f) && f.value && looksLikeKey(f.value))
+    : fields.find((f) => f.id === "password" || f.purpose === "PASSWORD");
+  if (!f || !f.value) process.exit(1);
+  process.stdout.write(f.value.trim());
+'  "$1"; }
+private=$(pick key) || die "\"$item\" has no Tauri private key in a field named \"private key\" or in its notes"
+password=$(pick password) || die "\"$item\" has no password"
+TAURI_SIGNING_PRIVATE_KEY=$private TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$password \
   npx --yes "@tauri-apps/cli@$(node -p 'require(process.argv[1]).devDependencies["@tauri-apps/cli"]' "$tmp/package.json")" signer sign "$archive" >/dev/null
+unset entry private password
 
 # Installed copies accept an update only from the key in tauri.conf.json, so a
 # signature from any other key must never be published.
