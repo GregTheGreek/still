@@ -33,8 +33,8 @@ echo "the draft of $tag holds Still $version, built from commit ${commit:0:12} o
 # The updater key leaves 1Password only for this signature; it is never written to disk.
 # The item is found by its title in any vault: the key is in a field named
 # "private key" or in its notes, the key's password in its password field.
-echo "1Password asks to unlock the updater key"
-entry=$(op item get "$item" --reveal --format json) || die "1Password has no item \"$item\" that op can read (set STILL_UPDATER_ITEM to its title)"
+echo "1Password asks to unlock the updater key \"$item\""
+entry=$(op item get "$item" --reveal --format json </dev/null) || die "1Password has no item \"$item\" that op can read (set STILL_UPDATER_ITEM to its title)"
 pick() { printf %s "$entry" | node -e '
   const fields = JSON.parse(require("fs").readFileSync(0, "utf8")).fields || [];
   const isKey = (f) => (f.label || "").toLowerCase() === "private key" || f.id === "notesPlain";
@@ -47,8 +47,9 @@ pick() { printf %s "$entry" | node -e '
 '  "$1"; }
 private=$(pick key) || die "\"$item\" has no Tauri private key in a field named \"private key\" or in its notes"
 password=$(pick password) || die "\"$item\" has no password"
+echo "1Password gave the key; signing the archive"
 TAURI_SIGNING_PRIVATE_KEY=$private TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$password \
-  npx --yes "@tauri-apps/cli@$(node -p 'require(process.argv[1]).devDependencies["@tauri-apps/cli"]' "$tmp/package.json")" signer sign "$archive" >/dev/null
+  npx --yes "@tauri-apps/cli@$(node -p 'require(process.argv[1]).devDependencies["@tauri-apps/cli"]' "$tmp/package.json")" signer sign "$archive" </dev/null >/dev/null
 unset entry private password
 
 # Installed copies accept an update only from the key in tauri.conf.json, so a
@@ -67,6 +68,7 @@ node -e '
   fs.writeFileSync(out, JSON.stringify(feed, null, 2) + "\n");
 ' "$version" "$tmp/notes" "$archive.sig" "https://github.com/$slug/releases/download/$tag/$name.app.tar.gz" "$tmp/latest.json"
 
+echo "signed with the key the app trusts; uploading the signature and latest.json"
 gh release upload "$tag" -R "$slug" --clobber "$archive.sig" "$tmp/latest.json"
 gh release edit "$tag" -R "$slug" --draft=false --latest >/dev/null
 echo "signed and published $tag: https://github.com/$slug/releases/tag/$tag"
