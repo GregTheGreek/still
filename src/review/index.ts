@@ -43,6 +43,14 @@ export interface ReviewSession {
   /** Menu and shortcut actions (see `MENU_ACTIONS`). */
   action(id: MenuAction): void;
   setOptions(options: Partial<Pick<ReviewOptions, "ambient" | "research">>): void;
+  /** Research runs for the library's Research section. */
+  research: {
+    list(): Promise<Dossier[]>;
+    /** Opens a run in the research panel. */
+    open(id: string): void;
+    /** Calls back when a run starts or changes phase. */
+    onChange(cb: () => void): () => void;
+  };
   /** Stops the trigger, cancels the document's work and removes the UI. The
    *  editor keeps the plugins' (empty) state until it is recreated. */
   stop(): void;
@@ -450,6 +458,22 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
       options = { ...options, ...next };
       if (ambientChanged) setTrigger();
       if (!options.research) research({ open: false });
+    },
+    research: {
+      list: () => commands.researchList(),
+      open(id) {
+        research({ open: true });
+        void actions.research.open(id);
+      },
+      onChange(cb) {
+        const key = () => `${store.get().research.dossier?.id}:${store.get().research.dossier?.phase}`;
+        let last = key();
+        return store.subscribe(() => {
+          if (key() === last) return;
+          last = key();
+          cb();
+        });
+      },
     },
     stop() {
       trigger?.stop();

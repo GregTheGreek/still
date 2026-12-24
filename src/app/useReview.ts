@@ -15,7 +15,7 @@ export function useReview(
   settings: Settings,
   /** `active`: whether this editor's tab is in front; only that tab answers the AI menu. */
   doc: { key: () => string; title: () => string; folder: () => string; active?: () => boolean },
-) {
+): () => ReviewSession | null {
   const ai = aiSettings(settings.ai);
   const on = ai.enabled;
   const session = useRef<ReviewSession | null>(null);
@@ -55,4 +55,6 @@ export function useReview(
   useEffect(() => {
     session.current?.setOptions({ ambient: ai.ambient.enabled, research: ai.research.enabled });
   }, [ai.ambient.enabled, ai.research.enabled]);
+
+  return () => session.current;
 }

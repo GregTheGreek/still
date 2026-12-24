@@ -22,6 +22,7 @@ import { Outline } from "./Outline";
 import { StatusLine, count, type Counts } from "./StatusLine";
 import { createEditor, readingEaseLabel, type Editor, type OutlineItem } from "../editor/editor-handle";
 import type { Modes } from "../editor/modes";
+import type { ReviewSession } from "../review";
 import { useReview } from "./useReview";
 
 /** Characters per line. The column adds its padding (px-6) and the editor's
@@ -44,6 +45,8 @@ export interface TabHandle {
   setFolder(path: string): void;
   showError(message: string): void;
   focus(): void;
+  /** The tab's AI review session, while AI is on and it has loaded. */
+  review(): ReviewSession | null;
 }
 
 export interface TabProps {
@@ -179,7 +182,7 @@ export function DocumentTab(props: TabProps) {
     if (active && editor && !editor.view.isDestroyed) editor.focus();
   }, [active, editor]);
 
-  useReview(editor, settings, {
+  const review = useReview(editor, settings, {
     key: () => session.current?.path ?? untitledKey,
     title: () => editor?.blocks()[0]?.markdown.replace(/^#+\s*/, "").slice(0, 80) ?? "",
     folder: () => settings.library.folder,
@@ -259,6 +262,7 @@ export function DocumentTab(props: TabProps) {
       },
       showError: setError,
       focus: () => surface.current?.focus(),
+      review,
     }),
     [],
   );

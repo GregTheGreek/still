@@ -672,7 +672,7 @@ The loop works like this:
 
 Each question's notes are saved as soon as its researcher ends, so a cancelled or failed run keeps what it found.
 
-**Where the dossier appears.** A research panel slides in from the right, in place of the margin while it is open. It shows the questions, each question's state while it runs, and the notes as they arrive. Each note links its sources and offers **Copy with citation** and **Insert citation**. Insert goes through a proposal (section 12) like any other change to the text. Dossiers are saved in the app data folder as `research/<id>.json`, listed under AI › Past Research, and never written into the library. **Save as document** is the one exception: on request, it writes the dossier into the library as a Markdown file, which is an explicit action by the writer.
+**Where the dossier appears.** A research panel slides in from the right, in place of the margin while it is open. It shows the questions, each question's state while it runs, and the notes as they arrive. Each note links its sources and offers **Copy with citation** and **Insert citation**. Insert goes through a proposal (section 12) like any other change to the text. Dossiers are saved in the app data folder as `research/<id>.json`, listed under AI › Past Research and, the latest three, in a Research section at the foot of the library sidebar, and never written into the library. **Save as document** is the one exception: on request, it writes the dossier into the library as a Markdown file, which is an explicit action by the writer.
 
 **Commands and events.**
 

@@ -8,6 +8,7 @@ import {
   files,
   library,
   type DocumentEntry,
+  type Dossier,
   type FolderEntry,
   type SearchEvent,
 } from "../platform/commands";
@@ -30,6 +31,14 @@ export interface SidebarProps {
   onError(message: string): void;
   /** True while the search field has focus or a move, new folder or menu is open. */
   onBusyChange?(busy: boolean): void;
+  /** The latest research runs, while research is on. */
+  research: {
+    runs: Dossier[];
+    /** Opens a run in the research panel. */
+    onOpen(id: string): void;
+    /** Shows all runs, or asks a new question. */
+    onAction(action: "ai-past-research" | "ai-research"): void;
+  } | null;
 }
 
 function allFolders(root: FolderEntry): FolderEntry[] {
@@ -250,6 +259,52 @@ export function Sidebar(props: SidebarProps) {
           renderBody(tree, 0)
         ) : null}
       </div>
+
+      {props.research && (
+        <section aria-label="Research" className="shrink-0 border-t border-ink/10 px-2 pt-2 pb-3">
+          <div className="flex items-center justify-between px-2 pb-1">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Research</h2>
+            {props.research.runs.length > 0 && (
+              <button
+                type="button"
+                className="text-[12px] text-ink-faint hover:text-ink"
+                onClick={() => props.research?.onAction("ai-past-research")}
+              >
+                All…
+              </button>
+            )}
+          </div>
+          <ul>
+            {props.research.runs.map((d) => (
+              <li key={d.id}>
+                <button
+                  type="button"
+                  onClick={() => props.research?.onOpen(d.id)}
+                  className="block w-full rounded-md px-2 py-1 text-left hover:bg-ink/5"
+                >
+                  <span className="block truncate text-ink">{d.question}</span>
+                  <span className="block truncate text-[11px] text-ink-faint">
+                    {d.phase === "planning" || d.phase === "researching"
+                      ? "Researching…"
+                      : `${new Date(d.created).toLocaleDateString()} · ${d.notes.length} ${d.notes.length === 1 ? "note" : "notes"}`}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {props.research.runs.length === 0 && (
+              <li>
+                <button
+                  type="button"
+                  onClick={() => props.research?.onAction("ai-research")}
+                  className="block w-full rounded-md px-2 py-1 text-left text-ink-faint hover:bg-ink/5 hover:text-ink"
+                >
+                  Ask a question… ⌘⇧E
+                </button>
+              </li>
+            )}
+          </ul>
+        </section>
+      )}
 
       {menu && (
         <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)}>

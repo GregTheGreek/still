@@ -8,11 +8,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
+  aiSettings,
   errorMessage,
   files,
   library,
   settings as settingsApi,
   windows,
+  type Dossier,
   type Settings,
   type SyntaxPart,
   type TabDoc,
@@ -45,6 +47,8 @@ const LEFT_ZONE = 12;
 /** …for this long, so crossing the edge on the way elsewhere doesn't open it. */
 const LEFT_DWELL_MS = 150;
 const SIDEBAR_WIDTH = 256;
+/** How many research runs the library lists. */
+const RECENT_RUNS = 3;
 const UNTITLED: TabDoc = { path: null, caret: 0, autoName: true };
 
 function titleOf(path: string | null): string {
@@ -87,6 +91,23 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     hold: sidebarBusy,
   });
   const sidebarShown = pinned || peek;
+
+  // The library's Research section: the latest runs, fetched while it shows
+  // and again when a run starts or ends.
+  const ai = aiSettings(settings.ai);
+  const researchOn = ai.enabled && ai.research.enabled;
+  const [runs, setRuns] = useState<Dossier[]>([]);
+  useEffect(() => {
+    const research = sidebarShown && researchOn ? active()?.review()?.research : null;
+    if (!research) return;
+    const load = () =>
+      void research
+        .list()
+        .then((d) => setRuns([...d].sort((a, b) => b.created.localeCompare(a.created)).slice(0, RECENT_RUNS)))
+        .catch(() => {});
+    load();
+    return research.onChange(load);
+  }, [sidebarShown, researchOn, activeId]);
 
   useEffect(() => {
     void windows.setChrome(barShown).catch(() => {});
@@ -418,6 +439,15 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           request={request}
           onError={(m) => active()?.showError(m)}
           onBusyChange={setSidebarBusy}
+          research={
+            researchOn
+              ? {
+                  runs,
+                  onOpen: (id) => active()?.review()?.research.open(id),
+                  onAction: (action) => active()?.review()?.action(action),
+                }
+              : null
+          }
         />
       </div>
       {tabs.map((t) => (
