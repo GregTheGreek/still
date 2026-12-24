@@ -267,6 +267,20 @@ describe("writing modes", () => {
     expect(editor.view.dom.hasAttribute("data-focus")).toBe(false);
   });
 
+  it("focus mode lights a new sentence from its first letter, before macOS capitalises it", () => {
+    open("");
+    editor.setModes({ focus: true, focusUnit: "sentence" });
+    const lit = () => [...editor.view.dom.querySelectorAll(".focus-current")].map((el) => el.textContent);
+    type("The first one ends here. ");
+    expect(lit()).toEqual(["The first one ends here."]);
+    type("n");
+    expect(lit()).toEqual(["n"]);
+    type("ext one? “Quoted.” s");
+    expect(lit()).toEqual(["s"]);
+    type("ee e.g. this, i.e. that");
+    expect(lit()).toEqual(["see e.g. this, i.e. that"]);
+  });
+
   it("heading markers show each heading's level", () => {
     open("# One\n\nText\n\n### Three\n");
     const marks = [...editor.view.dom.querySelectorAll(".heading-marker")].map((el) => el.textContent);
