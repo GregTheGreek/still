@@ -71,7 +71,7 @@ function Section({ title, children, note }: { title: string; note?: string; chil
 
 function Toggle({ label, help, checked, disabled, onChange }: { label: string; help?: string; checked: boolean; disabled?: boolean; onChange: (on: boolean) => void }) {
   return (
-    <label className="flex items-start justify-between gap-4">
+    <label className="flex max-w-md items-start justify-between gap-4">
       <span className={disabled ? "opacity-50" : ""}>
         <span className="block text-[13px]">{label}</span>
         {help && <span className="block text-[12px] text-ink-faint">{help}</span>}
@@ -85,7 +85,7 @@ function NumberField({ label, value, min, step, onChange }: { label: string; val
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
   return (
-    <label className="flex items-center justify-between gap-4 text-[13px]">
+    <label className="flex max-w-md items-center justify-between gap-4 text-[13px]">
       <span>{label}</span>
       <input
         type="number"
