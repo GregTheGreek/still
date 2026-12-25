@@ -22,4 +22,4 @@ git fetch -q origin main
 [[ $(git rev-parse HEAD) == "$(git rev-parse origin/main)" ]] || die "HEAD is not origin/main: release what main holds"
 git -c tag.gpgsign=false tag -a "$tag" -m "Still ${tag#v}"
 git push origin "$tag"
-echo "pushed $tag. Build it on a Mac with release/build-release.sh $tag, then Greg signs and publishes it with release/sign-release.sh $tag"
+echo "pushed $tag. Build it with release/build-release.sh $tag on a Mac with Apple silicon and again on x86_64 Linux, then Greg signs and publishes it with release/sign-release.sh $tag"
