@@ -1,0 +1,41 @@
+name: Linux release
+
+# Builds the Linux files of a tagged release on Greg's own runner and adds them
+# to the release's draft, through release/build-release.sh. It starts only by
+# hand (Actions › Linux release › Run workflow, or `gh workflow run`), never
+# on a tag, and it signs nothing: Greg signs and publishes the draft on his
+# Mac with release/sign-release.sh, as for the Mac files.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, such as v0.2.3"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: gregthegreek-still
+    permissions:
+      contents: write # to create the draft release or add files to it
+    steps:
+      - name: Check the tag's name
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::A release tag is v plus the version, such as v0.2.3, not \"$TAG\""; exit 1; }
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Build and add to the draft
+        env:
+          TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: release/build-release.sh "$TAG"
