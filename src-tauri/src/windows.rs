@@ -287,7 +287,9 @@ pub fn forget(app: &AppHandle, label: &str) {
 }
 
 /// Quits after every document window has saved, or after three seconds.
-pub fn request_quit(app: &AppHandle) {
+/// With `restart`, Still then starts again, as after installing an update,
+/// and reopens the windows and tabs saved here.
+pub fn request_quit(app: &AppHandle, restart: bool) {
     let state = app.state::<AppState>();
     if state.quitting.swap(true, Ordering::SeqCst) {
         return;
@@ -312,6 +314,9 @@ pub fn request_quit(app: &AppHandle) {
         }
         // Windows are still open here, so their frames are saved too.
         persist(&app);
+        if restart {
+            app.restart();
+        }
         app.exit(0);
     });
 }

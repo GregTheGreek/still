@@ -56,8 +56,9 @@ pub async fn check(app: &AppHandle) -> CmdResult<Option<UpdateInfo>> {
     Ok(info)
 }
 
-/// Downloads and installs the update found by the last check. It takes
-/// effect the next time Still starts.
+/// Downloads and installs the update found by the last check, then restarts
+/// Still into it the way quitting does: every window saves first, and the
+/// windows and tabs reopen.
 pub async fn install(app: &AppHandle) -> CmdResult<()> {
     let update = app
         .state::<AppState>()
@@ -69,7 +70,9 @@ pub async fn install(app: &AppHandle) -> CmdResult<()> {
     update
         .download_and_install(|_, _| {}, || {})
         .await
-        .map_err(|e| CommandError::Io(e.to_string()))
+        .map_err(|e| CommandError::Io(e.to_string()))?;
+    crate::windows::request_quit(app, true);
+    Ok(())
 }
 
 fn now_secs() -> u64 {

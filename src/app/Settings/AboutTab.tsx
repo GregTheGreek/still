@@ -9,7 +9,6 @@ type Check =
   | { state: "current" }
   | { state: "found"; info: UpdateInfo }
   | { state: "installing" }
-  | { state: "installed" }
   | { state: "failed"; message: string };
 
 export function AboutTab({ settings, update, version }: TabProps) {
@@ -33,8 +32,8 @@ export function AboutTab({ settings, update, version }: TabProps) {
   const install = async () => {
     setCheck({ state: "installing" });
     try {
+      // Still saves every page and restarts once the update is in.
       await api.installUpdate();
-      setCheck({ state: "installed" });
     } catch (e) {
       setCheck({ state: "failed", message: errorMessage(e) });
     }
@@ -58,8 +57,9 @@ export function AboutTab({ settings, update, version }: TabProps) {
           </Button>
           {check.state === "checking" && <span className="text-ink-faint">Checking…</span>}
           {check.state === "current" && <span className="text-ink-faint">You have the latest version.</span>}
-          {check.state === "installing" && <span className="text-ink-faint">Installing…</span>}
-          {check.state === "installed" && <span>Installed. It takes effect the next time Still opens.</span>}
+          {check.state === "installing" && (
+            <span className="text-ink-faint">Installing… Still saves your pages and restarts when it's done.</span>
+          )}
           {check.state === "failed" && <span className="text-ink-faint">{check.message}</span>}
         </div>
         {check.state === "found" && (
@@ -67,7 +67,7 @@ export function AboutTab({ settings, update, version }: TabProps) {
             <p>Still {check.info.version} is available.</p>
             {check.info.notes && <p className="mt-1 whitespace-pre-wrap text-ink/70">{check.info.notes}</p>}
             <div className="mt-2">
-              <Button onClick={() => void install()}>Install on Next Launch</Button>
+              <Button onClick={() => void install()}>Install and Restart</Button>
             </div>
           </div>
         )}

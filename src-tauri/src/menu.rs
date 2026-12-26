@@ -467,7 +467,7 @@ pub fn handle(app: &AppHandle, event: MenuEvent) {
         "about" => windows::open_settings(app, Some("about")),
         "settings" => windows::open_settings(app, None),
         "quit" => {
-            windows::request_quit(app);
+            windows::request_quit(app, false);
             Ok(())
         }
         "new-window" => new_window(app),

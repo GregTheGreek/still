@@ -203,7 +203,7 @@ export const settings = {
   set: (patch: SettingsPatch) => invoke<Settings>("set_settings", { patch }),
   /** Null when Still is up to date. */
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
-  /** Installs the update the last check found; it takes effect on the next launch. */
+  /** Installs the update the last check found, then restarts Still into it after every window saves. */
   installUpdate: () => invoke<void>("install_update"),
 };
 

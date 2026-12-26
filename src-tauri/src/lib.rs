@@ -150,7 +150,7 @@ pub fn run() {
             {
                 api.prevent_exit();
                 if open {
-                    windows::request_quit(app);
+                    windows::request_quit(app, false);
                 }
             }
         }
