@@ -286,6 +286,11 @@ pub fn forget(app: &AppHandle, label: &str) {
     }
 }
 
+/// Present only between a restart for an update and the launch after it.
+pub fn restarted_file(state: &AppState) -> std::path::PathBuf {
+    state.data_dir.join("restarted")
+}
+
 /// Quits after every document window has saved, or after three seconds.
 /// With `restart`, Still then starts again, as after installing an update,
 /// and reopens the windows and tabs saved here.
@@ -315,6 +320,9 @@ pub fn request_quit(app: &AppHandle, restart: bool) {
         // Windows are still open here, so their frames are saved too.
         persist(&app);
         if restart {
+            // A relaunched app doesn't come to the front by itself; this tells
+            // the next launch to bring its windows forward (lib.rs `setup`).
+            let _ = fs::write(restarted_file(&app.state::<AppState>()), b"");
             app.restart();
         }
         app.exit(0);

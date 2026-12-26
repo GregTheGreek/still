@@ -230,6 +230,14 @@ fn setup(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         if restored == 0 && !dropped {
             windows::open_window(app, WindowDoc::with_path(None, None))?;
         }
+        // After restarting into an update, come to the front as the app the
+        // writer was using.
+        if fs::remove_file(windows::restarted_file(&state)).is_ok() {
+            let last = state.windows.lock().unwrap().keys().next_back().cloned();
+            if let Some(w) = last.and_then(|l| app.get_webview_window(&l)) {
+                let _ = w.set_focus();
+            }
+        }
     }
     // The first menu was built before settings loaded; show the AI menu if on.
     menu::refresh(app)?;
