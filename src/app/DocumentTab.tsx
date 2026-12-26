@@ -19,7 +19,7 @@ import { DocumentSession, type DocState } from "./document";
 import { FindBar, type FindAction, type FindRequest } from "./FindBar";
 import { FormatBar } from "./FormatBar";
 import { Outline } from "./Outline";
-import { StatusLine, count, type Counts } from "./StatusLine";
+import { PageAiSwitch, StatusLine, count, type Counts } from "./StatusLine";
 import { createEditor, readingEaseLabel, type Editor, type OutlineItem } from "../editor/editor-handle";
 import type { Modes } from "../editor/modes";
 import type { ReviewSession } from "../review";
@@ -182,12 +182,17 @@ export function DocumentTab(props: TabProps) {
     if (active && editor && !editor.view.isDestroyed) editor.focus();
   }, [active, editor]);
 
-  const review = useReview(editor, settings, {
-    key: () => session.current?.path ?? untitledKey,
-    title: () => editor?.blocks()[0]?.markdown.replace(/^#+\s*/, "").slice(0, 80) ?? "",
-    folder: () => settings.library.folder,
-    active: () => latest.current.active,
-  });
+  const { session: review, page } = useReview(
+    editor,
+    settings,
+    {
+      key: doc.path ?? untitledKey,
+      title: () => editor?.blocks()[0]?.markdown.replace(/^#+\s*/, "").slice(0, 80) ?? "",
+      folder: () => settings.library.folder,
+      active: () => latest.current.active,
+    },
+    setError,
+  );
 
   // Changes made on disk, and renames and moves made through Still.
   useEffect(() => {
@@ -331,6 +336,7 @@ export function DocumentTab(props: TabProps) {
           readability={counts.readability === undefined ? undefined : `Readability ${counts.readability}, ${readingEaseLabel(counts.readability)}`}
         />
       </FormatBar>
+      <PageAiSwitch ai={page} hidden={props.typing} />
     </main>
   );
 }

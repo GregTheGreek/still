@@ -57,11 +57,17 @@ pub fn create_document(
         .into_owned())
 }
 
-/// Moves the feedback file, repoints windows and tells every window.
+/// Moves the feedback file and the page's AI setting, repoints windows and tells every window.
 fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) {
     if let Some(to) = to {
         if let Err(e) = files::move_feedback(&state.feedback_dir(), from, to) {
             eprintln!("Still: couldn't move feedback: {e}");
+        }
+        if let Err(e) = state
+            .ai_off
+            .moved(&from.to_string_lossy(), &to.to_string_lossy())
+        {
+            eprintln!("Still: couldn't move the page's AI setting: {e}");
         }
     }
     for label in state.repoint_windows(from, to) {

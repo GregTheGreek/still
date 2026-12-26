@@ -3,6 +3,7 @@ mod error;
 mod files;
 mod library;
 mod menu;
+mod pages;
 mod settings;
 #[cfg(target_os = "linux")]
 mod single_instance;
@@ -91,6 +92,8 @@ pub fn run() {
             commands::links::open_url,
             // AI (group C).
             commands::ai::ai_submit,
+            commands::ai::ai_page,
+            commands::ai::ai_set_page,
             commands::ai::ai_cancel,
             commands::ai::ai_feedback,
             commands::ai::ai_adopt_feedback,

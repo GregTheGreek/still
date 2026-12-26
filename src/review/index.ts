@@ -393,7 +393,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
         const { selection } = selectionBlocks();
         research({ asking: null, dossier: null, past: null });
         commands
-          .researchStart(question, { ...contextAt(index), selection })
+          .researchStart(opts.doc(), question, { ...contextAt(index), selection })
           .then(async (id) => {
             const saved = await commands.researchGet(id);
             research({ dossier: dossiers.get(id) ?? saved });

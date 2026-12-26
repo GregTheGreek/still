@@ -221,7 +221,7 @@ export function fakeBackend(): AiBackend {
       memories = [...memories, info];
       return info;
     },
-    researchStart: async (q) => research(q),
+    researchStart: async (_doc, q) => research(q),
     researchCancel: async (id) => {
       const d = dossiers.get(id);
       if (d && d.phase !== "done") {

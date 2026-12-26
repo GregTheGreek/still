@@ -242,9 +242,51 @@ fn memory_store(state: &AppState) -> MemoryStore {
 
 // Review --------------------------------------------------------------------------
 
+/// Refuses AI work for a page the writer turned AI off for, so nothing from
+/// it reaches a provider whatever the window asks.
+fn page_on(state: &AppState, doc: &str) -> CmdResult<()> {
+    if state.ai_off.is_on(doc) {
+        Ok(())
+    } else {
+        Err(invalid("AI is off for this page."))
+    }
+}
+
+/// Whether AI is on for one page: true unless the writer turned it off there.
 #[tauri::command]
-pub fn ai_submit(slot: State<'_, AiState>, request: ReviewRequest) {
-    let _ = with_ai(&slot, |ai| ai.submit(request));
+pub fn ai_page(state: State<'_, AppState>, doc: String) -> bool {
+    state.ai_off.is_on(&doc)
+}
+
+#[derive(Clone, Serialize)]
+pub struct PageAi {
+    doc: String,
+    on: bool,
+}
+
+/// Turns AI on or off for one page. Turning it off drops the page's queued
+/// and running reviews; every window showing the page hears `ai-page`.
+#[tauri::command]
+pub fn ai_set_page(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    slot: State<'_, AiState>,
+    doc: String,
+    on: bool,
+) -> CmdResult<()> {
+    state.ai_off.set(&doc, on)?;
+    if !on {
+        let _ = with_ai(&slot, |ai| ai.cancel_document(&doc));
+    }
+    let _ = app.emit("ai-page", PageAi { doc, on });
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ai_submit(state: State<'_, AppState>, slot: State<'_, AiState>, request: ReviewRequest) {
+    if page_on(&state, &request.doc).is_ok() {
+        let _ = with_ai(&slot, |ai| ai.submit(request));
+    }
 }
 
 #[tauri::command]
@@ -258,9 +300,16 @@ pub fn ai_feedback(slot: State<'_, AiState>, doc: String) -> Vec<Feedback> {
 }
 
 /// An untitled window's first save: its feedback moves from `from`
-/// ("untitled:<label>:<tab id>") to the document's path. Nothing to do while AI is off.
+/// ("untitled:<label>:<tab id>") to the document's path, and so does the
+/// page's AI setting. Feedback has nothing to move while AI is off.
 #[tauri::command]
-pub fn ai_adopt_feedback(slot: State<'_, AiState>, from: String, to: String) -> CmdResult<()> {
+pub fn ai_adopt_feedback(
+    state: State<'_, AppState>,
+    slot: State<'_, AiState>,
+    from: String,
+    to: String,
+) -> CmdResult<()> {
+    state.ai_off.moved(&from, &to)?;
     match with_ai(&slot, |ai| ai.adopt_feedback(&from, &to)) {
         Ok(result) => result.map_err(invalid),
         Err(_) => Ok(()),
@@ -278,7 +327,12 @@ pub fn ai_decide(
 }
 
 #[tauri::command]
-pub fn ai_propose(slot: State<'_, AiState>, request: ProposalRequest) -> CmdResult<()> {
+pub fn ai_propose(
+    state: State<'_, AppState>,
+    slot: State<'_, AiState>,
+    request: ProposalRequest,
+) -> CmdResult<()> {
+    page_on(&state, &request.doc)?;
     with_ai(&slot, |ai| ai.propose(request))
 }
 
@@ -593,10 +647,14 @@ pub fn ai_memory_add(state: State<'_, AppState>, memory: NewMemory) -> CmdResult
 
 #[tauri::command]
 pub fn ai_research_start(
+    state: State<'_, AppState>,
     slot: State<'_, AiState>,
+    doc: String,
     question: String,
     context: ResearchContext,
 ) -> CmdResult<String> {
+    // The question and context come from the page it was asked on.
+    page_on(&state, &doc)?;
     with_ai(&slot, |ai| ai.research_start(question, context))?.map_err(invalid)
 }
 

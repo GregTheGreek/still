@@ -326,6 +326,7 @@ Everything is under `~/Library/Application Support/<bundle id>/`:
 | `settings.json` | All settings (section 6). Written atomically. |
 | `windows.json` | Open windows with their tabs, frames and caret positions, restored on launch. |
 | `feedback/<hash>.json` | Margin feedback for one document, keyed by an FNV-1a 64-bit hash of its path (section 9). |
+| `ai-off.json` | The paths of pages the writer turned AI off for (section 7). |
 | `memory/` | Writing memory as Markdown files (section 11). |
 | `preferences/events.jsonl` | Accept and dismiss decisions, without document text (section 11). |
 | `cache/reviews.json`, `cache/web/` | Results of past reviews and fetched pages, so unchanged text is never sent twice. |
@@ -435,6 +436,7 @@ Events from Rust: `document-changed-on-disk`, `document-moved`, `library-changed
 ### Principles in code
 
 - **Off until asked for.** With `ai.enabled` false, the frontend loads none of `src/review/` (it is a lazy-loaded chunk), Rust never starts the AI thread, and no network request is made except a sign-in or Test connection the writer starts in Settings › AI. The editor is the whole app.
+- **Every page has its own switch.** While AI is on, the window's bottom-right corner, beside the review status dot, shows a faint **AI on** (a small filled dot) or **AI off** (a hollow one), hidden while the writer types like the status line; it stays put when the formatting bar lifts the status line. Clicking it turns AI off or back on for that page alone, in every window showing it. A page with AI off loads no review layer, shows no cards and starts no review, edit or research, as if AI were off in Settings; Rust also refuses `ai_submit`, `ai_propose` and `ai_research_start` for it and drops its queued work when it is turned off. With AI off in Settings, no page uses AI and the corner shows nothing. The list of pages with AI off is `ai-off.json` in Still's data folder, not front matter, so the Markdown stays plain. It follows renames, moves (of the page or a folder holding it), the library's move and an untitled page's first save; a page sent to the Trash keeps its entry. A rename made outside Still loses it, since an off page has no feedback quotes to recognize it by, and AI is on again for the renamed file.
 - **Every feature has its own switch.** Each reviewer, ambient review, research, memory and learning from decisions can be turned on or off separately, and each needs a provider to be on.
 - **The document changes only on Accept.** No AI code path calls anything that writes the document except `EditorHandle.replaceBlocks`, and only the Accept handler of a proposal calls that (section 12).
 - **Silence is a valid answer.** Every reviewer can return no comments, and most of the time should.
@@ -506,6 +508,7 @@ pub trait ReviewModel: Send + Sync {
 
 | Command | Does |
 |---|---|
+| `ai_page(doc)`, `ai_set_page(doc, on)` | Whether AI is on for one page, and turning it off or on there; the change goes to every window as the `ai-page` event. |
 | `ai_submit(request)` | Queue a review of one block (from the ambient trigger or "Review this"). |
 | `ai_cancel(doc)` | Drop queued and running work for a document, for example when its window closes. |
 | `ai_feedback(doc)` | Saved feedback for a document, on open. |
@@ -517,7 +520,7 @@ pub trait ReviewModel: Send + Sync {
 | `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)`, `ai_sign_in_cancel(kind)` | Subscription sign-in. `start` opens the browser and returns `{type:"browser", url, paste}` for Claude or `{type:"deviceCode", verificationUrl, userCode}` for ChatGPT. `finish` with an empty code waits for the browser (Claude's loopback redirect, or ChatGPT's approval) for up to 15 minutes, as long as Claude's login lasts, and Claude's page in the browser says "Connected" only once the tokens are in the Keychain; with a code it completes a pasted Claude code. Sign-in and `ai_test_provider` work while AI is off; Settings tests a new sign-in right away. Removing a subscription provider signs out. |
 | `ai_set_search_key(service, key)` | Store or remove a web search service's key in the Keychain or keyring. |
 | `ai_memory_list()`, `ai_memory_open(id)`, `ai_memory_delete(id)`, `ai_memory_add(memory)` | Memory management. |
-| `ai_research_start(question, context)`, `ai_research_cancel(id)`, `ai_research_list()`, `ai_research_get(id)`, `ai_research_save(id, folder)` | Research (section 10). |
+| `ai_research_start(doc, question, context)`, `ai_research_cancel(id)`, `ai_research_list()`, `ai_research_get(id)`, `ai_research_save(id, folder)` | Research (section 10). |
 
 A `DocKey` is the document's absolute path, or `untitled:<window label>:<tab id>` before its first save; feedback for an untitled document is kept in memory only.
 

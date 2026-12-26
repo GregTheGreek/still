@@ -208,7 +208,10 @@ fn move_library(app: &AppHandle, new: &Path) -> CmdResult<Value> {
         "library": { "folder": new.to_string_lossy() }
     }))?;
 
-    // Feedback files and windows follow their documents.
+    // Feedback files, pages' AI settings and windows follow their documents.
+    let _ = state
+        .ai_off
+        .moved(&old.to_string_lossy(), &new.to_string_lossy());
     let feedback_dir = state.feedback_dir();
     if let Ok(entries) = fs::read_dir(&feedback_dir) {
         for entry in entries.flatten() {

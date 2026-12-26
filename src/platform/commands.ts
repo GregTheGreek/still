@@ -501,8 +501,19 @@ export interface Threshold {
   current: number;
 }
 
-/** After an untitled window's first save, moves its feedback to the new path. */
+/** After an untitled window's first save, moves its feedback and its AI setting to the new path. */
 export const adoptFeedback = (from: DocKey, to: string) => invoke<void>("ai_adopt_feedback", { from, to });
+
+/** AI for one page: on unless the writer turned it off there (section 7). */
+export const pageAi = {
+  get: (doc: DocKey) => invoke<boolean>("ai_page", { doc }),
+  set: (doc: DocKey, on: boolean) => invoke<void>("ai_set_page", { doc, on }),
+};
+
+/** A page's AI was turned on or off, in this window or another. */
+export function onPageAi(cb: (doc: DocKey, on: boolean) => void): Promise<UnlistenFn> {
+  return listen<{ doc: DocKey; on: boolean }>("ai-page", (e) => cb(e.payload.doc, e.payload.on));
+}
 
 export const ai = {
   submit: (request: ReviewRequest) => invoke<void>("ai_submit", { request }),
@@ -538,8 +549,9 @@ export const ai = {
   memoryAdd: (memory: { kind: MemoryKind; scope: string; text: string; source: MemoryInfo["source"] }) =>
     invoke<MemoryInfo>("ai_memory_add", { memory }),
 
-  researchStart: (question: string, context: ReviewContext & { selection: string | null }) =>
-    invoke<string>("ai_research_start", { question, context }),
+  /** `doc` is the page the question is asked on; Rust refuses it while AI is off there. */
+  researchStart: (doc: DocKey, question: string, context: ReviewContext & { selection: string | null }) =>
+    invoke<string>("ai_research_start", { doc, question, context }),
   researchCancel: (id: string) => invoke<void>("ai_research_cancel", { id }),
   researchList: () => invoke<Dossier[]>("ai_research_list"),
   researchGet: (id: string) => invoke<Dossier>("ai_research_get", { id }),

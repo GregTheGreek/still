@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use serde::{Deserialize, Serialize};
 
 use crate::error::CmdResult;
+use crate::pages::AiOffPages;
 use crate::settings::Settings;
 
 /// A window's frame in logical points.
@@ -121,12 +122,15 @@ pub struct AppState {
     pub quit_pending: Mutex<HashSet<String>>,
     pub update_loop_running: AtomicBool,
     pub pending_update: Mutex<Option<tauri_plugin_updater::Update>>,
+    /// Pages with AI turned off.
+    pub ai_off: AiOffPages,
 }
 
 impl AppState {
     pub fn new(settings: Settings, data_dir: PathBuf) -> Self {
         AppState {
             settings,
+            ai_off: AiOffPages::load(&data_dir),
             data_dir,
             windows: Mutex::new(BTreeMap::new()),
             last_focused: Mutex::new(None),
