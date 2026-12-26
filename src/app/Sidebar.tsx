@@ -1,7 +1,8 @@
 // The library sidebar (ARCHITECTURE.md sections 2 and 5): folders as a tree,
 // documents newest first, search over names then contents, and new,
-// renamed and trashed folders, and pages moved by Move To… or by dragging
-// them onto a folder, all inside the library.
+// renamed and trashed folders (asking first when one holds pages), and
+// pages and folders moved by dragging them onto a folder, or pages by
+// Move To…, all inside the library.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -61,15 +62,21 @@ function parentOf(path: string): string {
   return path.slice(0, path.lastIndexOf("/"));
 }
 
-/** Pixels the pointer moves before pressing on a page becomes a drag. */
+/** Every page in a folder and the folders inside it. */
+function pageCount(f: FolderEntry): number {
+  return f.documents.length + f.folders.reduce((n, c) => n + pageCount(c), 0);
+}
+
+/** Pixels the pointer moves before pressing on a page or folder becomes a drag. */
 const DRAG_SLOP = 5;
 
 interface Drag {
   path: string;
   title: string;
+  folder: boolean;
   x: number;
   y: number;
-  /** The folder under the pointer, when it isn't the page's own. */
+  /** The folder under the pointer, when the page or folder can go there. */
   target: string | null;
 }
 
@@ -84,12 +91,13 @@ export function Sidebar(props: SidebarProps) {
   const [newFolderIn, setNewFolderIn] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
-  const pressed = useRef<{ path: string; title: string; x: number; y: number } | null>(null);
+  const pressed = useRef<{ path: string; title: string; folder: boolean; x: number; y: number } | null>(null);
+  const [confirmTrash, setConfirmTrash] = useState<{ path: string; name: string; pages: number } | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const skipClick = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const [searchFocused, setSearchFocused] = useState(false);
-  const busy = searchFocused || !!menu || !!moving || !!newFolderIn || !!renaming || !!drag;
+  const busy = searchFocused || !!menu || !!moving || !!newFolderIn || !!renaming || !!drag || !!confirmTrash;
   useEffect(() => props.onBusyChange?.(busy), [busy]);
 
   const refresh = () =>
@@ -155,8 +163,9 @@ export function Sidebar(props: SidebarProps) {
     }
   };
 
-  // Dragging a page: pressing on it and moving a few pixels starts the drag;
-  // letting go over a folder, or over a page inside one, moves it there.
+  // Dragging a page or folder: pressing on it and moving a few pixels starts
+  // the drag; letting go over a folder, or over a page inside one, moves it
+  // there. A folder can't go into itself or a folder inside it.
   useEffect(() => {
     const move = (e: PointerEvent) => {
       const p = pressed.current;
@@ -164,12 +173,17 @@ export function Sidebar(props: SidebarProps) {
       if (!dragRef.current && Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_SLOP) return;
       const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-folder]");
       const folder = over?.dataset.folder ?? null;
+      const allowed =
+        !!folder &&
+        folder !== parentOf(p.path) &&
+        !(p.folder && (folder === p.path || folder.startsWith(`${p.path}/`)));
       dragRef.current = {
         path: p.path,
         title: p.title,
+        folder: p.folder,
         x: e.clientX,
         y: e.clientY,
-        target: folder && folder !== parentOf(p.path) ? folder : null,
+        target: allowed ? folder : null,
       };
       setDrag(dragRef.current);
     };
@@ -180,7 +194,10 @@ export function Sidebar(props: SidebarProps) {
       if (!d) return;
       skipClick.current = true;
       setDrag(null);
-      if (d.target) void act(() => files.move(d.path, d.target!));
+      if (!d.target) return;
+      const into = d.target;
+      if (!d.folder) return void act(() => files.move(d.path, into));
+      void act(async () => follow(d.path, await library.moveFolder(d.path, into)));
     };
     const cancel = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || !dragRef.current) return;
@@ -202,13 +219,20 @@ export function Sidebar(props: SidebarProps) {
   const renameFolder = (f: FolderEntry, name: string | null) => {
     setRenaming(null);
     if (!name || name === f.name) return;
-    void act(async () => {
-      const to = await library.renameFolder(f.path, name);
-      // Keep the folder, and the folders inside it, collapsed or open as they were.
-      setCollapsed(
-        (c) => new Set([...c].map((p) => (p === f.path || p.startsWith(`${f.path}/`) ? to + p.slice(f.path.length) : p))),
-      );
-    });
+    void act(async () => follow(f.path, await library.renameFolder(f.path, name)));
+  };
+
+  /** Keeps a moved or renamed folder, and the folders inside it, collapsed or open as they were. */
+  function follow(from: string, to: string) {
+    setCollapsed((c) => new Set([...c].map((p) => (p === from || p.startsWith(`${from}/`) ? to + p.slice(from.length) : p))));
+  }
+
+  /** Asks first when the folder holds pages; an empty one goes straight to the Trash. */
+  const trashFolder = (path: string) => {
+    const f = folders.find((x) => x.path === path);
+    const pages = f ? pageCount(f) : 0;
+    if (pages === 0) return void act(() => files.trash(path));
+    setConfirmTrash({ path, name: f!.name, pages });
   };
 
   const toggle = (path: string) =>
@@ -227,7 +251,7 @@ export function Sidebar(props: SidebarProps) {
           type="button"
           onPointerDown={(e) => {
             skipClick.current = false;
-            if (e.button === 0) pressed.current = { path: d.path, title: d.title || displayName(d), x: e.clientX, y: e.clientY };
+            if (e.button === 0) pressed.current = { path: d.path, title: d.title || displayName(d), folder: false, x: e.clientX, y: e.clientY };
           }}
           onClick={(e) => {
             if (skipClick.current) return void (skipClick.current = false);
@@ -265,7 +289,12 @@ export function Sidebar(props: SidebarProps) {
         ) : (
         <button
           type="button"
+          onPointerDown={(e) => {
+            skipClick.current = false;
+            if (e.button === 0) pressed.current = { path: f.path, title: f.name, folder: true, x: e.clientX, y: e.clientY };
+          }}
           onClick={() => {
+            if (skipClick.current) return void (skipClick.current = false);
             props.onSelectFolder(f.path);
             if (selected || !open) toggle(f.path);
           }}
@@ -277,8 +306,8 @@ export function Sidebar(props: SidebarProps) {
           aria-current={selected ? "true" : undefined}
           style={{ paddingLeft: 4 + depth * 14 }}
           className={`flex w-full items-center gap-1 rounded-md py-1 pr-2 text-left font-medium ${
-            selected ? "text-ink" : "text-ink/70"
-          } ${target ? "bg-ink/10 ring-1 ring-ink/25" : "hover:bg-ink/5"}`}
+            drag?.path === f.path ? "opacity-40" : ""
+          } ${selected ? "text-ink" : "text-ink/70"} ${target ? "bg-ink/10 ring-1 ring-ink/25" : "hover:bg-ink/5"}`}
         >
           <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden className={`transition-transform ${open ? "rotate-90" : ""}`}>
             <path d="M2 1l4 3-4 3z" fill="currentColor" />
@@ -321,7 +350,7 @@ export function Sidebar(props: SidebarProps) {
   return (
     <nav
       aria-label="Library"
-      className="flex h-full w-64 shrink-0 flex-col border-r border-ink/10 bg-paper font-sans text-[13px]"
+      className="flex h-full w-64 shrink-0 select-none flex-col border-r border-ink/10 bg-paper font-sans text-[13px]"
     >
       <div className="h-11 shrink-0" data-tauri-drag-region />
       <div className="px-3 pb-2">
@@ -338,7 +367,7 @@ export function Sidebar(props: SidebarProps) {
           autoCapitalize="off"
           spellCheck={false}
           aria-label="Search library"
-          className="w-full rounded-md bg-ink/5 px-2 py-1 text-ink outline-none placeholder:text-ink-faint focus:ring-1 focus:ring-ink/20"
+          className="w-full select-text rounded-md bg-ink/5 px-2 py-1 text-ink outline-none placeholder:text-ink-faint focus:ring-1 focus:ring-ink/20"
         />
       </div>
       {!query.trim() && tree && (
@@ -476,7 +505,7 @@ export function Sidebar(props: SidebarProps) {
                 Show in {FILE_MANAGER}
               </MenuButton>
               {tree && menu.folder !== tree.path && (
-                <MenuButton onClick={() => void act(() => files.trash(menu.folder))}>Move to Trash</MenuButton>
+                <MenuButton onClick={() => trashFolder(menu.folder)}>Move to Trash…</MenuButton>
               )}
             </>
           )}
@@ -495,6 +524,41 @@ export function Sidebar(props: SidebarProps) {
               Move to {drag.target === tree.path ? "Library" : relative(tree.path, drag.target)}
             </span>
           )}
+        </div>
+      )}
+
+      {confirmTrash && (
+        <div
+          className="border-t border-ink/10 px-3 py-2"
+          role="alertdialog"
+          aria-label="Move folder to Trash"
+          onKeyDown={(e) => e.key === "Escape" && setConfirmTrash(null)}
+        >
+          <p className="pb-2 text-ink">
+            Move “{confirmTrash.name}” and its {confirmTrash.pages} {confirmTrash.pages === 1 ? "page" : "pages"} to the Trash?
+          </p>
+          <p className="pb-2 text-[12px] text-ink-faint">You can put them back from the Trash.</p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="rounded-md px-2 py-1 text-ink-faint hover:bg-ink/5 hover:text-ink"
+              onClick={() => setConfirmTrash(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              autoFocus
+              className="rounded-md bg-ink/10 px-2 py-1 text-ink hover:bg-ink/15"
+              onClick={() => {
+                const p = confirmTrash.path;
+                setConfirmTrash(null);
+                void act(() => files.trash(p));
+              }}
+            >
+              Move to Trash
+            </button>
+          </div>
         </div>
       )}
 
@@ -556,7 +620,7 @@ function NameInput(props: { depth: number; initial: string; label: string; onDon
           if (e.key === "Escape") finish(null);
         }}
         onBlur={() => finish(value)}
-        className="w-full rounded-md bg-ink/5 px-1 py-0.5 text-ink outline-none ring-1 ring-ink/20"
+        className="w-full select-text rounded-md bg-ink/5 px-1 py-0.5 text-ink outline-none ring-1 ring-ink/20"
       />
     </li>
   );

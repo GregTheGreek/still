@@ -156,6 +156,8 @@ export const library = {
   createFolder: (parent: string, name: string) => invoke<string>("create_folder", { parent, name }),
   /** Renames a folder in place; open tabs and feedback follow. Returns the new path. */
   renameFolder: (path: string, name: string) => invoke<string>("rename_folder", { path, name }),
+  /** Moves a folder into `folder`, keeping its name; open tabs and feedback follow. Returns the new path. */
+  moveFolder: (path: string, folder: string) => invoke<string>("move_folder", { path, folder }),
   revealInFinder: (path: string) => invoke<void>("reveal_in_finder", { path }),
   /** Moves the library: copy, verify, then the old folder goes to the Trash. */
   setFolder: (path: string) => invoke<Settings>("set_library_folder", { path }),

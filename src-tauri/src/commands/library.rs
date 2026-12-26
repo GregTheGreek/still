@@ -131,6 +131,30 @@ pub fn rename_folder(
     Ok(to.to_string_lossy().into_owned())
 }
 
+/// Moves a folder into another folder of the library, keeping its name.
+/// Open tabs, each window's folder for new documents, and the feedback and
+/// AI setting of every page inside follow it.
+#[tauri::command]
+pub fn move_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    folder: String,
+) -> CmdResult<String> {
+    let from = state.inside(&path)?;
+    let folder = state.inside(&folder)?;
+    if !from.is_dir() || from == state.library().canonicalize()? || !folder.is_dir() {
+        return Err(CommandError::Invalid(
+            "Only folders inside the library can be moved, and only into a folder.".into(),
+        ));
+    }
+    let to = library::move_folder(&state.feedback_dir(), &from, &folder)?;
+    if to != from {
+        super::files::moved(&app, &state, &from, Some(&to));
+    }
+    Ok(to.to_string_lossy().into_owned())
+}
+
 /// Shows a file or folder in Finder. Linux has no common way to select a
 /// file in the file manager, so it opens the folder that holds the file,
 /// or the folder itself.

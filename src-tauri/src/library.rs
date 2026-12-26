@@ -497,16 +497,49 @@ pub fn rename_folder(feedback_dir: &Path, path: &Path, name: &str) -> CmdResult<
             "There's already a folder called “{name}” here."
         )));
     }
-    let docs = documents(path);
-    fs::rename(path, &to)?;
+    relocate_folder(feedback_dir, path, &to)?;
+    Ok(to)
+}
+
+/// Moves the folder at `path` into `folder`, keeping its name. Refuses to
+/// put a folder inside itself or over a folder of the same name. Returns
+/// the new path, which equals `path` when it is already in `folder`.
+pub fn move_folder(feedback_dir: &Path, path: &Path, folder: &Path) -> CmdResult<PathBuf> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| CommandError::Invalid("That folder can't be moved.".into()))?;
+    let to = folder.join(name);
+    if to == path {
+        return Ok(to);
+    }
+    if folder.starts_with(path) {
+        return Err(CommandError::Invalid(
+            "A folder can't go inside itself.".into(),
+        ));
+    }
+    if to.exists() {
+        return Err(CommandError::Exists(format!(
+            "There's already a folder called “{}” there.",
+            name.to_string_lossy()
+        )));
+    }
+    relocate_folder(feedback_dir, path, &to)?;
+    Ok(to)
+}
+
+/// Renames `from` to `to` on disk and moves the feedback of every document
+/// inside so it follows them.
+fn relocate_folder(feedback_dir: &Path, from: &Path, to: &Path) -> CmdResult<()> {
+    let docs = documents(from);
+    fs::rename(from, to)?;
     for doc in docs {
-        if let Ok(rel) = doc.strip_prefix(path) {
+        if let Ok(rel) = doc.strip_prefix(from) {
             if let Err(e) = crate::files::move_feedback(feedback_dir, &doc, &to.join(rel)) {
                 eprintln!("Still: couldn't move feedback: {e}");
             }
         }
     }
-    Ok(to)
+    Ok(())
 }
 
 /// `path` with its leading `from` replaced by `to`, when `path` is `from`
@@ -722,6 +755,37 @@ mod tests {
         assert_eq!(fs::read_to_string(&moved).unwrap(), "a");
         assert!(lib.join("Notes 2").is_dir());
         assert!(!crate::files::feedback_path(&fb, &deep).exists());
+        assert!(crate::files::feedback_path(&fb, &moved).exists());
+    }
+
+    #[test]
+    fn move_folder_refuses_itself_and_taken_names_and_carries_feedback() {
+        let root = tempdir("movefolder");
+        let fb = root.join("feedback");
+        let lib = root.join("lib");
+        fs::create_dir_all(lib.join("Novel/Chapters")).unwrap();
+        fs::create_dir_all(lib.join("Archive/Chapters")).unwrap();
+        fs::create_dir_all(lib.join("Old")).unwrap();
+        fs::create_dir_all(&fb).unwrap();
+        let page = lib.join("Novel/Chapters/one.md");
+        fs::write(&page, "one").unwrap();
+        let json = serde_json::json!({ "path": page.to_string_lossy(), "notes": [] });
+        fs::write(crate::files::feedback_path(&fb, &page), json.to_string()).unwrap();
+
+        let novel = lib.join("Novel");
+        assert!(move_folder(&fb, &novel, &novel).is_err());
+        assert!(move_folder(&fb, &novel, &lib.join("Novel/Chapters")).is_err());
+        assert!(matches!(
+            move_folder(&fb, &lib.join("Novel/Chapters"), &lib.join("Archive")),
+            Err(CommandError::Exists(_))
+        ));
+        assert_eq!(move_folder(&fb, &novel, &lib).unwrap(), novel);
+
+        let to = move_folder(&fb, &novel, &lib.join("Old")).unwrap();
+        assert_eq!(to, lib.join("Old/Novel"));
+        let moved = lib.join("Old/Novel/Chapters/one.md");
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "one");
+        assert!(!novel.exists());
         assert!(crate::files::feedback_path(&fb, &moved).exists());
     }
 
