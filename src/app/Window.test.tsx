@@ -257,10 +257,12 @@ describe("closing tabs with AI on", () => {
   it("keeps the window working, down to the last tab", async () => {
     disk.set(`${LIB}/Welcome.md`, { text: "Welcome\n", mtime: 1 });
     disk.set(`${LIB}/Page.md`, { text: "Page\n", mtime: 1 });
+    // The review layer loads as its own chunk; load it first so a slow
+    // machine doesn't outlast the wait below, then wait until both tabs have it.
+    await import("../review");
     await openWindow([doc(`${LIB}/Welcome.md`), doc(`${LIB}/Page.md`)], { ...SETTINGS, ai: { enabled: true } } as Settings);
-    // The review layer loads as its own chunk; wait until both tabs have it.
     const reviews = () => calls.filter((c) => c === "ai_feedback").length;
-    for (let i = 0; i < 40 && reviews() < 2; i++) await settle();
+    for (let i = 0; i < 100 && reviews() < 2; i++) await settle();
     expect(reviews()).toBe(2);
 
     await closeTab("Page");
