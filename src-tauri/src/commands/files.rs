@@ -70,13 +70,8 @@ pub fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) 
         {
             eprintln!("Still: couldn't move the page's AI setting: {e}");
         }
-        if let Err(e) = state
-            .practice
-            .moved(&from.to_string_lossy(), &to.to_string_lossy())
-        {
-            eprintln!("Still: couldn't move a practice draft: {e}");
-        }
     }
+    super::practice::moved(app, state, from, to);
     for label in state.repoint_windows(from, to) {
         let title = state
             .windows

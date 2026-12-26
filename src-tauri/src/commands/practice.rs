@@ -18,7 +18,7 @@ use crate::state::AppState;
 const ADAPT_INSTRUCTIONS: &str = include_str!("../practice-adapt.md");
 
 /// Tells every window the active practice changed.
-fn changed(app: &AppHandle, practice: &Option<Practice>) {
+pub fn changed(app: &AppHandle, practice: &Option<Practice>) {
     let _ = app.emit("practice-changed", practice);
 }
 
@@ -26,22 +26,28 @@ fn changed(app: &AppHandle, practice: &Option<Practice>) {
 /// the Trash, is forgotten here, so Start makes a new one.
 #[tauri::command]
 pub fn practice_get(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Option<Practice>> {
-    let gone = state
-        .practice
-        .get()
-        .map(|p| p.drafts.values().any(|d| !Path::new(d).exists()))
-        .unwrap_or(false);
-    if !gone {
-        return Ok(state.practice.get());
+    if state.practice.forget_missing()? {
+        changed(&app, &state.practice.get());
     }
-    let next = state.practice.update(|slot| {
-        if let Some(p) = slot.as_mut() {
-            p.drafts.retain(|_, d| Path::new(d).exists());
-        }
-        Ok(())
-    })?;
-    changed(&app, &next);
-    Ok(next)
+    Ok(state.practice.get())
+}
+
+/// Practice's drafts follow a move or rename through Still, and a draft
+/// trashed alone or with its folder is forgotten; open Practice panels hear
+/// of either.
+pub fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) {
+    let result = match to {
+        Some(to) => state
+            .practice
+            .moved(&from.to_string_lossy(), &to.to_string_lossy())
+            .map_err(CommandError::from),
+        None => state.practice.forget_missing(),
+    };
+    match result {
+        Ok(true) => changed(app, &state.practice.get()),
+        Ok(false) => {}
+        Err(e) => eprintln!("Still: couldn't update practice drafts: {e}"),
+    }
 }
 
 /// Makes `plan` the active plan, or removes the active plan with `None`.

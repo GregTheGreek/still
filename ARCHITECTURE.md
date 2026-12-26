@@ -1187,7 +1187,7 @@ With AI on and an on-demand model chosen, the preview offers a preferences field
 
 ### State and commands
 
-`practice.json` (`src-tauri/src/practice.rs`) holds the one active plan, the current session, completed sessions and each session's draft path. Draft paths follow renames, moves and the library's move as `ai-off.json` does. A draft that is gone, such as one in the Trash, is forgotten when the panel next loads, and Start makes a new one. Removing the plan deletes `practice.json` only; every draft stays. A draft starts as `NN <session title>.md` and, like every library document, is renamed after its first line once the writer types; `practice.json` follows the rename.
+`practice.json` (`src-tauri/src/practice.rs`) holds the one active plan, the current session, completed sessions and each session's draft path. Draft paths follow renames, moves, folder renames and drags, and the library's move, through the same move code as `ai-off.json`. A draft trashed alone or with its folder is forgotten at once, as is one deleted outside Still when the panel next loads; the plan and its progress stay, and Start makes a new draft (and the folder) again. Either change reaches open panels as `practice-changed`. Removing the plan deletes `practice.json` only; every draft stays. A draft starts as `NN <session title>.md` and, like every library document, is renamed after its first line once the writer types; `practice.json` follows the rename.
 
 | Command | Does |
 |---|---|

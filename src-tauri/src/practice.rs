@@ -179,12 +179,11 @@ impl PracticeStore {
     }
 
     /// A document or folder moved through Still: drafts at or under `from`
-    /// follow it. A draft sent to the Trash keeps its entry; Start makes a
-    /// new draft if the file is gone.
-    pub fn moved(&self, from: &str, to: &str) -> std::io::Result<()> {
+    /// follow it. Returns whether any draft moved.
+    pub fn moved(&self, from: &str, to: &str) -> std::io::Result<bool> {
         let mut slot = self.active.lock().unwrap();
         let Some(p) = slot.as_mut() else {
-            return Ok(());
+            return Ok(false);
         };
         let mut changed = false;
         for path in p.drafts.values_mut() {
@@ -197,7 +196,25 @@ impl PracticeStore {
             self.save(&slot)
                 .map_err(|e| std::io::Error::other(e.to_string()))?;
         }
-        Ok(())
+        Ok(changed)
+    }
+
+    /// Forgets drafts whose files are gone, such as drafts sent to the
+    /// Trash alone or with their folder, so Start makes new ones. The
+    /// files themselves are never touched. Returns whether any was gone.
+    pub fn forget_missing(&self) -> CmdResult<bool> {
+        let gone = self
+            .get()
+            .is_some_and(|p| p.drafts.values().any(|d| !Path::new(d).exists()));
+        if gone {
+            self.update(|slot| {
+                if let Some(p) = slot.as_mut() {
+                    p.drafts.retain(|_, d| Path::new(d).exists());
+                }
+                Ok(())
+            })?;
+        }
+        Ok(gone)
     }
 
     fn save(&self, practice: &Option<Practice>) -> CmdResult<()> {
@@ -256,7 +273,9 @@ mod tests {
                 Ok(())
             })
             .unwrap();
-        store.moved("/lib/Practice", "/lib/Old practice").unwrap();
+        assert!(store.moved("/lib/Practice", "/lib/Old practice").unwrap());
+        // A folder whose name only starts the same isn't the drafts' folder.
+        assert!(!store.moved("/lib/Old", "/lib/New").unwrap());
         let again = PracticeStore::load(&dir).get().unwrap();
         assert_eq!(again.plan, plan);
         assert_eq!(again.drafts[&1], "/lib/Old practice/T/01 A.md");
@@ -299,9 +318,19 @@ mod tests {
         fs::remove_file(&second).unwrap();
         assert!(Path::new(&store.start(&library, 2).unwrap().0).exists());
         assert!(store.start(&library, 3).is_err());
+        // Trashing the plan's folder forgets both drafts and keeps the plan.
+        fs::remove_dir_all(library.join("Practice")).unwrap();
+        assert!(store.forget_missing().unwrap());
+        let p = store.get().unwrap();
+        assert!(p.drafts.is_empty());
+        assert_eq!(p.plan.sessions.len(), 2);
+        assert!(!store.forget_missing().unwrap());
+        // Start makes the folder and a new draft again.
+        let (again, _) = store.start(&library, 1).unwrap();
+        fs::write(&again, "Kept.").unwrap();
         // Removing the plan leaves the drafts where they are.
         store.set_plan(None).unwrap();
-        assert!(Path::new(&first).exists());
+        assert!(Path::new(&again).exists());
     }
 
     #[test]

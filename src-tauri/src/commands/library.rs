@@ -258,9 +258,7 @@ fn move_library(app: &AppHandle, new: &Path) -> CmdResult<Value> {
     let _ = state
         .ai_off
         .moved(&old.to_string_lossy(), &new.to_string_lossy());
-    let _ = state
-        .practice
-        .moved(&old.to_string_lossy(), &new.to_string_lossy());
+    super::practice::moved(app, &state, &old, Some(&new));
     let feedback_dir = state.feedback_dir();
     if let Ok(entries) = fs::read_dir(&feedback_dir) {
         for entry in entries.flatten() {
