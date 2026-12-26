@@ -30,6 +30,7 @@ const SETTINGS: Settings = {
 
 let disk: Map<string, { text: string; mtime: number }>;
 let calls: string[];
+let reported: { tabs: TabDoc[]; folder: string } | null;
 let errors: unknown[];
 let root: Root | null;
 let host: HTMLElement;
@@ -37,6 +38,7 @@ let host: HTMLElement;
 beforeEach(() => {
   disk = new Map();
   calls = [];
+  reported = null;
   errors = [];
   let clock = 1;
   mockWindows("doc-1");
@@ -65,6 +67,9 @@ beforeEach(() => {
           return a.path;
         case "take_open_requests":
           return [];
+        case "set_window_tabs":
+          reported = args as unknown as { tabs: TabDoc[]; folder: string };
+          return null;
         default:
           return null;
       }
@@ -161,6 +166,34 @@ describe("a document moved to the Trash", () => {
     await settle();
     expect(tabTitles()).toEqual(["Welcome"]);
     expect(disk.has(`${LIB}/Page.md`)).toBe(false);
+  });
+});
+
+describe("a folder renamed in the sidebar", () => {
+  it("moves tabs and new documents inside it, and leaves a folder with a similar name alone", async () => {
+    disk.set(`${LIB}/Notes/Deep/Page.md`, { text: "Page\n", mtime: 1 });
+    disk.set(`${LIB}/Notes 2/Other.md`, { text: "Other\n", mtime: 1 });
+    const { DocumentWindow } = await import("./Window");
+    host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host, { onUncaughtError: (e) => errors.push(e), onCaughtError: (e) => errors.push(e) });
+    const tabs = [doc(`${LIB}/Notes/Deep/Page.md`), doc(`${LIB}/Notes 2/Other.md`)];
+    await act(async () => {
+      root!.render(<DocumentWindow init={{ kind: "document", tabs, active: 0, folder: `${LIB}/Notes/Deep` }} initialSettings={SETTINGS} />);
+    });
+    await settle();
+
+    await act(async () => emit("document-moved", { from: `${LIB}/Notes`, to: `${LIB}/Drafts` }));
+    await settle();
+    expect(reported?.tabs.map((t) => t.path)).toEqual([`${LIB}/Drafts/Deep/Page.md`, `${LIB}/Notes 2/Other.md`]);
+    expect(reported?.folder).toBe(`${LIB}/Drafts/Deep`);
+
+    // Trashing the folder new documents go to sends them to the library's top level.
+    await act(async () => emit("document-moved", { from: `${LIB}/Drafts`, to: null }));
+    await settle();
+    expect(reported?.folder).toBe(LIB);
+    expect(tabTitles()).toEqual(["Other"]);
+    expect(errors).toEqual([]);
   });
 });
 

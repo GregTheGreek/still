@@ -57,8 +57,9 @@ pub fn create_document(
         .into_owned())
 }
 
-/// Moves the feedback file and the page's AI setting, repoints windows and tells every window.
-fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) {
+/// Moves the feedback file and the page's AI setting, repoints windows and
+/// tells every window. `from` may be a folder: everything inside follows.
+pub fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) {
     if let Some(to) = to {
         if let Err(e) = files::move_feedback(&state.feedback_dir(), from, to) {
             eprintln!("Still: couldn't move feedback: {e}");
@@ -71,8 +72,14 @@ fn moved(app: &AppHandle, state: &AppState, from: &Path, to: Option<&Path>) {
         }
     }
     for label in state.repoint_windows(from, to) {
-        if let Some(w) = tauri::Manager::get_webview_window(app, &label) {
-            let _ = w.set_title(&windows::title_for(to.and_then(|p| p.to_str())));
+        let title = state
+            .windows
+            .lock()
+            .unwrap()
+            .get(&label)
+            .map(|d| windows::title_for(d.active_path()));
+        if let (Some(w), Some(title)) = (tauri::Manager::get_webview_window(app, &label), title) {
+            let _ = w.set_title(&title);
         }
     }
     let _ = app.emit(

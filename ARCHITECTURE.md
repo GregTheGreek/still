@@ -54,7 +54,7 @@ Formatting appears as it is typed. Typing `## ` at the start of a line turns the
 
 Four panels are hidden by default:
 
-- **The library sidebar** on the left lists the library's folders and documents, newest first, with a search field. It slides in over the text, without moving the column, when the pointer rests within about 12 px of the window's left edge for 150 ms (so crossing the edge on the way to the Dock doesn't open it), and slides away a second after the pointer leaves, unless its search field has focus or a move is in progress. ⌘⇧L (View › Library) pins it open beside the text, or unpins it; the menu's checkmark shows the pinned state.
+- **The library sidebar** on the left lists the library's folders and documents, newest first, with a search field. A **Library** heading above the tree has a New Folder button; clicking the heading sends new documents to the library's top level, as clicking a folder sends them into that folder. It slides in over the text, without moving the column, when the pointer rests within about 12 px of the window's left edge for 150 ms (so crossing the edge on the way to the Dock doesn't open it), and slides away a second after the pointer leaves, unless its search field has focus or a move is in progress. ⌘⇧L (View › Library) pins it open beside the text, or unpins it; the menu's checkmark shows the pinned state.
 - **The formatting bar** at the bottom slides up when the pointer nears the bottom edge, with buttons for the Format menu's commands. Its table button inserts a table, or, with the caret in one, opens a small menu of the table's row and column commands.
 - **The outline** (View › Outline, ⌥⌘O) lists the document's headings in a narrow column left of the text, indented by level, with the section holding the caret marked. Clicking a heading puts the caret at its start and scrolls it to the top of the window. It stays off until the writer turns it on, takes its own room beside the text instead of covering it, and fades while the writer types.
 - **The margin** on the right shows AI feedback cards when AI is on and there is feedback. It doesn't appear otherwise.
@@ -284,7 +284,7 @@ Still does not work across the writer's filesystem. It has one library folder, `
 
 - **First launch** creates `~/Still` and opens a welcome document in it. The welcome screen has a **Use another folder…** link, for example to put the library in iCloud Drive so drafts reach other devices.
 - **Settings › Library** shows the folder and can move it. Moving copies the folder to the new place, checks the copy, and only then removes the old one.
-- **Subfolders** are the writer's own organization (one per project, say). The sidebar shows them as a tree.
+- **Subfolders** are the writer's own organization (one per project, say), and they are real folders on disk, so Finder, Git and other editors see the same structure. The sidebar shows them as a tree, with "No pages" under an empty open folder and a page count beside a closed one. A folder's context menu has New Page (an untitled tab saved into that folder), New Folder…, Rename… (inline, in place), Show in Finder and Move to Trash. Renaming or trashing a folder carries everything inside: open tabs follow a rename, tabs of trashed pages close as for a trashed document, each window's folder for new documents follows a rename or falls back to the top level, and margin feedback follows every renamed page.
 - **What the sidebar shows:** `.md`, `.markdown` and `.txt` files and the folders that hold them. Hidden entries are skipped. Still creates no files of its own in the library: no `.writer` folder, no sidecars. Still's own state lives in the app data folder.
 - **Files from elsewhere** come in through File › Import… (⌘⇧I) or by dropping them on the window or the Dock icon (on Linux, the window, or `still <file>` from a terminal or a launcher). Still copies them into the library, together with any images they link to with relative paths, and opens the copy. The original is never touched. Still does not register as an editor for `.md` files in Finder, or for any file type in its Linux `.desktop` file, so double-clicking a Markdown file elsewhere keeps opening it in whatever app the writer already uses.
 
@@ -294,7 +294,7 @@ Because every file is in a folder Still watches, the writer has no reason to ren
 
 - ⌘T opens a new tab with an untitled document (File › New Window opens a window with one, and has no shortcut). Nothing is written until the writer types.
 - On its first autosave, the document is saved in the library folder selected in the sidebar (the library's top level by default) under a name taken from its first line (cut to 60 characters, characters that aren't allowed in file names removed, `-2` added if the name is taken). The file name always follows the first line: every save, and opening a document whose first line was changed elsewhere, renames the file to match. This holds for every document in the library, including the welcome document and imported files, so the sidebar's title and the file name stay the same; there is no separate Rename command. Files outside the library (writing memory) keep their names.
-- Move works in the sidebar and stays inside the library. Delete moves the file to the Trash with `NSFileManager trashItemAtURL`, so it can be restored.
+- Move works in the sidebar, through Move To… or by dragging a page onto a folder (or onto the Library heading for the top level), and stays inside the library. Escape cancels a drag. Folders themselves are not dragged; Rename… and Finder cover reorganizing them. Delete moves the file to the Trash with `NSFileManager trashItemAtURL`, so it can be restored.
 
 ### Saving
 
@@ -419,7 +419,7 @@ The frontend's only way into Rust. Names and payloads, with `src/platform/comman
 | `import_files(paths, folder)` → paths | Copy files from elsewhere, with their relative images, into the library. |
 | `set_library_folder(path)` | Move the library (copy, verify, then move the old folder to the Trash). |
 | `choose_import_files()`, `choose_folder(title)` | Native panels, opened from Rust. |
-| `create_folder(parent, name)`, `reveal_in_finder(path)` | Sidebar folder actions. |
+| `create_folder(parent, name)`, `rename_folder(path, name)` → path, `reveal_in_finder(path)` | Sidebar folder actions. A rename keeps the folder where it is and sends one `document-moved` for the folder; windows repoint every tab inside it. `trash_document` takes a folder too. |
 | `search_library(query)` → streamed hits | Sidebar search over a Tauri `Channel`. |
 | `copy_image(docPath, srcPath)` → relative path | For pasted and dropped images. |
 | `get_settings()`, `set_settings(patch)` | Read and change settings. |

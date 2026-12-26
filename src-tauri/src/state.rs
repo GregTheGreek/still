@@ -171,17 +171,32 @@ impl AppState {
         self.data_dir.join("feedback")
     }
 
-    /// Points every tab showing `from` at `to` (or at nothing). Returns the
-    /// labels of the windows that had such a tab.
+    /// Points every tab showing `from`, or a document inside the folder
+    /// `from`, at its new place under `to` (or at nothing), and moves each
+    /// window's folder for new documents the same way. Returns the labels
+    /// of the windows that had such a tab.
     pub fn repoint_windows(&self, from: &Path, to: Option<&Path>) -> Vec<String> {
         let mut labels = Vec::new();
         let from = from.to_string_lossy();
+        let to = to.map(|p| p.to_string_lossy());
         for (label, doc) in self.windows.lock().unwrap().iter_mut() {
             let mut hit = false;
             for tab in doc.tabs.iter_mut() {
-                if tab.path.as_deref() == Some(&*from) {
-                    tab.path = to.map(|p| p.to_string_lossy().into_owned());
+                let Some(path) = tab.path.as_deref() else {
+                    continue;
+                };
+                if crate::library::rebase(path, &from, "").is_some() {
+                    tab.path = to
+                        .as_ref()
+                        .and_then(|t| crate::library::rebase(path, &from, t));
                     hit = true;
+                }
+            }
+            if let Some(folder) = doc.folder.as_deref() {
+                if crate::library::rebase(folder, &from, "").is_some() {
+                    doc.folder = to
+                        .as_ref()
+                        .and_then(|t| crate::library::rebase(folder, &from, t));
                 }
             }
             if hit {

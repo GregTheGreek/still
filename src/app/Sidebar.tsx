@@ -1,6 +1,7 @@
 // The library sidebar (ARCHITECTURE.md sections 2 and 5): folders as a tree,
-// documents newest first, search over names then contents, and
-// move, Trash and new folders, all inside the library.
+// documents newest first, search over names then contents, and new,
+// renamed and trashed folders, and pages moved by Move To… or by dragging
+// them onto a folder, all inside the library.
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
@@ -23,6 +24,8 @@ export interface SidebarProps {
   /** The folder new documents go to. */
   folder: string;
   onSelectFolder(path: string): void;
+  /** Opens a new untitled tab that will be saved in `folder`. */
+  onNewPage(folder: string): void;
   /** `newWindow` is true for ⌘-click, Ctrl-click on Linux. */
   onOpen(path: string, newWindow: boolean): void;
   /** Set to focus the search field; bumping it again refocuses. */
@@ -30,7 +33,7 @@ export interface SidebarProps {
   /** A request from the menu bar for the current document. */
   request: { action: "move" | "new-folder"; nonce: number } | null;
   onError(message: string): void;
-  /** True while the search field has focus or a move, new folder or menu is open. */
+  /** True while the search field has focus, a menu is open, or a move, drag or folder name is under way. */
   onBusyChange?(busy: boolean): void;
   /** The latest research runs, while research is on. */
   research: {
@@ -54,6 +57,22 @@ function displayName(d: { name: string }): string {
   return d.name.replace(/\.(md|markdown|txt)$/i, "");
 }
 
+function parentOf(path: string): string {
+  return path.slice(0, path.lastIndexOf("/"));
+}
+
+/** Pixels the pointer moves before pressing on a page becomes a drag. */
+const DRAG_SLOP = 5;
+
+interface Drag {
+  path: string;
+  title: string;
+  x: number;
+  y: number;
+  /** The folder under the pointer, when it isn't the page's own. */
+  target: string | null;
+}
+
 export function Sidebar(props: SidebarProps) {
   const [tree, setTree] = useState<FolderEntry | null>(null);
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
@@ -63,9 +82,14 @@ export function Sidebar(props: SidebarProps) {
   const [menu, setMenu] = useState<{ doc: DocumentEntry | null; folder: string; x: number; y: number } | null>(null);
   const [moving, setMoving] = useState<string | null>(null);
   const [newFolderIn, setNewFolderIn] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const pressed = useRef<{ path: string; title: string; x: number; y: number } | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const skipClick = useRef(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const [searchFocused, setSearchFocused] = useState(false);
-  const busy = searchFocused || !!menu || !!moving || !!newFolderIn;
+  const busy = searchFocused || !!menu || !!moving || !!newFolderIn || !!renaming || !!drag;
   useEffect(() => props.onBusyChange?.(busy), [busy]);
 
   const refresh = () =>
@@ -131,6 +155,62 @@ export function Sidebar(props: SidebarProps) {
     }
   };
 
+  // Dragging a page: pressing on it and moving a few pixels starts the drag;
+  // letting go over a folder, or over a page inside one, moves it there.
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const p = pressed.current;
+      if (!p) return;
+      if (!dragRef.current && Math.hypot(e.clientX - p.x, e.clientY - p.y) < DRAG_SLOP) return;
+      const over = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-folder]");
+      const folder = over?.dataset.folder ?? null;
+      dragRef.current = {
+        path: p.path,
+        title: p.title,
+        x: e.clientX,
+        y: e.clientY,
+        target: folder && folder !== parentOf(p.path) ? folder : null,
+      };
+      setDrag(dragRef.current);
+    };
+    const up = () => {
+      const d = dragRef.current;
+      pressed.current = null;
+      dragRef.current = null;
+      if (!d) return;
+      skipClick.current = true;
+      setDrag(null);
+      if (d.target) void act(() => files.move(d.path, d.target!));
+    };
+    const cancel = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !dragRef.current) return;
+      pressed.current = null;
+      dragRef.current = null;
+      skipClick.current = true;
+      setDrag(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("keydown", cancel);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("keydown", cancel);
+    };
+  }, []);
+
+  const renameFolder = (f: FolderEntry, name: string | null) => {
+    setRenaming(null);
+    if (!name || name === f.name) return;
+    void act(async () => {
+      const to = await library.renameFolder(f.path, name);
+      // Keep the folder, and the folders inside it, collapsed or open as they were.
+      setCollapsed(
+        (c) => new Set([...c].map((p) => (p === f.path || p.startsWith(`${f.path}/`) ? to + p.slice(f.path.length) : p))),
+      );
+    });
+  };
+
   const toggle = (path: string) =>
     setCollapsed((c) => {
       const n = new Set(c);
@@ -145,16 +225,23 @@ export function Sidebar(props: SidebarProps) {
       <li key={d.path}>
         <button
           type="button"
-          onClick={(e) => props.onOpen(d.path, modKey(e))}
+          onPointerDown={(e) => {
+            skipClick.current = false;
+            if (e.button === 0) pressed.current = { path: d.path, title: d.title || displayName(d), x: e.clientX, y: e.clientY };
+          }}
+          onClick={(e) => {
+            if (skipClick.current) return void (skipClick.current = false);
+            props.onOpen(d.path, modKey(e));
+          }}
           onContextMenu={(e) => {
             e.preventDefault();
-            setMenu({ doc: d, folder: d.path.slice(0, d.path.lastIndexOf("/")), x: e.clientX, y: e.clientY });
+            setMenu({ doc: d, folder: parentOf(d.path), x: e.clientX, y: e.clientY });
           }}
           aria-current={selected ? "page" : undefined}
           style={{ paddingLeft: 12 + depth * 14 }}
           className={`block w-full truncate rounded-md py-1 pr-2 text-left ${
-            selected ? "bg-ink/10 text-ink" : "text-ink/80 hover:bg-ink/5"
-          }`}
+            drag?.path === d.path ? "opacity-40" : ""
+          } ${selected ? "bg-ink/10 text-ink" : "text-ink/80 hover:bg-ink/5"}`}
         >
           <span className="block truncate">{d.title || displayName(d)}</span>
           {d.title && d.title !== displayName(d) && (
@@ -168,8 +255,14 @@ export function Sidebar(props: SidebarProps) {
   const renderFolder = (f: FolderEntry, depth: number): ReactNode => {
     const open = !collapsed.has(f.path);
     const selected = f.path === props.folder;
+    const target = drag?.target === f.path;
     return (
-      <li key={f.path}>
+      <li key={f.path} data-folder={f.path}>
+        {renaming === f.path ? (
+          <ul>
+            <NameInput depth={depth} initial={f.name} label="Folder name" onDone={(name) => renameFolder(f, name)} />
+          </ul>
+        ) : (
         <button
           type="button"
           onClick={() => {
@@ -181,16 +274,22 @@ export function Sidebar(props: SidebarProps) {
             setMenu({ doc: null, folder: f.path, x: e.clientX, y: e.clientY });
           }}
           aria-expanded={open}
+          aria-current={selected ? "true" : undefined}
           style={{ paddingLeft: 4 + depth * 14 }}
           className={`flex w-full items-center gap-1 rounded-md py-1 pr-2 text-left font-medium ${
             selected ? "text-ink" : "text-ink/70"
-          } hover:bg-ink/5`}
+          } ${target ? "bg-ink/10 ring-1 ring-ink/25" : "hover:bg-ink/5"}`}
         >
           <svg width="8" height="8" viewBox="0 0 8 8" aria-hidden className={`transition-transform ${open ? "rotate-90" : ""}`}>
             <path d="M2 1l4 3-4 3z" fill="currentColor" />
           </svg>
+          <FolderIcon />
           <span className="truncate">{f.name}</span>
+          {!open && f.documents.length > 0 && (
+            <span className="ml-auto pl-2 text-[11px] font-normal text-ink-faint">{f.documents.length}</span>
+          )}
         </button>
+        )}
         {open && renderBody(f, depth + 1)}
       </li>
     );
@@ -211,6 +310,11 @@ export function Sidebar(props: SidebarProps) {
       )}
       {f.folders.map((c) => renderFolder(c, depth))}
       {f.documents.map((d) => renderDoc(d, depth))}
+      {depth > 0 && f.folders.length === 0 && f.documents.length === 0 && newFolderIn !== f.path && (
+        <li style={{ paddingLeft: 12 + depth * 14 }} className="py-1 text-ink-faint">
+          No pages
+        </li>
+      )}
     </ul>
   );
 
@@ -237,7 +341,49 @@ export function Sidebar(props: SidebarProps) {
           className="w-full rounded-md bg-ink/5 px-2 py-1 text-ink outline-none placeholder:text-ink-faint focus:ring-1 focus:ring-ink/20"
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+      {!query.trim() && tree && (
+        <div
+          data-folder={tree.path}
+          className={`mx-2 flex items-center justify-between rounded-md pr-1 ${
+            drag?.target === tree.path ? "bg-ink/10 ring-1 ring-ink/25" : ""
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => props.onSelectFolder(tree.path)}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              setMenu({ doc: null, folder: tree.path, x: e.clientX, y: e.clientY });
+            }}
+            aria-current={props.folder === tree.path ? "true" : undefined}
+            className={`flex-1 px-2 py-1 text-left text-[11px] font-semibold uppercase tracking-[0.06em] ${
+              props.folder === tree.path ? "text-ink" : "text-ink-faint hover:text-ink"
+            }`}
+          >
+            Library
+          </button>
+          <button
+            type="button"
+            aria-label="New Folder"
+            title="New Folder"
+            onClick={() => setNewFolderIn(tree.path)}
+            className="rounded p-1 text-ink-faint hover:bg-ink/5 hover:text-ink"
+          >
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3">
+              <path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6.5a1 1 0 0 0-1-1H8L6.5 3h-4a1 1 0 0 0-1 1.5z" />
+              <path d="M8 7.5v4M6 9.5h4" />
+            </svg>
+          </button>
+        </div>
+      )}
+      <div
+        className="min-h-0 flex-1 overflow-y-auto px-2 pb-4"
+        onContextMenu={(e) => {
+          if (e.defaultPrevented || !tree || query.trim()) return;
+          e.preventDefault();
+          setMenu({ doc: null, folder: tree.path, x: e.clientX, y: e.clientY });
+        }}
+      >
         {query.trim() ? (
           <ul aria-label="Search results">
             {hits.map((h, i) => (
@@ -321,7 +467,11 @@ export function Sidebar(props: SidebarProps) {
           )}
           {!menu.doc && (
             <>
+              <MenuButton onClick={() => props.onNewPage(menu.folder)}>New Page</MenuButton>
               <MenuButton onClick={() => setNewFolderIn(menu.folder)}>New Folder…</MenuButton>
+              {tree && menu.folder !== tree.path && (
+                <MenuButton onClick={() => setRenaming(menu.folder)}>Rename…</MenuButton>
+              )}
               <MenuButton onClick={() => void act(() => library.revealInFinder(menu.folder))}>
                 Show in {FILE_MANAGER}
               </MenuButton>
@@ -331,6 +481,21 @@ export function Sidebar(props: SidebarProps) {
             </>
           )}
         </ContextMenu>
+      )}
+
+      {drag && (
+        <div
+          aria-hidden
+          style={{ left: drag.x + 12, top: drag.y + 8 }}
+          className="pointer-events-none fixed z-50 max-w-56 truncate rounded-md border border-ink/10 bg-paper px-2 py-1 text-ink shadow-lg"
+        >
+          {drag.title}
+          {drag.target && tree && (
+            <span className="block truncate text-[11px] text-ink-faint">
+              Move to {drag.target === tree.path ? "Library" : relative(tree.path, drag.target)}
+            </span>
+          )}
+        </div>
       )}
 
       {moving && tree && (
@@ -359,6 +524,14 @@ export function Sidebar(props: SidebarProps) {
         </div>
       )}
     </nav>
+  );
+}
+
+function FolderIcon() {
+  return (
+    <svg width="13" height="13" viewBox="0 0 16 16" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.3" className="shrink-0 opacity-60">
+      <path d="M1.5 4.5v8a1 1 0 0 0 1 1h11a1 1 0 0 0 1-1v-6.5a1 1 0 0 0-1-1H8L6.5 3h-4a1 1 0 0 0-1 1.5z" />
+    </svg>
   );
 }
 

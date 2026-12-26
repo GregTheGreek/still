@@ -72,6 +72,7 @@ pub fn run() {
             commands::library::choose_import_files,
             commands::library::choose_folder,
             commands::library::create_folder,
+            commands::library::rename_folder,
             commands::library::reveal_in_finder,
             commands::library::set_library_folder,
             commands::settings::get_settings,

@@ -452,17 +452,72 @@ pub fn copy_image(doc: &Path, src: &Path) -> CmdResult<String> {
     Ok(format!("images/{}", name_of(&dst)))
 }
 
-/// Creates a subfolder of `parent`.
-pub fn create_folder(parent: &Path, name: &str) -> CmdResult<PathBuf> {
+fn folder_name(name: &str) -> CmdResult<&str> {
     let name = name.trim();
     if name.is_empty() || name.starts_with('.') || name.contains('/') || name.contains(':') {
         return Err(CommandError::Invalid(
             "A folder name can't be empty, start with a dot, or contain / or :.".into(),
         ));
     }
-    let path = parent.join(name);
+    Ok(name)
+}
+
+/// Creates a subfolder of `parent`.
+pub fn create_folder(parent: &Path, name: &str) -> CmdResult<PathBuf> {
+    let path = parent.join(folder_name(name)?);
+    if path.exists() {
+        return Err(CommandError::Exists(format!(
+            "There's already a folder called “{}” here.",
+            name_of(&path)
+        )));
+    }
     fs::create_dir(&path)?;
     Ok(path)
+}
+
+/// Renames the folder at `path` to `name`, keeping it where it is, and moves
+/// the feedback of every document inside so it follows them. Returns the
+/// new path, which equals `path` when the name didn't change.
+pub fn rename_folder(feedback_dir: &Path, path: &Path, name: &str) -> CmdResult<PathBuf> {
+    let name = folder_name(name)?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| CommandError::Invalid("That folder can't be renamed.".into()))?;
+    let to = parent.join(name);
+    if to == path {
+        return Ok(to);
+    }
+    // On macOS's usual file system a change of case names the same folder.
+    let same = |a: &Path, b: &Path| {
+        use std::os::unix::fs::MetadataExt;
+        matches!((fs::metadata(a), fs::metadata(b)), (Ok(x), Ok(y)) if x.dev() == y.dev() && x.ino() == y.ino())
+    };
+    if to.exists() && !same(path, &to) {
+        return Err(CommandError::Exists(format!(
+            "There's already a folder called “{name}” here."
+        )));
+    }
+    let docs = documents(path);
+    fs::rename(path, &to)?;
+    for doc in docs {
+        if let Ok(rel) = doc.strip_prefix(path) {
+            if let Err(e) = crate::files::move_feedback(feedback_dir, &doc, &to.join(rel)) {
+                eprintln!("Still: couldn't move feedback: {e}");
+            }
+        }
+    }
+    Ok(to)
+}
+
+/// `path` with its leading `from` replaced by `to`, when `path` is `from`
+/// or lies inside it. A folder `from` doesn't match a sibling that only
+/// shares its name's start (`Notes` and `Notes 2`).
+pub fn rebase(path: &str, from: &str, to: &str) -> Option<String> {
+    if path == from {
+        return Some(to.to_string());
+    }
+    let rest = path.strip_prefix(from)?;
+    rest.starts_with('/').then(|| format!("{to}{rest}"))
 }
 
 // Moving the library ------------------------------------------------------------
@@ -640,6 +695,48 @@ mod tests {
             "already here"
         );
         assert!(outside.join("Essay.md").exists());
+    }
+
+    #[test]
+    fn rename_folder_carries_nested_feedback_and_refuses_taken_names() {
+        let root = tempdir("rename");
+        let fb = root.join("feedback");
+        let lib = root.join("lib");
+        fs::create_dir_all(lib.join("Notes/Deep")).unwrap();
+        fs::create_dir_all(lib.join("Notes 2")).unwrap();
+        fs::create_dir_all(&fb).unwrap();
+        let deep = lib.join("Notes/Deep/a.md");
+        fs::write(&deep, "a").unwrap();
+        let json = serde_json::json!({ "path": deep.to_string_lossy(), "notes": [] });
+        fs::write(crate::files::feedback_path(&fb, &deep), json.to_string()).unwrap();
+
+        assert!(matches!(
+            rename_folder(&fb, &lib.join("Notes"), "Notes 2"),
+            Err(CommandError::Exists(_))
+        ));
+        assert!(rename_folder(&fb, &lib.join("Notes"), "a/b").is_err());
+
+        let to = rename_folder(&fb, &lib.join("Notes"), " Drafts ").unwrap();
+        assert_eq!(to, lib.join("Drafts"));
+        let moved = lib.join("Drafts/Deep/a.md");
+        assert_eq!(fs::read_to_string(&moved).unwrap(), "a");
+        assert!(lib.join("Notes 2").is_dir());
+        assert!(!crate::files::feedback_path(&fb, &deep).exists());
+        assert!(crate::files::feedback_path(&fb, &moved).exists());
+    }
+
+    #[test]
+    fn rebase_matches_the_folder_and_what_is_inside_it_only() {
+        assert_eq!(
+            rebase("/l/Notes", "/l/Notes", "/l/D").as_deref(),
+            Some("/l/D")
+        );
+        assert_eq!(
+            rebase("/l/Notes/x/a.md", "/l/Notes", "/l/D").as_deref(),
+            Some("/l/D/x/a.md")
+        );
+        assert_eq!(rebase("/l/Notes 2/a.md", "/l/Notes", "/l/D"), None);
+        assert_eq!(rebase("/l/Notes.md", "/l/Notes", "/l/D"), None);
     }
 
     #[test]

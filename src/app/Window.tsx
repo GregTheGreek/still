@@ -20,7 +20,7 @@ import {
   type TabDoc,
   type WindowInit,
 } from "../platform/commands";
-import { onAppWillQuit, onMenuAction, onOpenRequests, onSettingsChanged } from "../platform/events";
+import { onAppWillQuit, onDocumentMoved, onMenuAction, onOpenRequests, onSettingsChanged } from "../platform/events";
 import { IMAGE_FILE, SYNTAX_PARTS } from "../editor/editor-handle";
 import { DocumentTab, type TabHandle } from "./DocumentTab";
 import type { DocState } from "./document";
@@ -401,6 +401,19 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     handles.current.forEach((h) => h.setFolder(path));
   };
 
+  // New documents follow their folder when it is renamed, and go to the
+  // library's top level when it goes to the Trash.
+  const libraryRef = useRef(settings.library.folder);
+  libraryRef.current = settings.library.folder;
+  useEffect(() => {
+    const un = onDocumentMoved((from, to) => {
+      const f = folderRef.current;
+      if (f !== from && !f.startsWith(`${from}/`)) return;
+      selectFolder(to === null ? libraryRef.current : to + f.slice(from.length));
+    });
+    return () => void un.then((f) => f());
+  }, []);
+
   const openFromSidebar = (path: string, newWindow: boolean) => {
     const open = cur.current.tabs.find((t) => t.path === path);
     if (open && !newWindow) return select(open.id);
@@ -436,6 +449,10 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           current={activePath}
           folder={folder}
           onSelectFolder={selectFolder}
+          onNewPage={(f) => {
+            selectFolder(f);
+            newTab();
+          }}
           onOpen={openFromSidebar}
           focusSearch={focusSearch}
           request={request}

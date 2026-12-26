@@ -109,6 +109,28 @@ pub fn create_folder(
         .into_owned())
 }
 
+/// Renames a folder in place. Open tabs, each window's folder for new
+/// documents and the feedback of documents inside follow it.
+#[tauri::command]
+pub fn rename_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+    name: String,
+) -> CmdResult<String> {
+    let from = state.inside(&path)?;
+    if !from.is_dir() || from == state.library().canonicalize()? {
+        return Err(CommandError::Invalid(
+            "Only folders inside the library can be renamed.".into(),
+        ));
+    }
+    let to = library::rename_folder(&state.feedback_dir(), &from, &name)?;
+    if to != from {
+        super::files::moved(&app, &state, &from, Some(&to));
+    }
+    Ok(to.to_string_lossy().into_owned())
+}
+
 /// Shows a file or folder in Finder. Linux has no common way to select a
 /// file in the file manager, so it opens the folder that holds the file,
 /// or the folder itself.

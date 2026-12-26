@@ -154,6 +154,8 @@ export const library = {
   chooseImportFiles: () => invoke<string[]>("choose_import_files"),
   chooseFolder: (title: string) => invoke<string | null>("choose_folder", { title }),
   createFolder: (parent: string, name: string) => invoke<string>("create_folder", { parent, name }),
+  /** Renames a folder in place; open tabs and feedback follow. Returns the new path. */
+  renameFolder: (path: string, name: string) => invoke<string>("rename_folder", { path, name }),
   revealInFinder: (path: string) => invoke<void>("reveal_in_finder", { path }),
   /** Moves the library: copy, verify, then the old folder goes to the Trash. */
   setFolder: (path: string) => invoke<Settings>("set_library_folder", { path }),

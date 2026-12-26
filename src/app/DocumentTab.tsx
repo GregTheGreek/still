@@ -215,8 +215,9 @@ export function DocumentTab(props: TabProps) {
         if (to === null && (s.path === from || s.path.startsWith(`${from}/`))) {
           if (s.dirty) s.moved(null);
           else latest.current.onGone(id);
-        } else if (s.path === from) {
-          s.moved(to);
+        } else if (to !== null && (s.path === from || s.path.startsWith(`${from}/`))) {
+          // The document, or a folder holding it, was renamed or moved.
+          s.moved(to + s.path.slice(from.length));
         }
       }),
     ];
