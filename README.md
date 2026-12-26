@@ -26,7 +26,7 @@ Syntax Highlight (⌘⇧H) colors adjectives and adverbs, marks repeated words, 
 
 ## Install
 
-Download the DMG from the [latest release](https://github.com/GregTheGreek/still/releases/latest) and drag Still to Applications. It needs a Mac with Apple silicon and macOS 13 or later.
+Download the DMG from [still.gregthegreek.com](https://still.gregthegreek.com) or the [latest release](https://github.com/GregTheGreek/still/releases/latest) and drag Still to Applications. It needs a Mac with Apple silicon and macOS 13 or later.
 
 Still isn't signed by Apple yet, so macOS blocks the first launch. Open **System Settings › Privacy & Security**, scroll down, and choose **Open Anyway** next to Still. Updates installed from Settings › About don't ask again.
 

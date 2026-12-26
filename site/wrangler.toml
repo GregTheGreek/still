@@ -1,0 +1,12 @@
+# still.gregthegreek.com. Deploy with `npx wrangler deploy` from this folder.
+name = "still-site"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+workers_dev = false
+
+routes = [{ pattern = "still.gregthegreek.com", custom_domain = true }]
+
+# The last good list of releases, served when GitHub's API refuses.
+[[kv_namespaces]]
+binding = "RELEASES"
+id = "da014920b9054358a1e3089e177a089f"
