@@ -29,6 +29,8 @@ const SETTINGS: Settings = {
 };
 
 let disk: Map<string, { text: string; mtime: number }>;
+let openQueue: string[];
+let practice: unknown;
 let calls: string[];
 let reported: { tabs: TabDoc[]; folder: string } | null;
 let errors: unknown[];
@@ -40,6 +42,8 @@ beforeEach(() => {
   calls = [];
   reported = null;
   errors = [];
+  openQueue = [];
+  practice = null;
   let clock = 1;
   mockWindows("doc-1");
   mockIPC(
@@ -66,7 +70,18 @@ beforeEach(() => {
         case "retitle_document":
           return a.path;
         case "take_open_requests":
-          return [];
+          return openQueue.splice(0);
+        case "open_window":
+          openQueue.push(a.path);
+          setTimeout(() => void emit("open-requests"), 0);
+          return null;
+        case "practice_get":
+          return practice;
+        case "practice_start": {
+          const path = `${LIB}/Practice/T/01 The toll.md`;
+          disk.set(path, { text: "", mtime: ++clock });
+          return path;
+        }
         case "set_window_tabs":
           reported = args as unknown as { tabs: TabDoc[]; folder: string };
           return null;
@@ -229,5 +244,43 @@ describe("closing a tab whose file is gone", () => {
     await openWindow([]);
     await closeTab("Untitled");
     expect(closedWindow()).toBe(true);
+  });
+});
+
+describe("a Practice session", () => {
+  it("shows the exercise above a new draft, keeps it out of the file, and hides it once the writer types", async () => {
+    const exercise = "Two people meet at a crossing. Write until one of them acts.";
+    practice = {
+      plan: { title: "T", sessions: [{ title: "The toll", exercise, reflection: "Which line?" }] },
+      current: 1,
+      drafts: {},
+      completed: [],
+    };
+    disk.set(`${LIB}/Welcome.md`, { text: "Welcome\n", mtime: 1 });
+    await openWindow([doc(`${LIB}/Welcome.md`)]);
+    const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith(text))!;
+    // Nothing of Practice loads until the writer opens it from the library.
+    expect(calls).not.toContain("practice_get");
+    await act(async () => button("Practice").click());
+    for (let i = 0; i < 20 && !button("Start"); i++) await settle();
+    await act(async () => button("Start").click());
+    await settle();
+
+    expect(tabTitles()).toEqual(["Welcome", "01 The toll"]);
+    const card = () => host.querySelector('[aria-label="Practice exercise"]');
+    expect(card()?.textContent).toContain(exercise);
+    expect(host.querySelector('aside[aria-label="Practice"]')).toBeNull();
+
+    const editor = host.querySelectorAll<HTMLElement>(".ProseMirror")[1];
+    await act(async () => {
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "T", bubbles: true }));
+      editor.querySelector("p")!.append("The ferryman waited.");
+    });
+    await settle();
+    expect(card()).toBeNull();
+    await act(async () => emit("menu-action", "save"));
+    await settle();
+    expect(disk.get(`${LIB}/Practice/T/01 The toll.md`)?.text).toBe("The ferryman waited.\n");
+    expect(errors).toEqual([]);
   });
 });

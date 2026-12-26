@@ -1,0 +1,333 @@
+//! Practice (ARCHITECTURE.md section 20): one active plan of writing
+//! exercises, the session the writer is on, which sessions are complete and
+//! which draft belongs to each. It is Still's own state, `practice.json` in
+//! the app data folder. Drafts are ordinary documents in the library; this
+//! file only points at them, so removing the plan leaves every draft alone.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{CmdResult, CommandError};
+use crate::files::write_atomic;
+
+pub const MAX_SESSIONS: usize = 30;
+pub const MAX_BYTES: usize = 64 * 1024;
+/// Drafts go in this folder of the library, one subfolder per plan.
+const FOLDER: &str = "Practice";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Session {
+    pub title: String,
+    pub exercise: String,
+    pub reflection: String,
+    /// An earlier session number, starting at 1.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revisit: Option<usize>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Plan {
+    pub title: String,
+    pub sessions: Vec<Session>,
+}
+
+impl Plan {
+    /// The same rules the frontend checks before its preview, so a plan that
+    /// reaches the store is one the writer could have previewed.
+    pub fn validate(&self) -> CmdResult<()> {
+        let bad = |m: String| Err(CommandError::Invalid(m));
+        if self.title.trim().is_empty() || self.title.contains('\n') {
+            return bad("The plan needs a one-line title.".into());
+        }
+        let n = self.sessions.len();
+        if !(1..=MAX_SESSIONS).contains(&n) {
+            return bad(format!(
+                "A plan has 1 to {MAX_SESSIONS} sessions; this one has {n}."
+            ));
+        }
+        let mut bytes = self.title.len();
+        for (i, s) in self.sessions.iter().enumerate() {
+            let number = i + 1;
+            if s.title.trim().is_empty() || s.title.contains('\n') {
+                return bad(format!("Session {number} needs a one-line title."));
+            }
+            if s.exercise.trim().is_empty() || s.reflection.trim().is_empty() {
+                return bad(format!(
+                    "Session {number} needs an exercise and a Look back question."
+                ));
+            }
+            if let Some(r) = s.revisit {
+                if r < 1 || r >= number {
+                    return bad(format!(
+                        "Session {number} can only revisit an earlier session."
+                    ));
+                }
+            }
+            bytes += s.title.len() + s.exercise.len() + s.reflection.len();
+        }
+        if bytes > MAX_BYTES {
+            return bad("The plan is larger than 64 KB.".into());
+        }
+        Ok(())
+    }
+}
+
+/// What `practice.json` holds and what the frontend reads.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Practice {
+    pub plan: Plan,
+    /// The session the writer last started, starting at 1.
+    pub current: usize,
+    /// Each started session's draft, by session number.
+    #[serde(default)]
+    pub drafts: BTreeMap<usize, String>,
+    #[serde(default)]
+    pub completed: BTreeSet<usize>,
+}
+
+pub struct PracticeStore {
+    file: PathBuf,
+    active: Mutex<Option<Practice>>,
+}
+
+impl PracticeStore {
+    pub fn load(data_dir: &Path) -> Self {
+        let file = data_dir.join("practice.json");
+        let active = fs::read_to_string(&file)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Practice>(&t).ok())
+            .filter(|p| p.plan.validate().is_ok());
+        PracticeStore {
+            file,
+            active: Mutex::new(active),
+        }
+    }
+
+    pub fn get(&self) -> Option<Practice> {
+        self.active.lock().unwrap().clone()
+    }
+
+    /// Replaces the active plan, or removes it with `None`. Drafts stay
+    /// where they are. A plan that fails validation changes nothing.
+    pub fn set_plan(&self, plan: Option<Plan>) -> CmdResult<Option<Practice>> {
+        if let Some(p) = &plan {
+            p.validate()?;
+        }
+        let next = plan.map(|plan| Practice {
+            plan,
+            current: 1,
+            drafts: BTreeMap::new(),
+            completed: BTreeSet::new(),
+        });
+        self.update(|slot| {
+            *slot = next;
+            Ok(())
+        })
+    }
+
+    /// Changes the active practice and saves it.
+    pub fn update<T>(
+        &self,
+        f: impl FnOnce(&mut Option<Practice>) -> CmdResult<T>,
+    ) -> CmdResult<Option<Practice>> {
+        let mut slot = self.active.lock().unwrap();
+        let mut next = slot.clone();
+        f(&mut next)?;
+        self.save(&next)?;
+        *slot = next;
+        Ok(slot.clone())
+    }
+
+    /// The draft for session `number`: the one it already has while that
+    /// file exists, or a new empty document in `Practice/<plan title>/`
+    /// under `library`. Still picks the name. Makes it the current session.
+    pub fn start(&self, library: &Path, number: usize) -> CmdResult<(String, Option<Practice>)> {
+        let mut path = String::new();
+        let next = self.update(|slot| {
+            let p = slot
+                .as_mut()
+                .ok_or_else(|| CommandError::Invalid("There's no active plan.".into()))?;
+            let session = number
+                .checked_sub(1)
+                .and_then(|i| p.plan.sessions.get(i))
+                .ok_or_else(|| CommandError::Invalid("That session isn't in the plan.".into()))?;
+            path = match p.drafts.get(&number).filter(|d| Path::new(d).exists()) {
+                Some(d) => d.clone(),
+                None => {
+                    let folder = library
+                        .join(FOLDER)
+                        .join(crate::files::name_from_first_line(&p.plan.title));
+                    fs::create_dir_all(&folder)?;
+                    let name = format!("{number:02} {}", session.title);
+                    crate::files::create_document(&folder, &name)?
+                        .to_string_lossy()
+                        .into_owned()
+                }
+            };
+            p.drafts.insert(number, path.clone());
+            p.current = number;
+            Ok(())
+        })?;
+        Ok((path, next))
+    }
+
+    /// A document or folder moved through Still: drafts at or under `from`
+    /// follow it. A draft sent to the Trash keeps its entry; Start makes a
+    /// new draft if the file is gone.
+    pub fn moved(&self, from: &str, to: &str) -> std::io::Result<()> {
+        let mut slot = self.active.lock().unwrap();
+        let Some(p) = slot.as_mut() else {
+            return Ok(());
+        };
+        let mut changed = false;
+        for path in p.drafts.values_mut() {
+            if let Some(next) = crate::library::rebase(path, from, to) {
+                *path = next;
+                changed = true;
+            }
+        }
+        if changed {
+            self.save(&slot)
+                .map_err(|e| std::io::Error::other(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn save(&self, practice: &Option<Practice>) -> CmdResult<()> {
+        match practice {
+            None => match fs::remove_file(&self.file) {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+                _ => Ok(()),
+            },
+            Some(p) => {
+                if let Some(dir) = self.file.parent() {
+                    fs::create_dir_all(dir)?;
+                }
+                let text =
+                    serde_json::to_vec_pretty(p).map_err(|e| CommandError::Io(e.to_string()))?;
+                Ok(write_atomic(&self.file, &text)?)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tempdir(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("writer-practice-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn session(revisit: Option<usize>) -> Session {
+        Session {
+            title: "A".into(),
+            exercise: "Write.".into(),
+            reflection: "Why?".into(),
+            revisit,
+        }
+    }
+
+    #[test]
+    fn a_plan_survives_a_restart_and_drafts_follow_a_folder_move() {
+        let dir = tempdir("restart");
+        let store = PracticeStore::load(&dir);
+        let plan = Plan {
+            title: "T".into(),
+            sessions: vec![session(None), session(Some(1))],
+        };
+        store.set_plan(Some(plan.clone())).unwrap();
+        store
+            .update(|p| {
+                let p = p.as_mut().unwrap();
+                p.drafts.insert(1, "/lib/Practice/T/01 A.md".into());
+                p.completed.insert(1);
+                Ok(())
+            })
+            .unwrap();
+        store.moved("/lib/Practice", "/lib/Old practice").unwrap();
+        let again = PracticeStore::load(&dir).get().unwrap();
+        assert_eq!(again.plan, plan);
+        assert_eq!(again.drafts[&1], "/lib/Old practice/T/01 A.md");
+        assert!(again.completed.contains(&1));
+        // Removing the plan forgets the state, not the draft files.
+        store.set_plan(None).unwrap();
+        assert!(PracticeStore::load(&dir).get().is_none());
+    }
+
+    #[test]
+    fn reopening_an_unfinished_session_resumes_the_same_file() {
+        let dir = tempdir("resume");
+        let library = dir.join("lib");
+        fs::create_dir_all(&library).unwrap();
+        let store = PracticeStore::load(&dir);
+        store
+            .set_plan(Some(Plan {
+                title: "The Crossing Book".into(),
+                sessions: vec![session(None), session(Some(1))],
+            }))
+            .unwrap();
+        let (first, _) = store.start(&library, 1).unwrap();
+        assert_eq!(
+            first,
+            library
+                .join("Practice/The Crossing Book/01 A.md")
+                .to_string_lossy()
+        );
+        fs::write(&first, "The ferryman held out his palm.").unwrap();
+        // After a restart, the same session opens the same file, untouched.
+        let store = PracticeStore::load(&dir);
+        assert_eq!(store.start(&library, 1).unwrap().0, first);
+        assert_eq!(
+            fs::read_to_string(&first).unwrap(),
+            "The ferryman held out his palm."
+        );
+        // A second session gets its own file; a draft that is gone gets a new one.
+        let (second, _) = store.start(&library, 2).unwrap();
+        assert_ne!(second, first);
+        fs::remove_file(&second).unwrap();
+        assert!(Path::new(&store.start(&library, 2).unwrap().0).exists());
+        assert!(store.start(&library, 3).is_err());
+        // Removing the plan leaves the drafts where they are.
+        store.set_plan(None).unwrap();
+        assert!(Path::new(&first).exists());
+    }
+
+    #[test]
+    fn an_invalid_plan_leaves_the_active_plan_unchanged() {
+        let dir = tempdir("invalid");
+        let store = PracticeStore::load(&dir);
+        let good = Plan {
+            title: "T".into(),
+            sessions: vec![session(None)],
+        };
+        store.set_plan(Some(good.clone())).unwrap();
+        let forward = Plan {
+            title: "U".into(),
+            sessions: vec![session(Some(1))],
+        };
+        assert!(store.set_plan(Some(forward)).is_err());
+        let empty = Plan {
+            title: "U".into(),
+            sessions: vec![],
+        };
+        assert!(store.set_plan(Some(empty)).is_err());
+        assert_eq!(PracticeStore::load(&dir).get().unwrap().plan, good);
+        // Unknown fields are refused when the plan arrives.
+        assert!(serde_json::from_str::<Plan>(
+            r#"{"title":"T","sessions":[{"title":"A","exercise":"W","reflection":"R","run":"x"}]}"#
+        )
+        .is_err());
+    }
+}

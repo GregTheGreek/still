@@ -24,6 +24,7 @@ import { createEditor, readingEaseLabel, type Editor, type OutlineItem } from ".
 import type { Modes } from "../editor/modes";
 import type { ReviewSession } from "../review";
 import { useReview } from "./useReview";
+import type { ShownExercise } from "../practice/PracticePanel";
 
 /** Characters per line. The column adds its padding (px-6) and the editor's
  *  heading gutters (1.5rem each side) so the text itself gets the full measure. */
@@ -68,6 +69,11 @@ export interface TabProps {
   onTyping(): void;
   /** A mode changed, for the View menu's checkmarks. */
   onModes(): void;
+  /** A Practice exercise to show above the page until the writer types. */
+  exercise?: ShownExercise | null;
+  onDismissExercise?(): void;
+  /** Opens a document in another tab: the earlier draft an exercise builds on. */
+  onOpenPath?(path: string): void;
   ref?: Ref<TabHandle>;
 }
 
@@ -321,6 +327,14 @@ export function DocumentTab(props: TabProps) {
           />
         )}
         <div className="min-h-0 flex-1 overflow-y-auto">
+          {props.exercise && (
+            <ExerciseCard
+              exercise={props.exercise}
+              width={WIDTHS[w.width]}
+              onDismiss={() => props.onDismissExercise?.()}
+              onOpen={(path) => props.onOpenPath?.(path)}
+            />
+          )}
           <div
             ref={mount}
             style={{ maxWidth: WIDTHS[w.width], fontSize: w.size }}
@@ -339,6 +353,52 @@ export function DocumentTab(props: TabProps) {
       </FormatBar>
       <PageAiSwitch ai={page} hidden={props.typing} />
     </main>
+  );
+}
+
+/** The exercise above the page (section 20). It is not part of the document
+ *  and goes away when the writer starts typing; Practice brings it back. */
+function ExerciseCard(props: { exercise: ShownExercise; width: string; onDismiss(): void; onOpen(path: string): void }) {
+  const { exercise } = props;
+  return (
+    <section
+      aria-label="Practice exercise"
+      style={{ maxWidth: props.width }}
+      className="mx-auto mt-6 px-6"
+    >
+      <div className="rounded-xl border border-ink/10 bg-ink/[0.03] px-4 py-3 font-sans text-[13px] text-ink/85">
+        <div className="flex items-baseline justify-between gap-3">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">
+            {exercise.label} · {exercise.title}
+          </p>
+          <button
+            type="button"
+            aria-label="Hide exercise"
+            onClick={props.onDismiss}
+            className="rounded px-1 text-ink-faint hover:bg-ink/10 hover:text-ink"
+          >
+            ×
+          </button>
+        </div>
+        {exercise.exercise.split(/\n[ \t]*\n/).map((p, i) => (
+          <p key={i} className="mt-1.5 whitespace-pre-line font-serif text-[15px] leading-relaxed">
+            {p.trim()}
+          </p>
+        ))}
+        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2 text-[11px] text-ink-faint">
+          <span>Start typing below; this goes away and stays out of your document.</span>
+          {exercise.revisit && (
+            <button
+              type="button"
+              onClick={() => props.onOpen(exercise.revisit!.path)}
+              className="rounded px-1 text-[12px] text-ink/70 hover:bg-ink/10 hover:text-ink"
+            >
+              Open “{exercise.revisit.title}” in another tab
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
   );
 }
 

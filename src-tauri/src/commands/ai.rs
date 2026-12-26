@@ -149,7 +149,7 @@ impl SecretStore for Keychain {
 #[derive(Default)]
 pub struct AiState(RwLock<Option<(Ai, PathBuf)>>);
 
-fn ai_settings(state: &AppState) -> AiSettings {
+pub(crate) fn ai_settings(state: &AppState) -> AiSettings {
     serde_json::from_value(state.settings.get()["ai"].clone()).unwrap_or_default()
 }
 
@@ -158,7 +158,7 @@ pub struct SignInState(SignIn);
 
 /// The one model router: the running `Ai` uses it, and Test connection
 /// uses it while AI is off, so Nanocode runs on one thread either way.
-pub struct Models(Arc<Router>);
+pub struct Models(pub(crate) Arc<Router>);
 
 /// Starts AI if it's on, and follows every later settings change.
 pub fn init(app: &AppHandle) {

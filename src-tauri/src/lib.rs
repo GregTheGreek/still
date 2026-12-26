@@ -4,6 +4,7 @@ mod files;
 mod library;
 mod menu;
 mod pages;
+mod practice;
 mod settings;
 #[cfg(target_os = "linux")]
 mod single_instance;
@@ -92,6 +93,14 @@ pub fn run() {
             commands::style::check_style,
             commands::style::syntax_highlight,
             commands::links::open_url,
+            // Practice (section 20).
+            commands::practice::practice_get,
+            commands::practice::practice_set_plan,
+            commands::practice::practice_start,
+            commands::practice::practice_complete,
+            commands::practice::practice_choose_course,
+            commands::practice::practice_export,
+            commands::practice::practice_adapt,
             // AI (group C).
             commands::ai::ai_submit,
             commands::ai::ai_page,

@@ -1,0 +1,229 @@
+//! Practice commands (ARCHITECTURE.md section 20): the active plan, starting
+//! and finishing sessions, importing and exporting finished plans, and
+//! Adapt, the one request Practice makes to the writer's provider.
+
+use std::fs;
+use std::path::Path;
+
+use serde::Serialize;
+use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
+use writer_ai::providers::{self, CancelToken, ReviewModel, ReviewTurn};
+
+use crate::error::{CmdResult, CommandError};
+use crate::files;
+use crate::practice::{Plan, Practice, MAX_BYTES};
+use crate::state::AppState;
+
+const ADAPT_INSTRUCTIONS: &str = include_str!("../practice-adapt.md");
+
+/// Tells every window the active practice changed.
+fn changed(app: &AppHandle, practice: &Option<Practice>) {
+    let _ = app.emit("practice-changed", practice);
+}
+
+/// The active practice. A draft whose file is gone, such as one sent to
+/// the Trash, is forgotten here, so Start makes a new one.
+#[tauri::command]
+pub fn practice_get(app: AppHandle, state: State<'_, AppState>) -> CmdResult<Option<Practice>> {
+    let gone = state
+        .practice
+        .get()
+        .map(|p| p.drafts.values().any(|d| !Path::new(d).exists()))
+        .unwrap_or(false);
+    if !gone {
+        return Ok(state.practice.get());
+    }
+    let next = state.practice.update(|slot| {
+        if let Some(p) = slot.as_mut() {
+            p.drafts.retain(|_, d| Path::new(d).exists());
+        }
+        Ok(())
+    })?;
+    changed(&app, &next);
+    Ok(next)
+}
+
+/// Makes `plan` the active plan, or removes the active plan with `None`.
+/// The window asks the writer before replacing one. Drafts stay.
+#[tauri::command]
+pub fn practice_set_plan(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    plan: Option<Plan>,
+) -> CmdResult<Option<Practice>> {
+    let next = state.practice.set_plan(plan)?;
+    changed(&app, &next);
+    Ok(next)
+}
+
+/// The draft for session `number`, created empty in
+/// `Practice/<plan title>/` on first start. Still picks the name.
+#[tauri::command]
+pub fn practice_start(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    number: usize,
+) -> CmdResult<String> {
+    let library = state.library().canonicalize()?;
+    let (path, next) = state.practice.start(&library, number)?;
+    changed(&app, &next);
+    Ok(path)
+}
+
+/// Marks session `number` complete, or not complete again.
+#[tauri::command]
+pub fn practice_complete(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    number: usize,
+    done: bool,
+) -> CmdResult<Option<Practice>> {
+    let next = state.practice.update(|slot| {
+        let p = slot
+            .as_mut()
+            .ok_or_else(|| CommandError::Invalid("There's no active plan.".into()))?;
+        if number < 1 || number > p.plan.sessions.len() {
+            return Err(CommandError::Invalid(
+                "That session isn't in the plan.".into(),
+            ));
+        }
+        if done {
+            p.completed.insert(number);
+        } else {
+            p.completed.remove(&number);
+        }
+        Ok(())
+    })?;
+    changed(&app, &next);
+    Ok(next)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedCourse {
+    /// Where the course came from; Adapt checks it against pages with AI off.
+    path: String,
+    name: String,
+    text: String,
+    /// The file is a library page with AI turned off, so Adapt won't send it.
+    ai_off: bool,
+}
+
+fn source_key(path: &Path) -> String {
+    path.canonicalize()
+        .unwrap_or_else(|_| path.to_path_buf())
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Shows an Open panel for a course and reads the file the writer picks.
+#[tauri::command]
+pub async fn practice_choose_course(app: AppHandle) -> CmdResult<Option<ImportedCourse>> {
+    let handle = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        handle
+            .dialog()
+            .file()
+            .set_title("Import a course")
+            .add_filter("Markdown", &["md", "markdown", "txt"])
+            .blocking_pick_file()
+    })
+    .await
+    .map_err(|e| CommandError::Io(e.to_string()))?;
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    if fs::metadata(&path)?.len() > MAX_BYTES as u64 {
+        return Err(CommandError::Invalid(
+            "The file is larger than 64 KB. Practice imports smaller courses.".into(),
+        ));
+    }
+    let text = String::from_utf8(fs::read(&path)?)
+        .map_err(|_| CommandError::Invalid("The file isn't UTF-8 text.".into()))?;
+    let state = app.state::<AppState>();
+    let key = source_key(&path);
+    Ok(Some(ImportedCourse {
+        path: key.clone(),
+        name: path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        text,
+        ai_off: !state.ai_off.is_on(&key),
+    }))
+}
+
+/// Shows a Save panel and writes the finished plan the window built from
+/// the active plan alone, without drafts or progress.
+#[tauri::command]
+pub async fn practice_export(app: AppHandle, name: String, text: String) -> CmdResult<bool> {
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .set_title("Export plan")
+            .set_file_name(format!("{}.md", files::name_from_first_line(&name)))
+            .add_filter("Markdown", &["md"])
+            .blocking_save_file()
+    })
+    .await
+    .map_err(|e| CommandError::Io(e.to_string()))?;
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(false);
+    };
+    files::write_atomic(&path, text.as_bytes())?;
+    Ok(true)
+}
+
+/// Adapt: sends the course text and the writer's preferences, and nothing
+/// else, to the on-demand model in one request with no tools, and returns
+/// its answer for the window to validate. Refused while AI is off, and for
+/// a course read from a page with AI off (`source` is the imported file;
+/// none for the bundled course).
+#[tauri::command]
+pub async fn practice_adapt(
+    state: State<'_, AppState>,
+    models: State<'_, super::ai::Models>,
+    course: String,
+    preferences: String,
+    source: Option<String>,
+) -> CmdResult<String> {
+    let settings = super::ai::ai_settings(&state);
+    if !settings.enabled {
+        return Err(CommandError::Invalid(
+            "Turn on AI in Settings › AI to adapt a course.".into(),
+        ));
+    }
+    if source.is_some_and(|s| !state.ai_off.is_on(&source_key(Path::new(&s)))) {
+        return Err(CommandError::Invalid(
+            "AI is off for the page this course came from.".into(),
+        ));
+    }
+    if course.len() + preferences.len() > MAX_BYTES {
+        return Err(CommandError::Invalid(
+            "The course is larger than 64 KB.".into(),
+        ));
+    }
+    let provider = providers::resolve(&settings, &settings.on_demand_model)
+        .map_err(|e| CommandError::Invalid(e.to_string()))?;
+    let prefs = preferences.trim();
+    let prompt = format!(
+        "<course>\n{}\n</course>\n\n<preferences>\n{}\n</preferences>",
+        course.trim(),
+        if prefs.is_empty() { "(none)" } else { prefs }
+    );
+    let turn = ReviewTurn {
+        provider,
+        model: settings.on_demand_model.model.clone(),
+        instructions: ADAPT_INSTRUCTIONS.into(),
+        prompt,
+        tools: vec![],
+        timeout_secs: 180,
+    };
+    let out = models
+        .0
+        .review(turn, CancelToken::new())
+        .await
+        .map_err(|e| CommandError::Invalid(e.to_string()))?;
+    Ok(out.final_message)
+}

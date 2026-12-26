@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::CmdResult;
 use crate::pages::AiOffPages;
+use crate::practice::PracticeStore;
 use crate::settings::Settings;
 
 /// A window's frame in logical points.
@@ -124,6 +125,8 @@ pub struct AppState {
     pub pending_update: Mutex<Option<tauri_plugin_updater::Update>>,
     /// Pages with AI turned off.
     pub ai_off: AiOffPages,
+    /// The active practice plan and its drafts.
+    pub practice: PracticeStore,
 }
 
 impl AppState {
@@ -131,6 +134,7 @@ impl AppState {
         AppState {
             settings,
             ai_off: AiOffPages::load(&data_dir),
+            practice: PracticeStore::load(&data_dir),
             data_dir,
             windows: Mutex::new(BTreeMap::new()),
             last_focused: Mutex::new(None),

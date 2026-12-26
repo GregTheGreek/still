@@ -4,7 +4,7 @@
 // commands, opening documents, dropped files and quitting. Each tab's
 // document and editor live in DocumentTab.tsx.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import {
@@ -27,6 +27,10 @@ import type { DocState } from "./document";
 import { Sidebar, type SidebarProps } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { useEdgeReveal } from "./useEdgeReveal";
+import type { ShownExercise } from "../practice/PracticePanel";
+
+// Practice loads only when the writer opens it (section 20).
+const PracticePanel = lazy(() => import("../practice/PracticePanel").then((m) => ({ default: m.PracticePanel })));
 
 type DocInit = Extract<WindowInit, { kind: "document" }>;
 
@@ -81,6 +85,11 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const [typing, setTyping] = useState(false);
   const [modesVersion, setModesVersion] = useState(0);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [practiceOpen, setPracticeOpen] = useState(false);
+  /** The exercise shown above its draft until the writer types there. */
+  const [exercise, setExercise] = useState<ShownExercise | null>(null);
+  const exerciseRef = useRef(exercise);
+  exerciseRef.current = exercise;
 
   // The tab bar and the traffic lights reveal near the top; the sidebar near the left edge.
   const [barShown, flashBar] = useEdgeReveal({ near: (e) => e.clientY <= TOP_ZONE, blocked: typing });
@@ -142,6 +151,9 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   }, []);
 
   const onTyping = useCallback(() => {
+    const ex = exerciseRef.current;
+    const { tabs, activeId } = cur.current;
+    if (ex && tabs.find((t) => t.id === activeId)?.path === ex.path) setExercise(null);
     setTyping(true);
     if (typingTimer.current) clearTimeout(typingTimer.current);
     typingTimer.current = setTimeout(() => setTyping(false), TYPING_IDLE_MS);
@@ -423,6 +435,12 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
 
   const activePath = tabs.find((t) => t.id === activeId)?.path ?? null;
 
+  const openForPractice = async (path: string) => {
+    const open = cur.current.tabs.find((t) => t.path === path);
+    if (open) return select(open.id);
+    await windows.open(path, null, false);
+  };
+
   return (
     <div className="flex h-screen bg-paper text-ink">
       <TabBar
@@ -458,6 +476,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           request={request}
           onError={(m) => active()?.showError(m)}
           onBusyChange={setSidebarBusy}
+          onPractice={() => setPracticeOpen(true)}
           research={
             researchOn
               ? {
@@ -488,8 +507,21 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           onGone={dropTab}
           onTyping={onTyping}
           onModes={() => setModesVersion((n) => n + 1)}
+          exercise={exercise && t.path === exercise.path ? exercise : null}
+          onDismissExercise={() => setExercise(null)}
+          onOpenPath={(path) => void openForPractice(path).catch((e) => active()?.showError(errorMessage(e)))}
         />
       ))}
+      {practiceOpen && (
+        <Suspense fallback={null}>
+          <PracticePanel
+            settings={settings}
+            onClose={() => setPracticeOpen(false)}
+            onOpen={openForPractice}
+            onShowExercise={setExercise}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

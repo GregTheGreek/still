@@ -25,6 +25,7 @@ Contents:
 17. Quality, testing and performance
 18. Roadmap
 19. Risks and open questions
+20. Practice
 
 ## 1. Decisions at a glance
 
@@ -327,6 +328,7 @@ Everything is under `~/Library/Application Support/<bundle id>/`:
 | `windows.json` | Open windows with their tabs, frames and caret positions, restored on launch. |
 | `feedback/<hash>.json` | Margin feedback for one document, keyed by an FNV-1a 64-bit hash of its path (section 9). |
 | `ai-off.json` | The paths of pages the writer turned AI off for (section 7). |
+| `practice.json` | The active Practice plan, the current session, completed sessions and each session's draft path (section 20). |
 | `memory/` | Writing memory as Markdown files (section 11). |
 | `preferences/events.jsonl` | Accept and dismiss decisions, without document text (section 11). |
 | `cache/reviews.json`, `cache/web/` | Results of past reviews and fetched pages, so unchanged text is never sent twice. |
@@ -1154,3 +1156,52 @@ About one to two weeks for the CLI and MCP server, mostly the socket server and 
 - Should the switch also allow reading only, so an agent can read the library but never add notes?
 - Does `capture` need a fixed capture document, or does it take any path?
 - On Linux the app's own binary is already `still`, and it already listens on a socket in `$XDG_RUNTIME_DIR` for later launches (section 6). Should the CLI be subcommands of that binary on Linux, and should the CLI's socket be that one?
+
+## 20. Practice
+
+Practice gives the writer one small exercise when they sit down to write. It is hidden until the writer opens it from the **Practice** row at the bottom of the library sidebar, and its code (`src/practice/`) is a lazy-loaded chunk, like `src/review/`. Greg asked for it as an experiment on 2026-12-26; this is v1.
+
+### What the writer does
+
+1. **Choose a course.** The panel slides in from the right and offers the bundled seven-session course, *The Crossing Book* (`src/practice/crossing-book.md`), or **Import a Markdown file…**.
+2. **Preview.** The panel shows the plan's title, the first exercise in full, the other session titles and which earlier session each builds on. **Accept plan** saves it; **Discard** drops it. Accepting while a plan is active asks first, inline, and drafts stay.
+3. **Write.** **Start** creates an empty document at `Practice/<plan title>/NN <session title>.md` in the library, opens it in a tab and closes the panel. The exercise shows in a card above the page, outside the editor and the file, until the writer types in that tab. **Show exercise** in the panel brings it back.
+4. **Reflect.** **Finish** shows the session's one Look back question, with **Back to the text** and **Mark complete**. No grade, no word count.
+5. **Come back.** The panel offers the unfinished session (**Resume**) or the next one not complete (**Start**). A session that revisits an earlier one shows **Open “<title>” in another tab**, on the card and in the panel; nothing opens an earlier draft without that click. Nothing is ever overdue, and there are no reminders or streaks.
+
+### The plan
+
+Both import paths produce the same structure, checked by `validatePlan` in `src/practice/plan.ts` before any preview, and again by `Plan::validate` in Rust before it is saved:
+
+```ts
+type Plan = { title: string; sessions: { title: string; exercise: string; reflection: string; revisit?: number }[] }
+```
+
+1 to 30 sessions, non-empty one-line titles, non-empty exercises and questions, no unknown fields, `revisit` an earlier session number, and at most 64 KiB in all. A plan that fails leaves the active plan unchanged. Course text is shown as React text, never as HTML or Markdown.
+
+**A finished plan** in Markdown, which imports with AI off: one `#` title; one `##` heading per session; an optional `Revisit N` line directly under a heading; the exercise; and a last paragraph beginning `**Look back**`, which is the question. Text before the first `##` is an introduction and is skipped; headings inside code fences are text. A file that doesn't parse shows the errors and a format example. **Export plan…** writes the active plan in this format through a Save panel, without drafts or progress, and it reads back unchanged.
+
+### Adapt
+
+With AI on and an on-demand model chosen, the preview offers a preferences field ("Morytania, political intrigue, 15 minutes") and **Adapt…**, which first shows the provider and model, the course text with its length, and the preferences, and sends only those after **Send**. `practice_adapt` makes one `ReviewTurn` with no tools, the instructions in `src-tauri/src/practice-adapt.md`, and a prompt holding only the course and preferences in tags; no drafts, memory, writing history or keys. The model answers with JSON `{warnings, plan}`; the frontend validates it like an import, and shows the warnings, capped at 10 short sentences, as advice above the preview. Rust refuses Adapt while AI is off in Settings and for a course imported from a library page with AI off. With AI off, the field is disabled and says why. Once accepted, an adapted plan is a plan like any other and works offline.
+
+### State and commands
+
+`practice.json` (`src-tauri/src/practice.rs`) holds the one active plan, the current session, completed sessions and each session's draft path. Draft paths follow renames, moves and the library's move as `ai-off.json` does. A draft that is gone, such as one in the Trash, is forgotten when the panel next loads, and Start makes a new one. Removing the plan deletes `practice.json` only; every draft stays. A draft starts as `NN <session title>.md` and, like every library document, is renamed after its first line once the writer types; `practice.json` follows the rename.
+
+| Command | Does |
+|---|---|
+| `practice_get()` | The active practice, or null. |
+| `practice_set_plan(plan)` | Validate and save a plan, or remove it with null. |
+| `practice_start(number)` → path | The session's draft, created on first start; makes it current. |
+| `practice_complete(number, done)` | Mark a session complete or not. |
+| `practice_choose_course()` | An Open panel; reads a file of at most 64 KiB and says whether it is a page with AI off. |
+| `practice_export(name, text)` | A Save panel for the finished plan. |
+| `practice_adapt(course, preferences, source)` → text | The one model request above. |
+
+Every change is broadcast as `practice-changed` to every window.
+
+### Left out of v1
+
+Reminders, streaks, automatic critique, a marketplace, executable extensions, and any reading of drafts by Still or the model.
+

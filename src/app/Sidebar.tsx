@@ -36,6 +36,8 @@ export interface SidebarProps {
   onError(message: string): void;
   /** True while the search field has focus, a menu is open, or a move, drag or folder name is under way. */
   onBusyChange?(busy: boolean): void;
+  /** Opens the Practice panel (section 20). */
+  onPractice?(): void;
   /** The latest research runs, while research is on. */
   research: {
     runs: Dossier[];
@@ -435,6 +437,19 @@ export function Sidebar(props: SidebarProps) {
           renderBody(tree, 0)
         ) : null}
       </div>
+
+      {props.onPractice && (
+        <div className="shrink-0 border-t border-ink/10 px-2 pt-2 pb-2">
+          <button
+            type="button"
+            onClick={props.onPractice}
+            className="flex w-full items-baseline justify-between rounded-md px-2 py-1 text-left hover:bg-ink/5"
+          >
+            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Practice</span>
+            <span className="text-[12px] text-ink-faint">One exercise a day</span>
+          </button>
+        </div>
+      )}
 
       {props.research && (
         <section aria-label="Research" className="shrink-0 border-t border-ink/10 px-2 pt-2 pb-3">
