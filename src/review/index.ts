@@ -559,7 +559,9 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
       root.unmount();
       host.remove();
       column.style.transform = "";
-      view.dispatch(notesMeta(view.state.tr, { type: "remove", ids: notesOf(view.state).notes.map((n) => n.id) }));
+      // Closing a tab destroys its editor before the review stops, and a
+      // destroyed editor throws on dispatch; there are no notes left to clear.
+      if (!view.isDestroyed) view.dispatch(notesMeta(view.state.tr, { type: "remove", ids: notesOf(view.state).notes.map((n) => n.id) }));
     },
   };
 }

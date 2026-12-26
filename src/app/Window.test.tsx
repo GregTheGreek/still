@@ -82,6 +82,12 @@ beforeEach(() => {
           disk.set(path, { text: "", mtime: ++clock });
           return path;
         }
+        case "ai_page":
+          return true;
+        case "ai_feedback":
+        case "ai_decisions":
+        case "ai_research_list":
+          return [];
         case "set_window_tabs":
           reported = args as unknown as { tabs: TabDoc[]; folder: string };
           return null;
@@ -100,13 +106,13 @@ afterEach(async () => {
   clearMocks();
 });
 
-async function openWindow(tabs: TabDoc[]) {
+async function openWindow(tabs: TabDoc[], settings: Settings = SETTINGS) {
   const { DocumentWindow } = await import("./Window");
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host, { onUncaughtError: (e) => errors.push(e), onCaughtError: (e) => errors.push(e) });
   await act(async () => {
-    root!.render(<DocumentWindow init={{ kind: "document", tabs, active: 0, folder: LIB }} initialSettings={SETTINGS} />);
+    root!.render(<DocumentWindow init={{ kind: "document", tabs, active: 0, folder: LIB }} initialSettings={settings} />);
   });
   await settle();
 }
@@ -244,6 +250,26 @@ describe("closing a tab whose file is gone", () => {
     await openWindow([]);
     await closeTab("Untitled");
     expect(closedWindow()).toBe(true);
+  });
+});
+
+describe("closing tabs with AI on", () => {
+  it("keeps the window working, down to the last tab", async () => {
+    disk.set(`${LIB}/Welcome.md`, { text: "Welcome\n", mtime: 1 });
+    disk.set(`${LIB}/Page.md`, { text: "Page\n", mtime: 1 });
+    await openWindow([doc(`${LIB}/Welcome.md`), doc(`${LIB}/Page.md`)], { ...SETTINGS, ai: { enabled: true } } as Settings);
+    // The review layer loads as its own chunk; wait until both tabs have it.
+    const reviews = () => calls.filter((c) => c === "ai_feedback").length;
+    for (let i = 0; i < 40 && reviews() < 2; i++) await settle();
+    expect(reviews()).toBe(2);
+
+    await closeTab("Page");
+    expect(errors).toEqual([]);
+    expect(tabTitles()).toEqual(["Welcome"]);
+    await closeTab("Welcome");
+    expect(errors).toEqual([]);
+    expect(tabTitles()).toEqual(["Untitled"]);
+    expect(host.querySelector(".ProseMirror")).not.toBeNull();
   });
 });
 
