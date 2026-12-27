@@ -71,7 +71,7 @@ function pageCount(f: FolderEntry): number {
 
 /** Pixels the pointer moves before pressing on a page or folder becomes a drag. */
 const DRAG_SLOP = 5;
-/** The sidebar's buttons that aren't rows of the tree, such as Research's Show All…: a faint fill shows they can be clicked. */
+/** The sidebar's buttons that aren't rows of the tree, such as Research's Show All: a faint fill shows they can be clicked. */
 const QUIET_BUTTON = "rounded-md bg-ink/[0.06] text-ink/70 hover:bg-ink/10 hover:text-ink";
 
 interface Drag {
@@ -463,7 +463,7 @@ export function Sidebar(props: SidebarProps) {
                 className={`px-2 py-0.5 text-[12px] ${QUIET_BUTTON}`}
                 onClick={() => props.research?.onAction("ai-past-research")}
               >
-                Show All…
+                Show All
               </button>
             )}
           </div>
