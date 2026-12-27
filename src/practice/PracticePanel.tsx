@@ -3,7 +3,7 @@
 // session at a time. It slides in from the right when opened from the
 // library and loads nothing before that. Course text is shown as plain text.
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { aiSettings, errorMessage, type Settings } from "../platform/commands";
 import { nextSession, onPracticeChanged, practice, type Practice } from "./api";
 import crossingBook from "./crossing-book.md?raw";
@@ -42,6 +42,12 @@ type View =
   | { kind: "preview"; source: Source; plan: Plan | null; warnings: string[]; adapted: boolean; errors?: string[] }
   | { kind: "reflect"; number: number };
 
+// The panel's width in CSS pixels; the writer drags its left edge, and this
+// width outlasts closing the panel and restarting.
+const WIDTH_KEY = "practice.width";
+const DEFAULT_WIDTH = 352;
+const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, 288), Math.max(288, window.innerWidth * 0.7)));
+
 const button = "rounded-lg px-3 py-1 text-[13px] font-medium";
 const primary = `${button} bg-ink text-paper disabled:opacity-40`;
 const secondary = `${button} text-ink hover:bg-ink/10 disabled:opacity-40`;
@@ -63,6 +69,9 @@ export function PracticePanel(props: PracticePanelProps) {
   const [state, setState] = useState<Practice | null | undefined>(undefined);
   const [view, setView] = useState<View>({ kind: "home" });
   const [error, setError] = useState<string | null>(null);
+  const [width, setWidth] = useState(() => clampWidth(Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH));
+
+  useEffect(() => localStorage.setItem(WIDTH_KEY, String(width)), [width]);
 
   useEffect(() => {
     void practice.get().then(setState, (e) => setError(errorMessage(e)));
@@ -198,11 +207,40 @@ export function PracticePanel(props: PracticePanelProps) {
     );
   }
 
+  const resize = (e: ReactPointerEvent) => {
+    e.preventDefault();
+    const move = (m: PointerEvent) => setWidth(clampWidth(window.innerWidth - m.clientX));
+    const up = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      document.body.style.cursor = "";
+    };
+    document.body.style.cursor = "col-resize";
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
   return (
     <aside
       aria-label="Practice"
-      className="fixed inset-y-0 right-0 z-40 flex w-[22rem] max-w-full flex-col border-l border-ink/10 bg-paper font-sans text-[13px] text-ink shadow-xl"
+      style={{ width }}
+      className="fixed inset-y-0 right-0 z-40 flex max-w-full flex-col border-l border-ink/10 bg-paper font-sans text-[13px] text-ink shadow-xl"
     >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize Practice"
+        aria-valuenow={width}
+        tabIndex={0}
+        title="Drag to resize; double-click to reset"
+        onPointerDown={resize}
+        onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft") setWidth((w) => clampWidth(w + 16));
+          if (e.key === "ArrowRight") setWidth((w) => clampWidth(w - 16));
+        }}
+        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize outline-none hover:bg-ink/10 focus-visible:bg-ink/10"
+      />
       <div className="h-11 shrink-0" data-tauri-drag-region />
       <header className="flex items-center justify-between px-4 pb-2">
         <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Practice</h2>
@@ -286,12 +324,12 @@ function Preview(props: {
   const provider = ai.providers.find((p) => p.id === ai.onDemandModel.provider);
   const canAdapt = ai.enabled && !!provider && !!ai.onDemandModel.model && !view.source.aiOff;
   const [prefs, setPrefs] = useState("");
-  const [step, setStep] = useState<"idle" | "confirm" | "sending">("idle");
+  const [sending, setSending] = useState(false);
   const [adaptErrors, setAdaptErrors] = useState<string[] | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
 
   const adapt = async () => {
-    setStep("sending");
+    setSending(true);
     setAdaptErrors(null);
     try {
       const reply = await practice.adapt(view.source.text, prefs, view.source.path);
@@ -301,7 +339,7 @@ function Preview(props: {
     } catch (e) {
       setAdaptErrors([errorMessage(e)]);
     }
-    setStep("idle");
+    setSending(false);
   };
 
   const plan = view.plan;
@@ -360,10 +398,9 @@ function Preview(props: {
                 value={prefs}
                 onChange={(e) => {
                   setPrefs(e.target.value);
-                  setStep("idle");
                   setConfirmReplace(false);
                 }}
-                onKeyDown={(e) => e.key === "Enter" && step === "idle" && setStep("confirm")}
+                onKeyDown={(e) => e.key === "Enter" && !sending && void adapt()}
                 placeholder="Morytania, political intrigue, 15 minutes"
                 // Place and character names are what people type here.
                 autoCorrect="off"
@@ -382,35 +419,15 @@ function Preview(props: {
                   : "Fitting a course to your setting or time uses AI, which is off. Turn it on in Settings › AI to use it. The plan above works as it is."}
             </p>
           )}
-          {!canAdapt ? null : step === "idle" ? (
-            <button type="button" className={secondary} onClick={() => setStep("confirm")}>
-              Adapt…
-            </button>
-          ) : (
-            <div className="space-y-2 rounded-lg border border-ink/15 p-3" role="dialog" aria-label="What Adapt sends">
-              <p className="text-[12px]">
-                Still will send this to <strong>{provider!.label || provider!.kind}</strong> ({ai.onDemandModel.model}), and nothing else:
+          {canAdapt && (
+            <div className="space-y-1">
+              <button type="button" className={secondary} disabled={sending} onClick={() => void adapt()}>
+                {sending ? "Adapting…" : "Adapt"}
+              </button>
+              <p className="text-[12px] text-ink-faint">
+                Sends the course ({view.source.text.length.toLocaleString()} characters) and this text to{" "}
+                {provider!.label || provider!.kind} ({ai.onDemandModel.model}), and nothing else: no drafts, history, memory or keys.
               </p>
-              <ul className="list-disc pl-4 text-[12px] text-ink/80">
-                <li>
-                  The course text, {view.source.text.length.toLocaleString()} characters
-                  {view.source.path ? ` from ${view.source.name}` : ""}
-                </li>
-                <li>{prefs.trim() ? `Your preferences: “${prefs.trim()}”` : "No preferences"}</li>
-              </ul>
-              <details className="text-[12px]">
-                <summary className="cursor-pointer text-ink-faint">Show the course text</summary>
-                <pre className="mt-1 max-h-48 overflow-auto whitespace-pre-wrap rounded-md bg-ink/5 p-2 font-mono text-[11px]">{view.source.text}</pre>
-              </details>
-              <p className="text-[12px] text-ink-faint">No drafts, writing history, memory or keys go with it, and the model gets no tools.</p>
-              <div className="flex gap-2">
-                <button type="button" className={primary} disabled={step === "sending"} onClick={() => void adapt()}>
-                  {step === "sending" ? "Adapting…" : "Send"}
-                </button>
-                <button type="button" className={secondary} disabled={step === "sending"} onClick={() => setStep("idle")}>
-                  Cancel
-                </button>
-              </div>
             </div>
           )}
           {adaptErrors && (
