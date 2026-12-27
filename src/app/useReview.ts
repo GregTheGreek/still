@@ -20,7 +20,7 @@ export function useReview(
   editor: EditorHandle | null,
   settings: Settings,
   /** `key`: the document's key now; `active`: whether this editor's tab is in front; only that tab answers the AI menu. */
-  doc: { key: string; title: () => string; folder: () => string; active?: () => boolean },
+  doc: { key: string; title: () => string; folder: () => string; active?: () => boolean; onPanelOpen?: () => void },
   onError: (message: string) => void,
 ): { session: () => ReviewSession | null; page: PageAi | null } {
   const ai = aiSettings(settings.ai);
@@ -59,6 +59,7 @@ export function useReview(
         libraryFolder: () => latest.current.doc.folder(),
         ambient: latest.current.ambient,
         research: latest.current.research,
+        onPanelOpen: () => latest.current.doc.onPanelOpen?.(),
       });
       if (stopped) s.stop();
       else session.current = s;

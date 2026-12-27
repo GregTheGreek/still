@@ -74,6 +74,8 @@ export interface TabProps {
   onDismissExercise?(): void;
   /** Opens a document in another tab: the earlier draft an exercise builds on. */
   onOpenPath?(path: string): void;
+  /** The review layer opened the research panel or the activity log. */
+  onSidePanel?(): void;
   ref?: Ref<TabHandle>;
 }
 
@@ -196,6 +198,7 @@ export function DocumentTab(props: TabProps) {
       title: () => editor?.blocks()[0]?.markdown.replace(/^#+\s*/, "").slice(0, 80) ?? "",
       folder: () => settings.library.folder,
       active: () => latest.current.active,
+      onPanelOpen: () => latest.current.onSidePanel?.(),
     },
     setError,
   );

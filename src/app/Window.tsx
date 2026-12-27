@@ -435,6 +435,12 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
 
   const activePath = tabs.find((t) => t.id === activeId)?.path ?? null;
 
+  /** Practice takes the right-hand spot from the research panel and the activity log. */
+  const openPractice = () => {
+    handles.current.forEach((h) => h.review()?.closePanels());
+    setPracticeOpen(true);
+  };
+
   const openForPractice = async (path: string) => {
     const open = cur.current.tabs.find((t) => t.path === path);
     if (open) return select(open.id);
@@ -476,7 +482,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           request={request}
           onError={(m) => active()?.showError(m)}
           onBusyChange={setSidebarBusy}
-          onPractice={() => setPracticeOpen(true)}
+          onPractice={openPractice}
           research={
             researchOn
               ? {
@@ -509,6 +515,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           onModes={() => setModesVersion((n) => n + 1)}
           exercise={exercise && t.path === exercise.path ? exercise : null}
           onDismissExercise={() => setExercise(null)}
+          onSidePanel={() => setPracticeOpen(false)}
           onOpenPath={(path) => void openForPractice(path).catch((e) => active()?.showError(errorMessage(e)))}
         />
       ))}

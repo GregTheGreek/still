@@ -1163,7 +1163,7 @@ Practice gives the writer one small exercise when they sit down to write. It is 
 
 ### What the writer does
 
-1. **Choose a course.** The panel slides in from the right and offers the bundled seven-session course, *The Crossing Book* (`src/practice/crossing-book.md`), or **Import a Markdown file…**.
+1. **Choose a course.** The panel slides in from the right, in the spot the research panel and the review activity log use; opening any of them closes the others, so only one shows at a time. It offers the bundled seven-session course, *The Crossing Book* (`src/practice/crossing-book.md`), or **Import a Markdown file…**.
 2. **Preview.** The panel shows the plan's title, the first exercise in full, the other session titles and which earlier session each builds on. **Accept plan** saves it; **Discard** drops it. Accepting while a plan is active asks first, inline, and drafts stay.
 3. **Write.** **Start** creates an empty document at `Practice/<plan title>/NN <session title>.md` in the library, opens it in a tab and closes the panel. The exercise shows in a card above the page, outside the editor and the file, until the writer types in that tab. **Show exercise** in the panel brings it back.
 4. **Reflect.** **Finish** shows the session's one Look back question, with **Back to the text** and **Mark complete**. No grade, no word count.

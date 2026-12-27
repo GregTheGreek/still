@@ -312,3 +312,32 @@ describe("a Practice session", () => {
     expect(errors).toEqual([]);
   });
 });
+
+describe("the right-hand panels", () => {
+  it("shows Practice or the research panel, never both", async () => {
+    disk.set(`${LIB}/Welcome.md`, { text: "Welcome\n", mtime: 1 });
+    await import("../review");
+    await openWindow([doc(`${LIB}/Welcome.md`)], { ...SETTINGS, ai: { enabled: true, research: { enabled: true } } } as Settings);
+    for (let i = 0; i < 100 && !calls.includes("ai_feedback"); i++) await settle();
+    const research = () => document.querySelector('aside[aria-label="Research"]');
+    const practicePanel = () => host.querySelector('aside[aria-label="Practice"]');
+    const openResearch = async () => {
+      await act(async () => emit("menu-action", "ai-research"));
+      await settle();
+    };
+
+    await openResearch();
+    expect(research()).not.toBeNull();
+    // Opening Practice closes the research panel.
+    const practiceRow = [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Practice"))!;
+    await act(async () => practiceRow.click());
+    for (let i = 0; i < 20 && !practicePanel(); i++) await settle();
+    expect(practicePanel()).not.toBeNull();
+    expect(research()).toBeNull();
+    // Opening research closes Practice.
+    await openResearch();
+    expect(research()).not.toBeNull();
+    expect(practicePanel()).toBeNull();
+    expect(errors).toEqual([]);
+  });
+});

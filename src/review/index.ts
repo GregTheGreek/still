@@ -37,6 +37,9 @@ export interface ReviewOptions {
   research: boolean;
   /** Where "Save as document" puts a dossier: the library folder in view. */
   libraryFolder?: () => string;
+  /** The research panel or the activity log opened, in the window's right-hand
+   *  spot; the window closes Practice, which uses the same spot. */
+  onPanelOpen?: () => void;
   backend?: AiBackend;
 }
 
@@ -52,6 +55,8 @@ export interface ReviewSession {
     /** Calls back when a run starts or changes phase. */
     onChange(cb: () => void): () => void;
   };
+  /** Closes the research panel and the activity log, for Practice to open in their place. */
+  closePanels(): void;
   /** Stops the trigger, cancels the document's work and removes the UI. The
    *  editor keeps the plugins' (empty) state until it is recreated. */
   stop(): void;
@@ -525,6 +530,15 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
   await reopen().catch(fail("Couldn't load saved feedback"));
   void checkLearning().catch(() => {});
 
+  // Only one panel uses the right-hand side of the window at a time.
+  const panelOpen = () => store.get().research.open || store.get().activityOpen;
+  let wasOpen = panelOpen();
+  const unwatchPanels = store.subscribe(() => {
+    const now = panelOpen();
+    if (now && !wasOpen) opts.onPanelOpen?.();
+    wasOpen = now;
+  });
+
   return {
     action,
     setOptions(next) {
@@ -549,7 +563,11 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
         });
       },
     },
+    closePanels() {
+      if (panelOpen()) store.set({ research: { ...store.get().research, open: false }, activityOpen: false });
+    },
     stop() {
+      unwatchPanels();
       trigger?.stop();
       unlisten();
       window.removeEventListener("keydown", onKey, true);
