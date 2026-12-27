@@ -71,6 +71,8 @@ function pageCount(f: FolderEntry): number {
 
 /** Pixels the pointer moves before pressing on a page or folder becomes a drag. */
 const DRAG_SLOP = 5;
+/** The sidebar's buttons that aren't rows of the tree, such as Research's All…: a faint fill shows they can be clicked. */
+const QUIET_BUTTON = "rounded-md bg-ink/[0.06] text-ink/70 hover:bg-ink/10 hover:text-ink";
 
 interface Drag {
   path: string;
@@ -443,10 +445,10 @@ export function Sidebar(props: SidebarProps) {
           <button
             type="button"
             onClick={props.onPractice}
-            className="flex w-full items-baseline justify-between rounded-md px-2 py-1 text-left hover:bg-ink/5"
+            className={`flex w-full items-baseline justify-between px-2 py-1.5 text-left ${QUIET_BUTTON}`}
           >
-            <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">Practice</span>
-            <span className="text-[12px] text-ink-faint">One exercise a day</span>
+            <span className="text-[11px] font-semibold uppercase tracking-[0.06em]">Practice</span>
+            <span className="text-[12px]">One exercise a day</span>
           </button>
         </div>
       )}
@@ -458,7 +460,7 @@ export function Sidebar(props: SidebarProps) {
             {props.research.runs.length > 0 && (
               <button
                 type="button"
-                className="text-[12px] text-ink-faint hover:text-ink"
+                className={`px-2 py-0.5 text-[12px] ${QUIET_BUTTON}`}
                 onClick={() => props.research?.onAction("ai-past-research")}
               >
                 All…
@@ -487,7 +489,7 @@ export function Sidebar(props: SidebarProps) {
                 <button
                   type="button"
                   onClick={() => props.research?.onAction("ai-research")}
-                  className="block w-full rounded-md px-2 py-1 text-left text-ink-faint hover:bg-ink/5 hover:text-ink"
+                  className={`block w-full px-2 py-1 text-left ${QUIET_BUTTON}`}
                 >
                   {keys("Ask a question… ⌘⇧E")}
                 </button>
