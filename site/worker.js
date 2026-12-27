@@ -39,6 +39,32 @@ const BUILDS = [
   { key: "deb", ending: ".deb", label: "Linux", kind: ".deb", detail: "Debian and Ubuntu, x86_64" },
 ];
 
+// The page's only script, and the headers every page response carries. The
+// policy allows that one script by its hash, the page's own style block, and
+// images, fonts and the Practice files from this site. Nothing may frame the page.
+const SCRIPT = `(${demo})();`;
+let pageHeaders;
+async function securityHeaders() {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(SCRIPT));
+  const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  return {
+    "content-security-policy": [
+      "default-src 'none'",
+      `script-src 'sha256-${hash}'`,
+      "style-src 'unsafe-inline'",
+      "img-src 'self'",
+      "font-src 'self'",
+      "connect-src 'self'",
+      "base-uri 'none'",
+      "form-action 'none'",
+      "frame-ancestors 'none'",
+    ].join("; "),
+    "x-frame-options": "DENY",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "strict-origin-when-cross-origin",
+  };
+}
+
 const handler = {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -52,6 +78,7 @@ const handler = {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": `public, max-age=60`,
+          ...(await (pageHeaders ??= securityHeaders())),
         },
       });
     }
@@ -71,7 +98,11 @@ const handler = {
       });
       if (!upstream.ok) return new Response("Not found", { status: 404 });
       return new Response(upstream.body, {
-        headers: { "content-type": file[1], "cache-control": `public, max-age=${STATIC_TTL}` },
+        headers: {
+          "content-type": file[1],
+          "cache-control": `public, max-age=${STATIC_TTL}`,
+          "x-content-type-options": "nosniff",
+        },
       });
     }
 
@@ -416,7 +447,7 @@ function renderPage(releases) {
     <span>Set in IBM Plex</span>
   </div>
 </footer>
-<script>(${demo})();</script>
+<script>${SCRIPT}</script>
 </body>
 </html>`;
 }
