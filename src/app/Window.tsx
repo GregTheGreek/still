@@ -75,6 +75,8 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
 
   const [settings, setSettings] = useState(initialSettings);
   const [folder, setFolder] = useState(init.folder);
+  // Each window keeps its own Practice width; windows.json remembers it.
+  const practiceWidth = useRef(init.practiceWidth ?? null);
   const folderRef = useRef(folder);
   folderRef.current = folder;
   const [pinned, setPinned] = useState(false);
@@ -525,6 +527,11 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         <Suspense fallback={null}>
           <PracticePanel
             settings={settings}
+            width={practiceWidth.current}
+            onWidth={(w) => {
+              practiceWidth.current = w;
+              void windows.setPracticeWidth(w).catch(() => {});
+            }}
             onClose={() => setPracticeOpen(false)}
             onOpen={openForPractice}
             onShowExercise={setExercise}

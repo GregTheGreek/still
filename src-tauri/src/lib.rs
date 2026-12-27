@@ -83,6 +83,7 @@ pub fn run() {
             commands::settings::install_update,
             commands::windows::window_init,
             commands::windows::set_window_tabs,
+            commands::windows::set_window_practice_width,
             commands::windows::take_open_requests,
             commands::windows::set_window_chrome,
             commands::windows::open_window,

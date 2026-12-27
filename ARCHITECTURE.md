@@ -328,7 +328,7 @@ Everything is under `~/Library/Application Support/<bundle id>/`:
 | Path | Contents |
 |---|---|
 | `settings.json` | All settings (section 6). Written atomically. |
-| `windows.json` | Open windows with their tabs, frames and caret positions, restored on launch. |
+| `windows.json` | Open windows with their tabs, frames, caret positions and Practice panel widths, restored on launch. |
 | `feedback/<hash>.json` | Margin feedback for one document, keyed by an FNV-1a 64-bit hash of its path (section 9). |
 | `ai-off.json` | The paths of pages the writer turned AI off for (section 7). |
 | `practice.json` | The active Practice plan, the current session, completed sessions and each session's draft path (section 20). |
@@ -428,7 +428,7 @@ The frontend's only way into Rust. Names and payloads, with `src/platform/comman
 | `copy_image(docPath, srcPath)` → relative path | For pasted and dropped images. |
 | `get_settings()`, `set_settings(patch)` | Read and change settings. |
 | `check_for_update()`, `install_update()` | The opt-in updater (Settings › About). |
-| `window_init()`, `set_window_tabs(tabs, active, folder)`, `take_open_requests()`, `open_window(path, folder, newWindow)`, `set_window_chrome(visible)`, `open_settings(tab)`, `ready_to_quit()` | Each window's tabs, for `windows.json`, the title and routing file events; opening documents in tabs; the traffic lights; saving before quit. |
+| `window_init()`, `set_window_tabs(tabs, active, folder)`, `set_window_practice_width(width)`, `take_open_requests()`, `open_window(path, folder, newWindow)`, `set_window_chrome(visible)`, `open_settings(tab)`, `ready_to_quit()` | Each window's tabs, for `windows.json`, the title and routing file events; opening documents in tabs; the traffic lights; saving before quit. |
 | `check_style(text, language)` → findings | Style check for one paragraph (section 4). |
 | `syntax_highlight(text)` → words | Parts of speech and repeated words for one paragraph (section 4). |
 | `ai_*` | Section 7. |
@@ -1167,7 +1167,7 @@ Practice gives the writer one small exercise when they sit down to write. It is 
 
 ### What the writer does
 
-1. **Choose a course.** The panel slides in from the right, in the spot the research panel and the review activity log use; opening any of them closes the others, so only one shows at a time. Its left edge drags to resize it (double-click resets it; arrow keys work when the edge has focus), and the width is kept in local storage. It offers the bundled seven-session course, *The Crossing Book* (`src/practice/crossing-book.md`), or **Import a Markdown file…**.
+1. **Choose a course.** The panel slides in from the right, in the spot the research panel and the review activity log use; opening any of them closes the others, so only one shows at a time. Its left edge drags to resize it (double-click resets it; arrow keys work when the edge has focus), and each window keeps its own width in `windows.json` (`practiceWidth`). It offers the bundled seven-session course, *The Crossing Book* (`src/practice/crossing-book.md`), or **Import a Markdown file…**.
 2. **Preview.** The panel shows the plan's title, the first exercise in full, the other session titles and which earlier session each builds on. **Accept plan** saves it; **Discard** drops it. Accepting while a plan is active asks first, inline, and drafts stay.
 3. **Write.** **Start** creates an empty document at `Practice/<plan title>/NN <session title>.md` in the library, opens it in a tab and closes the panel. The exercise shows in a card above the page, outside the editor and the file, until the writer types in that tab. **Show exercise** in the panel brings it back.
 4. **Reflect.** **Finish** shows the session's one Look back question, with **Back to the text** and **Mark complete**. No grade, no word count.

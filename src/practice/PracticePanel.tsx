@@ -21,6 +21,10 @@ export interface ShownExercise {
 
 export interface PracticePanelProps {
   settings: Settings;
+  /** This window's panel width, or null for the default. */
+  width: number | null;
+  /** Saves a width the writer chose. */
+  onWidth(width: number): void;
   onClose(): void;
   /** Opens a document in a tab, or selects the tab that has it. */
   onOpen(path: string): Promise<void>;
@@ -42,9 +46,7 @@ type View =
   | { kind: "preview"; source: Source; plan: Plan | null; warnings: string[]; adapted: boolean; errors?: string[] }
   | { kind: "reflect"; number: number };
 
-// The panel's width in CSS pixels; the writer drags its left edge, and this
-// width outlasts closing the panel and restarting.
-const WIDTH_KEY = "practice.width";
+// The panel's width in CSS pixels; the writer drags its left edge.
 const DEFAULT_WIDTH = 352;
 const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, 288), Math.max(288, window.innerWidth * 0.7)));
 
@@ -69,9 +71,11 @@ export function PracticePanel(props: PracticePanelProps) {
   const [state, setState] = useState<Practice | null | undefined>(undefined);
   const [view, setView] = useState<View>({ kind: "home" });
   const [error, setError] = useState<string | null>(null);
-  const [width, setWidth] = useState(() => clampWidth(Number(localStorage.getItem(WIDTH_KEY)) || DEFAULT_WIDTH));
-
-  useEffect(() => localStorage.setItem(WIDTH_KEY, String(width)), [width]);
+  const [width, setWidth] = useState(() => clampWidth(props.width ?? DEFAULT_WIDTH));
+  const chooseWidth = (w: number) => {
+    setWidth(w);
+    props.onWidth(w);
+  };
 
   useEffect(() => {
     void practice.get().then(setState, (e) => setError(errorMessage(e)));
@@ -209,8 +213,10 @@ export function PracticePanel(props: PracticePanelProps) {
 
   const resize = (e: ReactPointerEvent) => {
     e.preventDefault();
-    const move = (m: PointerEvent) => setWidth(clampWidth(window.innerWidth - m.clientX));
+    let last = width;
+    const move = (m: PointerEvent) => setWidth((last = clampWidth(window.innerWidth - m.clientX)));
     const up = () => {
+      props.onWidth(last);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       document.body.style.cursor = "";
@@ -234,10 +240,10 @@ export function PracticePanel(props: PracticePanelProps) {
         tabIndex={0}
         title="Drag to resize; double-click to reset"
         onPointerDown={resize}
-        onDoubleClick={() => setWidth(DEFAULT_WIDTH)}
+        onDoubleClick={() => chooseWidth(DEFAULT_WIDTH)}
         onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") setWidth((w) => clampWidth(w + 16));
-          if (e.key === "ArrowRight") setWidth((w) => clampWidth(w - 16));
+          if (e.key === "ArrowLeft") chooseWidth(clampWidth(width + 16));
+          if (e.key === "ArrowRight") chooseWidth(clampWidth(width - 16));
         }}
         className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize outline-none hover:bg-ink/10 focus-visible:bg-ink/10"
       />

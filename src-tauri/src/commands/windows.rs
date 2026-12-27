@@ -21,6 +21,7 @@ pub enum WindowInit {
         tabs: Vec<TabDoc>,
         active: usize,
         folder: String,
+        practice_width: Option<u32>,
     },
     Settings {
         tab: String,
@@ -50,7 +51,26 @@ pub fn window_init(window: WebviewWindow, state: State<'_, AppState>) -> WindowI
         folder: doc
             .folder
             .unwrap_or_else(|| library.to_string_lossy().into_owned()),
+        practice_width: doc.practice_width,
     }
+}
+
+/// Remembers the Practice panel's width in this window, for windows.json.
+#[tauri::command]
+pub fn set_window_practice_width(
+    app: AppHandle,
+    window: WebviewWindow,
+    state: State<'_, AppState>,
+    width: u32,
+) {
+    state
+        .windows
+        .lock()
+        .unwrap()
+        .entry(window.label().to_string())
+        .or_default()
+        .practice_width = Some(width);
+    windows::persist(&app);
 }
 
 /// Records the window's tabs, for restoring them and for routing

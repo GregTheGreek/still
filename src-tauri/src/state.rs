@@ -54,6 +54,9 @@ pub struct WindowDoc {
     pub folder: Option<String>,
     #[serde(default)]
     pub frame: Option<Frame>,
+    /// The Practice panel's width in this window, once the writer resizes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub practice_width: Option<u32>,
     /// Documents to open in this window, as new tabs or by selecting the
     /// tab that shows them. The frontend drains this with `take_open_requests`
     /// when it starts and on every `open-requests` event, so a request made

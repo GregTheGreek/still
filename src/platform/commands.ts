@@ -122,6 +122,8 @@ export type WindowInit =
       active: number;
       /** Where a new document in this window is created. */
       folder: string;
+      /** The Practice panel's width in this window, once resized. */
+      practiceWidth?: number | null;
     }
   | { kind: "settings"; tab: string; version: string };
 
@@ -214,6 +216,7 @@ export const settings = {
 export const windows = {
   init: () => invoke<WindowInit>("window_init"),
   /** Tells Rust what this window's tabs show, for windows.json, the title and change events. */
+  setPracticeWidth: (width: number) => invoke<void>("set_window_practice_width", { width }),
   setTabs: (tabs: TabDoc[], active: number, folder: string | null) =>
     invoke<void>("set_window_tabs", { tabs, active, folder }),
   /**
