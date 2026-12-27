@@ -305,6 +305,8 @@ function Preview(props: {
   };
 
   const plan = view.plan;
+  // Preferences typed but never sent; Accept would drop them without a word.
+  const unsent = canAdapt && !view.adapted && !!prefs.trim();
   return (
     <div className="space-y-4 p-4">
       {plan ? (
@@ -351,26 +353,36 @@ function Preview(props: {
           <label htmlFor="practice-prefs" className="block font-medium">
             Make it yours <span className="font-normal text-ink-faint">(optional)</span>
           </label>
-          <input
-            id="practice-prefs"
-            value={prefs}
-            onChange={(e) => {
-              setPrefs(e.target.value);
-              setStep("idle");
-            }}
-            disabled={!canAdapt}
-            placeholder="Morytania, political intrigue, 15 minutes"
-            className="w-full rounded-md bg-ink/5 px-2 py-1 outline-none placeholder:text-ink-faint focus:ring-1 focus:ring-ink/20 disabled:opacity-50"
-          />
-          {!canAdapt ? (
+          {canAdapt ? (
+            <>
+              <input
+                id="practice-prefs"
+                value={prefs}
+                onChange={(e) => {
+                  setPrefs(e.target.value);
+                  setStep("idle");
+                  setConfirmReplace(false);
+                }}
+                onKeyDown={(e) => e.key === "Enter" && step === "idle" && setStep("confirm")}
+                placeholder="Morytania, political intrigue, 15 minutes"
+                // Place and character names are what people type here.
+                autoCorrect="off"
+                className="w-full rounded-md bg-ink/5 px-2 py-1 outline-none placeholder:text-ink-faint focus:ring-1 focus:ring-ink/20"
+              />
+              <p className="text-[12px] text-ink-faint">
+                A setting, genre or time budget. Adapt asks AI to rewrite every exercise with them; nothing changes until you Adapt.
+              </p>
+            </>
+          ) : (
             <p className="text-[12px] text-ink-faint">
               {view.source.aiOff
-                ? "AI is off for the page this course came from, so Still won't send it anywhere."
+                ? "Fitting a course to your setting or time uses AI, and AI is off for the page this course came from, so Still won't send it anywhere. The plan above works as it is."
                 : ai.enabled
-                  ? "Choose a model for on-demand requests in Settings › AI to adapt courses."
-                  : "Adapting a course uses AI, which is off. The plan above works as it is."}
+                  ? "Fitting a course to your setting or time uses AI. Choose a model for on-demand requests in Settings › AI to use it. The plan above works as it is."
+                  : "Fitting a course to your setting or time uses AI, which is off. Turn it on in Settings › AI to use it. The plan above works as it is."}
             </p>
-          ) : step === "idle" ? (
+          )}
+          {!canAdapt ? null : step === "idle" ? (
             <button type="button" className={secondary} onClick={() => setStep("confirm")}>
               Adapt…
             </button>
@@ -416,8 +428,13 @@ function Preview(props: {
 
       {confirmReplace && plan ? (
         <Confirm
-          text={`Replace your plan “${props.replacing}”? Your drafts stay in the library.`}
-          action="Replace plan"
+          text={[
+            unsent ? `“${prefs.trim()}” hasn't been used: only Adapt changes the plan. Accept it as shown?` : "",
+            props.replacing ? `This replaces your plan “${props.replacing}”. Your drafts stay in the library.` : "",
+          ]
+            .filter(Boolean)
+            .join(" ")}
+          action={props.replacing ? "Replace plan" : "Accept as shown"}
           onYes={() => props.onAccept(plan)}
           onNo={() => setConfirmReplace(false)}
         />
@@ -429,7 +446,7 @@ function Preview(props: {
             disabled={!plan}
             onClick={() => {
               if (!plan) return;
-              if (props.replacing) setConfirmReplace(true);
+              if (props.replacing || unsent) setConfirmReplace(true);
               else props.onAccept(plan);
             }}
           >
