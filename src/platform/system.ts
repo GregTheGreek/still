@@ -8,9 +8,6 @@ export const isMac = /Mac/.test(navigator.platform);
 /** Finder on the Mac; Linux file managers have no one name. */
 export const FILE_MANAGER = isMac ? "Finder" : "Files";
 
-/** Where keys and sign-ins are kept: the Keychain, or the desktop's keyring on Linux. */
-export const SECRET_STORE = isMac ? "Keychain" : "keyring";
-
 /** ⌘ on the Mac and Ctrl on Linux, as the menus' CmdOrCtrl shortcuts are. */
 export function modKey(e: { metaKey: boolean; ctrlKey: boolean }): boolean {
   return isMac ? e.metaKey : e.ctrlKey;

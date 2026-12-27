@@ -1,12 +1,15 @@
-//! The AI commands (ARCHITECTURE.md section 7): the `SecretStore` over the
-//! Keychain, or the desktop keyring on Linux,
-//! the one `Ai` value, started while `ai.enabled` is on and updated on every
+//! The AI commands (ARCHITECTURE.md section 7): the `SecretStore` over a
+//! file in Still's data folder, the one `Ai` value, started while `ai.enabled` is on and updated on every
 //! settings change, and the `ai_*` commands that forward to it. Sign-in and
 //! Test connection work while AI is off. Events go to every window on the
 //! Tauri event `ai`.
 
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, RwLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -14,7 +17,7 @@ use tauri::{AppHandle, Emitter, Listener, Manager, State};
 use writer_ai::memory::{MemoryInfo, MemoryStore, NewMemory};
 use writer_ai::preferences::{DecisionEntry, NewEntry, Threshold};
 use writer_ai::providers::{self, models, provider_account, search_account, Router};
-use writer_ai::signin::{SignIn, SignInStart};
+use writer_ai::signin::{SignIn, SignInStart, CHATGPT_ACCOUNT, CLAUDE_ACCOUNT};
 use writer_ai::{
     Ai, AiDirs, AiSettings, Decision, Dossier, Feedback, ProposalRequest, ProviderKind,
     ProviderSetting, ResearchContext, ReviewRequest, SecretStore,
@@ -23,124 +26,136 @@ use writer_ai::{
 use crate::error::{CmdResult, CommandError};
 use crate::state::AppState;
 
-/// Keychain and keyring items are filed under the app's bundle id.
-const SERVICE: &str = "com.gregthegreek.still";
+// Secrets -----------------------------------------------------------------------
 
-// The Keychain ------------------------------------------------------------------
+/// Keys and sign-in tokens: `secrets.json` in Still's data folder, an
+/// object from account to secret that only the writer's user can read.
+/// Earlier versions kept them in the Keychain, whose items an ad-hoc signed
+/// build can't read after an update without the login password.
+pub struct Secrets(PathBuf);
 
-/// The system's secret store: the Keychain on the Mac, the Secret Service on Linux.
-pub struct Keychain;
+/// Serializes every read-modify-write of the file.
+static SECRETS_LOCK: Mutex<()> = Mutex::new(());
 
-#[cfg(target_os = "macos")]
-impl SecretStore for Keychain {
-    fn get(&self, account: &str) -> Option<String> {
-        let bytes = security_framework::passwords::get_generic_password(SERVICE, account).ok()?;
-        String::from_utf8(bytes).ok()
+impl Secrets {
+    pub fn new(state: &AppState) -> Secrets {
+        Secrets(state.data_dir.join("secrets.json"))
     }
 
-    fn set(&self, account: &str, secret: &str) -> Result<(), String> {
-        security_framework::passwords::set_generic_password(SERVICE, account, secret.as_bytes())
-            .map_err(|e| format!("Couldn't save to the Keychain: {e}"))
+    fn load(&self) -> Result<BTreeMap<String, String>, String> {
+        match fs::read(&self.0) {
+            Ok(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|e| format!("{} is damaged: {e}", self.0.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(e) => Err(format!("Couldn't read {}: {e}", self.0.display())),
+        }
     }
 
-    fn delete(&self, account: &str) -> Result<(), String> {
-        match security_framework::passwords::delete_generic_password(SERVICE, account) {
-            Ok(()) => Ok(()),
-            // Nothing to delete is fine.
-            Err(e) if e.code() == -25300 => Ok(()),
-            Err(e) => Err(format!("Couldn't remove it from the Keychain: {e}")),
+    /// Writes the whole file through a temporary file created owner-only.
+    fn save(&self, secrets: &BTreeMap<String, String>) -> Result<(), String> {
+        let saved = || -> std::io::Result<()> {
+            let tmp = self.0.with_extension("json.tmp");
+            let mut f = fs::OpenOptions::new()
+                .write(true)
+                .create(true)
+                .truncate(true)
+                .mode(0o600)
+                .open(&tmp)?;
+            // `mode` applies only to a new file.
+            f.set_permissions(fs::Permissions::from_mode(0o600))?;
+            f.write_all(&serde_json::to_vec_pretty(secrets).unwrap_or_default())?;
+            f.sync_all()?;
+            fs::rename(&tmp, &self.0)
+        };
+        saved().map_err(|e| format!("Couldn't save {}: {e}", self.0.display()))
+    }
+
+    fn change(&self, edit: impl FnOnce(&mut BTreeMap<String, String>)) -> Result<(), String> {
+        let _guard = SECRETS_LOCK.lock().unwrap();
+        let mut secrets = self.load()?;
+        edit(&mut secrets);
+        self.save(&secrets)
+    }
+
+    /// Once, when the file doesn't exist yet: copies the keys and sign-ins
+    /// that settings name from where earlier versions kept them. Reading
+    /// a Keychain item saved by an earlier build asks for the login password
+    /// one last time; nothing is read when settings name no secret. The old
+    /// items stay where they are, since this build may not delete them.
+    fn migrate(&self, ai: &AiSettings, legacy: impl Fn(&str) -> Option<String>) {
+        if self.0.exists() {
+            return;
+        }
+        let mut accounts: Vec<String> = ai
+            .providers
+            .iter()
+            .filter_map(|p| match p.kind {
+                ProviderKind::ClaudeSubscription => Some(CLAUDE_ACCOUNT.to_string()),
+                ProviderKind::ChatgptSubscription => Some(CHATGPT_ACCOUNT.to_string()),
+                _ if p.auth == "api_key" => Some(provider_account(&p.id)),
+                _ => None,
+            })
+            .collect();
+        if ai.research.web_search_key {
+            accounts.push(search_account(&ai.research.web_search));
+        }
+        let found = accounts
+            .into_iter()
+            .filter_map(|account| legacy(&account).map(|secret| (account, secret)))
+            .collect();
+        if let Err(e) = self.save(&found) {
+            eprintln!("Still: couldn't move keys out of the Keychain: {e}");
         }
     }
 }
 
-/// On Linux, the desktop's keyring through the freedesktop.org Secret
-/// Service: GNOME Keyring, KWallet or KeePassXC. Items carry the same
-/// service and account as Keychain items, so `secret-tool` finds them.
-#[cfg(target_os = "linux")]
-mod keyring {
-    use std::collections::HashMap;
+impl SecretStore for Secrets {
+    fn get(&self, account: &str) -> Option<String> {
+        let _guard = SECRETS_LOCK.lock().unwrap();
+        self.load().ok()?.remove(account)
+    }
 
-    use dbus_secret_service::{EncryptionType, Error, Item, SecretService};
-
-    use super::SERVICE;
-
-    const MISSING: &str =
-        "Still keeps keys in the desktop's keyring, and none is running. Install GNOME Keyring or KWallet";
-
-    fn connect() -> Result<SecretService, String> {
-        // The secret travels over the writer's own session bus, unencrypted
-        // there as with `secret-tool`; the keyring encrypts it at rest.
-        SecretService::connect(EncryptionType::Plain).map_err(|e| match e {
-            Error::Unavailable => MISSING.to_string(),
-            e => e.to_string(),
+    fn set(&self, account: &str, secret: &str) -> Result<(), String> {
+        self.change(|s| {
+            s.insert(account.to_string(), secret.to_string());
         })
     }
 
-    fn attributes(account: &str) -> HashMap<&str, &str> {
-        HashMap::from([("service", SERVICE), ("account", account)])
-    }
-
-    /// The account's items, unlocked; unlocking may show the keyring's prompt.
-    fn items<'a>(ss: &'a SecretService, account: &str) -> Result<Vec<Item<'a>>, Error> {
-        let found = ss.search_items(attributes(account))?;
-        for item in &found.locked {
-            item.unlock()?;
+    fn delete(&self, account: &str) -> Result<(), String> {
+        if !self.0.exists() {
+            return Ok(());
         }
-        Ok(found.unlocked.into_iter().chain(found.locked).collect())
-    }
-
-    pub fn get(account: &str) -> Option<String> {
-        let ss = connect().ok()?;
-        let secret = items(&ss, account).ok()?.first()?.get_secret().ok()?;
-        String::from_utf8(secret).ok()
-    }
-
-    pub fn set(account: &str, secret: &str) -> Result<(), String> {
-        let saved = || -> Result<(), String> {
-            let ss = connect()?;
-            let collection = ss.get_any_collection().map_err(|e| e.to_string())?;
-            collection.ensure_unlocked().map_err(|e| e.to_string())?;
-            collection
-                .create_item(
-                    &format!("Still: {account}"),
-                    attributes(account),
-                    secret.as_bytes(),
-                    true,
-                    "text/plain",
-                )
-                .map_err(|e| e.to_string())?;
-            Ok(())
-        };
-        saved().map_err(|e| format!("Couldn't save to the keyring: {e}"))
-    }
-
-    pub fn delete(account: &str) -> Result<(), String> {
-        let removed = || -> Result<(), String> {
-            let ss = match SecretService::connect(EncryptionType::Plain) {
-                // Without a keyring nothing was saved.
-                Err(Error::Unavailable) => return Ok(()),
-                connected => connected.map_err(|e| e.to_string())?,
-            };
-            for item in items(&ss, account).map_err(|e| e.to_string())? {
-                item.delete().map_err(|e| e.to_string())?;
-            }
-            Ok(())
-        };
-        removed().map_err(|e| format!("Couldn't remove it from the keyring: {e}"))
+        self.change(|s| {
+            s.remove(account);
+        })
     }
 }
 
+/// Keychain and keyring items from earlier versions are filed under the
+/// app's bundle id.
+const SERVICE: &str = "com.gregthegreek.still";
+
+/// A secret an earlier version saved in the Keychain.
+#[cfg(target_os = "macos")]
+fn legacy_secret(account: &str) -> Option<String> {
+    let bytes = security_framework::passwords::get_generic_password(SERVICE, account).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
+/// A secret an earlier version saved in the desktop's keyring through the
+/// freedesktop.org Secret Service; unlocking it may show the keyring's prompt.
 #[cfg(target_os = "linux")]
-impl SecretStore for Keychain {
-    fn get(&self, account: &str) -> Option<String> {
-        keyring::get(account)
-    }
-    fn set(&self, account: &str, secret: &str) -> Result<(), String> {
-        keyring::set(account, secret)
-    }
-    fn delete(&self, account: &str) -> Result<(), String> {
-        keyring::delete(account)
-    }
+fn legacy_secret(account: &str) -> Option<String> {
+    use dbus_secret_service::{EncryptionType, SecretService};
+    use std::collections::HashMap;
+
+    let ss = SecretService::connect(EncryptionType::Plain).ok()?;
+    let found = ss
+        .search_items(HashMap::from([("service", SERVICE), ("account", account)]))
+        .ok()?;
+    let item = found.unlocked.into_iter().chain(found.locked).next()?;
+    item.unlock().ok()?;
+    String::from_utf8(item.get_secret().ok()?).ok()
 }
 
 // The Ai value ------------------------------------------------------------------
@@ -164,17 +179,18 @@ pub struct Models(pub(crate) Arc<Router>);
 pub fn init(app: &AppHandle) {
     app.manage(AiState::default());
     let state = app.state::<AppState>();
+    Secrets::new(&state).migrate(&ai_settings(&state), legacy_secret);
     let dirs = AiDirs {
         data: state.data_dir.clone(),
         library: state.library(),
     };
     app.manage(Models(Arc::new(Router::new(
         &dirs,
-        Arc::new(Keychain),
+        Arc::new(Secrets::new(&state)),
         tauri::async_runtime::handle().inner().clone(),
     ))));
     app.manage(SignInState(SignIn::new(
-        Arc::new(Keychain),
+        Arc::new(Secrets::new(&state)),
         tauri::async_runtime::handle().inner().clone(),
     )));
     apply(app);
@@ -211,7 +227,7 @@ fn apply(app: &AppHandle) {
             library: library.clone(),
         },
         settings,
-        Arc::new(Keychain),
+        Arc::new(Secrets::new(&state)),
         app.state::<Models>().0.clone(),
         Arc::new(move |event| {
             let _ = events.emit("ai", &event);
@@ -397,9 +413,10 @@ fn subscription(kind: ProviderKind) -> bool {
 
 /// A provider as Settings shows it; `signed_in` comes from the caller for
 /// subscriptions, whose state needs an async check.
-fn info(p: &ProviderSetting, signed_in: Option<bool>) -> ProviderInfo {
-    let signed_in = signed_in
-        .unwrap_or_else(|| p.auth == "none" || Keychain.get(&provider_account(&p.id)).is_some());
+fn info(state: &AppState, p: &ProviderSetting, signed_in: Option<bool>) -> ProviderInfo {
+    let signed_in = signed_in.unwrap_or_else(|| {
+        p.auth == "none" || Secrets::new(state).get(&provider_account(&p.id)).is_some()
+    });
     ProviderInfo {
         id: p.id.clone(),
         kind: p.kind,
@@ -436,7 +453,11 @@ fn add(app: &AppHandle, state: &AppState, provider: ProviderSetting) -> CmdResul
     let mut ai = ai_settings(state);
     ai.providers.push(provider.clone());
     save_providers(app, state, ai)?;
-    Ok(info(&provider, subscription(provider.kind).then_some(true)))
+    Ok(info(
+        state,
+        &provider,
+        subscription(provider.kind).then_some(true),
+    ))
 }
 
 fn new_provider_id() -> String {
@@ -449,7 +470,8 @@ fn new_provider_id() -> String {
 
 #[tauri::command]
 pub async fn ai_providers(app: AppHandle) -> Vec<ProviderInfo> {
-    let providers = ai_settings(&app.state::<AppState>()).providers;
+    let state = app.state::<AppState>();
+    let providers = ai_settings(&state).providers;
     let signin = app.state::<SignInState>();
     let mut out = Vec::new();
     for p in &providers {
@@ -458,7 +480,7 @@ pub async fn ai_providers(app: AppHandle) -> Vec<ProviderInfo> {
         } else {
             None
         };
-        out.push(info(p, signed_in));
+        out.push(info(&state, p, signed_in));
     }
     out
 }
@@ -491,7 +513,9 @@ pub fn ai_add_provider(
     }
     let id = new_provider_id();
     if let Some(key) = &key {
-        Keychain.set(&provider_account(&id), key).map_err(invalid)?;
+        Secrets::new(&state)
+            .set(&provider_account(&id), key)
+            .map_err(invalid)?;
     }
     let label = provider.label.trim().to_string();
     add(
@@ -508,7 +532,7 @@ pub fn ai_add_provider(
 }
 
 /// Removes a provider and its key; for a subscription this is Sign out,
-/// which also deletes Still's sign-in from the Keychain.
+/// which also deletes Still's sign-in.
 #[tauri::command]
 pub async fn ai_remove_provider(app: AppHandle, id: String) -> CmdResult<()> {
     let state = app.state::<AppState>();
@@ -523,7 +547,9 @@ pub async fn ai_remove_provider(app: AppHandle, id: String) -> CmdResult<()> {
         }
     }
     ai.providers.retain(|p| p.id != id);
-    Keychain.delete(&provider_account(&id)).map_err(invalid)?;
+    Secrets::new(&state)
+        .delete(&provider_account(&id))
+        .map_err(invalid)?;
     save_providers(&app, &state, ai)
 }
 
@@ -584,7 +610,7 @@ pub async fn ai_sign_in_finish(
         .iter()
         .find(|p| p.kind == kind)
     {
-        return Ok(info(p, Some(true)));
+        return Ok(info(&state, p, Some(true)));
     }
     let label = if kind == ProviderKind::ClaudeSubscription {
         "Claude (subscription)"
@@ -610,11 +636,16 @@ pub fn ai_sign_in_cancel(signin: State<'_, SignInState>) {
 }
 
 #[tauri::command]
-pub fn ai_set_search_key(service: String, key: Option<String>) -> CmdResult<()> {
+pub fn ai_set_search_key(
+    state: State<'_, AppState>,
+    service: String,
+    key: Option<String>,
+) -> CmdResult<()> {
     let account = search_account(&service);
+    let secrets = Secrets::new(&state);
     match key.map(|k| k.trim().to_string()).filter(|k| !k.is_empty()) {
-        Some(key) => Keychain.set(&account, &key),
-        None => Keychain.delete(&account),
+        Some(key) => secrets.set(&account, &key),
+        None => secrets.delete(&account),
     }
     .map_err(invalid)
 }
@@ -689,4 +720,60 @@ pub fn ai_research_save(
     let path = crate::files::free_path(&folder, &stem, "md", None);
     crate::files::write_atomic(&path, dossier.markdown().as_bytes())?;
     Ok(path.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    #[test]
+    fn keys_move_out_of_the_keychain_once_into_an_owner_only_file() {
+        let dir = std::env::temp_dir().join(format!("still-secrets-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let secrets = Secrets(dir.join("secrets.json"));
+        let ai: AiSettings = serde_json::from_value(json!({
+            "providers": [
+                { "id": "p1", "kind": "anthropic", "auth": "api_key" },
+                { "id": "p2", "kind": "claude_subscription", "auth": "subscription" },
+                { "id": "p3", "kind": "openai_compatible", "auth": "none", "baseUrl": "http://localhost:11434" },
+            ],
+            "research": { "webSearch": "brave", "webSearchKey": true },
+        }))
+        .unwrap();
+
+        // Only the accounts settings name are read, so a writer without
+        // keys never sees the Keychain prompt.
+        let asked = RefCell::new(Vec::new());
+        secrets.migrate(&ai, |account| {
+            asked.borrow_mut().push(account.to_string());
+            (account != "search:brave").then(|| format!("old {account}"))
+        });
+        assert_eq!(
+            *asked.borrow(),
+            ["provider:p1", "subscription:claude", "search:brave"]
+        );
+        assert_eq!(
+            secrets.get("provider:p1").as_deref(),
+            Some("old provider:p1")
+        );
+        assert_eq!(
+            secrets.get("subscription:claude").as_deref(),
+            Some("old subscription:claude")
+        );
+        assert_eq!(secrets.get("search:brave"), None);
+        let mode = fs::metadata(&secrets.0).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+
+        // The next launch reads nothing old, and later changes keep the rest.
+        secrets.migrate(&ai, |_| panic!("read the Keychain again"));
+        secrets.set("search:brave", "new").unwrap();
+        secrets.delete("provider:p1").unwrap();
+        assert_eq!(secrets.get("search:brave").as_deref(), Some("new"));
+        assert_eq!(secrets.get("provider:p1"), None);
+        assert!(secrets.get("subscription:claude").is_some());
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

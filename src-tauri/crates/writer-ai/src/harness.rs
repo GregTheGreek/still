@@ -67,7 +67,7 @@ pub fn models(kind: ProviderKind) -> Vec<String> {
 struct Job {
     turn: ReviewTurn,
     key: Option<String>,
-    /// For subscription providers, whose tokens Still keeps in the Keychain.
+    /// For subscription providers, whose tokens are in Still's secret store.
     secrets: Arc<dyn SecretStore>,
     rt: tokio::runtime::Handle,
     cancel: CancelToken,

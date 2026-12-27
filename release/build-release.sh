@@ -67,7 +67,7 @@ fi
 
 notes="**Mac** (Apple silicon, macOS 13 or later): download the DMG and drag Still to Applications. This build isn't signed by Apple, so the first time you open it macOS refuses. Open System Settings › Privacy & Security, scroll down and choose **Open Anyway** next to Still. Updates installed from Settings › About don't ask again.
 
-**Linux** (x86_64): on Debian or Ubuntu, download the .deb and install it with sudo apt install ./Still_${version}_amd64.deb; updates from Settings › About ask for your password. Elsewhere, download the AppImage, make it executable and open it; its updates need no password. Both need WebKitGTK 4.1, and AI keys need a desktop keyring such as GNOME Keyring or KWallet."
+**Linux** (x86_64): on Debian or Ubuntu, download the .deb and install it with sudo apt install ./Still_${version}_amd64.deb; updates from Settings › About ask for your password. Elsewhere, download the AppImage, make it executable and open it; its updates need no password. Both need WebKitGTK 4.1."
 
 # A draft serves nobody: installed copies see the release only after
 # release/sign-release.sh adds the signatures and latest.json and publishes it.

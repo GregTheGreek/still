@@ -17,9 +17,7 @@ import {
   type Threshold,
 } from "../../platform/commands";
 import { Switch } from "../Switch";
-import { isMac, keys, SECRET_STORE } from "../../platform/system";
-
-const STORE_NAME = isMac ? "the macOS Keychain" : "your desktop's keyring";
+import { keys } from "../../platform/system";
 
 type Patch = { [K in keyof AiSettings]?: AiSettings[K] extends object ? Partial<AiSettings[K]> : AiSettings[K] };
 
@@ -242,7 +240,7 @@ function AddProvider({ commands, onAdded, onSignedIn }: { commands: AiCommands; 
         ))}
       <div className="flex items-center justify-between gap-2">
         <span className="text-[12px] text-ink-faint">
-          {subscription ? `Tokens are kept in ${STORE_NAME}.` : `Keys are kept in ${STORE_NAME}, never in a file.`}
+          {subscription ? "Your sign-in stays on this computer, in a file only you can read." : "Keys stay on this computer, in a file only you can read."}
         </span>
         <span className="flex gap-2">
           {signIn && (
@@ -380,7 +378,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
                     ? p.signedIn
                       ? "Signed in"
                       : "Signed out; sign out and sign in again"
-                    : (p.baseUrl ?? (p.signedIn ? `Key in ${SECRET_STORE}` : "No key"))}
+                    : (p.baseUrl ?? (p.signedIn ? "Key saved" : "No key"))}
                   {test && test !== "running" && <span className={test.ok ? "text-[#2f6f4f]" : "text-[#b4532a]"}> · {test.message}</span>}
                 </span>
               </span>
@@ -479,7 +477,7 @@ export function AiSettings({ ai, onChange, commands = aiCommands }: Props) {
               autoComplete="off"
               value={searchKey}
               onChange={(e) => setSearchKey(e.target.value)}
-              placeholder={ai.research.webSearchKey ? `Key saved in ${SECRET_STORE}` : "API key"}
+              placeholder={ai.research.webSearchKey ? "Key saved" : "API key"}
               aria-label="Search service key"
             />
             <button

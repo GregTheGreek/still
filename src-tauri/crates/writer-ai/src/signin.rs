@@ -1,8 +1,7 @@
 //! Subscription sign-in inside Still (section 13), through Nanocode's own
 //! flows: Claude's browser sign-in (PKCE, finished by a short-lived
 //! listener on this Mac's loopback address) and ChatGPT's device code.
-//! Tokens live only in the Keychain, through the app's `SecretStore`: this
-//! module implements Nanocode's two subscription host traits over it.
+//! Tokens live only in the app's `SecretStore`: this module implements Nanocode's two subscription host traits over it.
 //! Still never reads another app's sign-in.
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,8 +26,9 @@ use tokio::sync::oneshot;
 use crate::providers::SecretStore;
 use crate::ProviderKind;
 
-const CLAUDE_ACCOUNT: &str = "subscription:claude";
-const CHATGPT_ACCOUNT: &str = "subscription:chatgpt";
+/// The secret store accounts holding each subscription's tokens.
+pub const CLAUDE_ACCOUNT: &str = "subscription:claude";
+pub const CHATGPT_ACCOUNT: &str = "subscription:chatgpt";
 /// How long Still waits for the writer to finish in the browser: as long as
 /// a Claude login lasts, since a first sign-in at claude.ai can take a while.
 const WAIT: Duration = Duration::from_secs(15 * 60);
@@ -52,9 +52,9 @@ pub enum SignInStart {
     },
 }
 
-// The Keychain as Nanocode's compare-and-swap store ----------------------------------
+// The secret store as Nanocode's compare-and-swap store ------------------------------
 
-/// What one Keychain item holds: Nanocode's payload and a revision.
+/// What one stored secret holds: Nanocode's payload and a revision.
 #[derive(Serialize, Deserialize)]
 struct Stored {
     revision: u64,
@@ -518,7 +518,7 @@ impl SignIn {
             Ok(Ok(callback)) => callback,
         };
         // The browser's page waits for this, so it says "Connected" only
-        // once the sign-in is in the Keychain.
+        // once the sign-in is stored.
         let result = self.complete_claude(&url, generation).await;
         let _ = reply.send(result.clone());
         result
@@ -576,7 +576,7 @@ impl SignIn {
         }
     }
 
-    /// Signs out at the provider where it can, and deletes the Keychain item.
+    /// Signs out at the provider where it can, and deletes the stored tokens.
     pub async fn sign_out(&self, kind: ProviderKind) -> Result<(), String> {
         let account = match kind {
             ProviderKind::ClaudeSubscription => {
@@ -621,7 +621,7 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
-    async fn the_keychain_store_swaps_only_from_the_revision_it_read() {
+    async fn the_secret_store_swaps_only_from_the_revision_it_read() {
         let secrets = Arc::new(Memory::default());
         let host = Host::new(secrets.clone(), tokio::runtime::Handle::current());
         assert_eq!(host.load("a"), (0, None));
@@ -656,7 +656,7 @@ mod tests {
             "{redirect}"
         );
         assert_eq!(q["code_challenge_method"], "S256");
-        // The pending login is in the Keychain item, not a file.
+        // The pending login is in the secret store.
         assert!(secrets.get(CLAUDE_ACCOUNT).unwrap().contains("Pending"));
         // The writer cancels in the browser: the redirect carries an error.
         let waiting = tokio::spawn(async move {
@@ -682,7 +682,7 @@ mod tests {
             .unwrap();
         assert!(
             secrets.get(CLAUDE_ACCOUNT).is_none(),
-            "sign-out deletes the Keychain item"
+            "sign-out deletes the stored tokens"
         );
     }
 

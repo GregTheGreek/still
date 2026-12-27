@@ -31,7 +31,7 @@ Contents:
 
 | Question | Decision | Why |
 |---|---|---|
-| Platform | macOS 13 or later, Apple Silicon and Intel; and Linux on x86_64 with WebKitGTK 4.1 | macOS was Greg's brief, and it stays the reference: Still uses WKWebView, the Keychain and the macOS menu bar without cross-platform layers. Greg then asked for a Linux build. Each Mac-only piece has a Linux answer or a Linux gap, listed in section 6. |
+| Platform | macOS 13 or later, Apple Silicon and Intel; and Linux on x86_64 with WebKitGTK 4.1 | macOS was Greg's brief, and it stays the reference: Still uses WKWebView and the macOS menu bar without cross-platform layers. Greg then asked for a Linux build. Each Mac-only piece has a Linux answer or a Linux gap, listed in section 6. |
 | What a document is | One plain `.md` file | Any tool can read it, Git can diff it, iCloud Drive can sync it, and export as Markdown is the file itself. Section 5 explains why a bundle or library folder per document loses. |
 | What a library is | One folder Still owns, `~/Still` by default, holding `.md` files and subfolders | Still works only inside its own folder instead of across the writer's filesystem, as Obsidian does with a vault. Files from elsewhere are imported as copies. |
 | Editor engine | ProseMirror, used directly, without Milkdown or Tiptap | Formatting styled as you type needs a structured editor. ProseMirror is the engine underneath both alternatives, and using it directly keeps the dependency list to ProseMirror's own packages. |
@@ -337,7 +337,7 @@ Everything is under `~/Library/Application Support/<bundle id>/`:
 | `cache/reviews.json`, `cache/web/` | Results of past reviews and fetched pages, so unchanged text is never sent twice. |
 | `nanocode/` | Nanocode's home folder (`NANOCODE_HOME`), so nothing lands in `~/.nanocode`. |
 
-API keys and sign-in tokens are not here; they are in the macOS Keychain, or the desktop keyring on Linux (section 13).
+API keys and sign-in tokens are not here; they are in `secrets.json` beside it, readable only by the writer's user (section 13).
 
 ## 6. The desktop shell, on macOS and Linux
 
@@ -362,7 +362,6 @@ Still builds and runs on Linux, on x86_64 with WebKitGTK 4.1 in place of WKWebVi
 | Closing the last window keeps Still running; the Dock opens a new one | Closing the last window quits Still. `windows.json` keeps that window, saved when the close began, so the next launch restores it. |
 | macOS starts Still once and hands it files dropped on the Dock | `single_instance.rs`: a launch first offers its command-line files to a running Still over `$XDG_RUNTIME_DIR/com.gregthegreek.still.sock` and exits if one answers. The running Still opens those files as it does Dock drops, or brings its last window forward. Files named at the first launch open the same way. |
 | `still://` in Info.plist brings Still to the front | `x-scheme-handler/still` in the `.desktop` file launches `still`, which hands off to the running Still and brings it forward. The .deb registers it; an AppImage registers it only if the desktop integrates the AppImage. |
-| Keys and sign-ins in the login Keychain | In the desktop keyring through the freedesktop Secret Service (GNOME Keyring, KWallet or KeePassXC), with the same service and account names, so `secret-tool` finds them. With no keyring running, saving a key fails with a message that says so. |
 | Spell check from macOS, turned on through `NSUserDefaults` | WebKitGTK's spell check through Enchant, in the first language the locale names (US English under a C or POSIX locale), with whatever Hunspell or Aspell dictionaries are installed. |
 | Syntax Highlight colours parts of speech from NaturalLanguage | Repeated Words only, by exact word (section 4). |
 | Move to Trash with `NSFileManager` | GIO's trash, which follows the freedesktop.org Trash specification. |
@@ -396,7 +395,7 @@ A Settings window (⌘,) with four tabs: **Writing** (font, size, line width, sm
 }
 ```
 
-Secrets never appear in this file; `webSearchKey: true` only records that a key is in the Keychain or keyring.
+Secrets never appear in this file; `webSearchKey: true` only records that a key is in `secrets.json`.
 
 ### Updates
 
@@ -499,7 +498,7 @@ pub enum AiEvent {
 }
 ```
 
-`SecretStore` is implemented by the app crate over the Keychain, or the Secret Service on Linux; `writer-ai` never touches either itself. Every Nanocode type stays inside `harness.rs`; the rest of the crate talks to a small trait, which also lets tests run reviewers against a scripted fake.
+`SecretStore` is implemented by the app crate over `secrets.json` (section 13); `writer-ai` never stores secrets itself. Every Nanocode type stays inside `harness.rs`; the rest of the crate talks to a small trait, which also lets tests run reviewers against a scripted fake.
 
 ```rust
 pub trait ReviewModel: Send + Sync {
@@ -522,8 +521,8 @@ pub trait ReviewModel: Send + Sync {
 | `ai_decisions()`, `ai_thresholds()`, `ai_reset_threshold(reviewer, kind)` | What Still learned, for Settings › AI. |
 | `ai_propose(request)` | On-demand edit request (section 12); answered by a `proposal` or `proposal_failed` event. |
 | `ai_providers()`, `ai_add_provider(provider)`, `ai_remove_provider(id)`, `ai_test_provider(id)` | Provider setup (section 13). |
-| `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)`, `ai_sign_in_cancel(kind)` | Subscription sign-in. `start` opens the browser and returns `{type:"browser", url, paste}` for Claude or `{type:"deviceCode", verificationUrl, userCode}` for ChatGPT. `finish` with an empty code waits for the browser (Claude's loopback redirect, or ChatGPT's approval) for up to 15 minutes, as long as Claude's login lasts, and Claude's page in the browser says "Connected" only once the tokens are in the Keychain; with a code it completes a pasted Claude code. Sign-in and `ai_test_provider` work while AI is off; Settings tests a new sign-in right away. Removing a subscription provider signs out. |
-| `ai_set_search_key(service, key)` | Store or remove a web search service's key in the Keychain or keyring. |
+| `ai_sign_in_start(kind)`, `ai_sign_in_finish(kind, code)`, `ai_sign_in_cancel(kind)` | Subscription sign-in. `start` opens the browser and returns `{type:"browser", url, paste}` for Claude or `{type:"deviceCode", verificationUrl, userCode}` for ChatGPT. `finish` with an empty code waits for the browser (Claude's loopback redirect, or ChatGPT's approval) for up to 15 minutes, as long as Claude's login lasts, and Claude's page in the browser says "Connected" only once the tokens are saved; with a code it completes a pasted Claude code. Sign-in and `ai_test_provider` work while AI is off; Settings tests a new sign-in right away. Removing a subscription provider signs out. |
+| `ai_set_search_key(service, key)` | Store or remove a web search service's key. |
 | `ai_memory_list()`, `ai_memory_open(id)`, `ai_memory_delete(id)`, `ai_memory_add(memory)` | Memory management. |
 | `ai_research_start(doc, question, context)`, `ai_research_cancel(id)`, `ai_research_list()`, `ai_research_get(id)`, `ai_research_save(id, folder)` | Research (section 10). |
 
@@ -790,9 +789,11 @@ The writer picks a model for ambient review (a small, fast, cheap model is sugge
 
 ### Secrets
 
-API keys, search-service keys and sign-in tokens are stored in the macOS login Keychain as generic passwords, service `<bundle id>`, account `provider:<id>` or `search:<service>`, through the `security-framework` crate. The app crate implements `writer-ai`'s `SecretStore` over it; `writer-ai/src/signin.rs` implements Nanocode's two subscription host traits on top of `SecretStore`, under accounts `subscription:claude` and `subscription:chatgpt`, so sign-in tokens never touch disk outside the Keychain. Each item holds `{revision, payload}` so Nanocode's compare-and-swap writes work. Textus keeps keys in a JSON file; Still doesn't.
+API keys, search-service keys and sign-in tokens are stored in `secrets.json` in Still's data folder, a JSON object from account to secret, with accounts `provider:<id>`, `search:<service>`, `subscription:claude` and `subscription:chatgpt`. The file is created owner-only (0600) and rewritten whole through an owner-only temporary file, the way Claude Code and the Codex CLI keep their sign-ins and Textus keeps its keys. The app crate implements `writer-ai`'s `SecretStore` over it; `writer-ai/src/signin.rs` implements Nanocode's two subscription host traits on top of `SecretStore`, and each subscription entry holds `{revision, payload}` so Nanocode's compare-and-swap writes work.
 
-On Linux the same items go to the desktop keyring through the freedesktop Secret Service, with attributes `service` and `account` holding the same values. `dbus-secret-service` talks to it over the session bus with a plain session, as `secret-tool` does, and the keyring encrypts the items at rest. An item in a locked collection shows the keyring's unlock prompt.
+Up to 0.2.5 the secrets were Keychain items (and Secret Service items on Linux). Release builds are ad-hoc signed, so each item's access list and partition name the code hash of the build that saved it, and every update asked for the login password before Still could read its own keys; opening Settings › AI read them all to show "Key in Keychain". A stable self-signed certificate wouldn't help, because macOS names the partition by code hash for anything not signed with an Apple team ID; the data protection keychain needs an entitlement that only a provisioning profile grants. Greg chose the file over Developer ID signing, which needs a paid Apple account. On the first launch without `secrets.json`, Still reads the items its settings name (each provider with a key, each subscription, the chosen search service's key) from the Keychain or keyring once, which asks for the password one last time per item, and writes the file even when it found nothing, so it never reads them again. A writer without saved keys sees no prompt. The old items stay in the Keychain, because a new build may not delete them; removing them by hand in Keychain Access is safe.
+
+On Linux the move reads the desktop keyring through the freedesktop Secret Service, items with attributes `service` (the bundle id) and `account`, over the session bus with `dbus-secret-service`; an item in a locked collection shows the keyring's unlock prompt.
 
 ### How Still uses Nanocode
 
@@ -873,7 +874,7 @@ Textus is large (about 87,000 lines of editor code and 60,000 lines of Rust AI c
 | Research loop | `crates/ai/src/paper/research.rs`, `helper.rs`, `notes.rs`, `delegate.rs`, `budget.rs`, `sources.rs`, `prompts/research.md`, `research_tests.rs` | Adapt, onto Nanocode | Section 10's Research command. Textus's agent loop and `ToolRegistry` become Nanocode agents and Still's typed tools. |
 | Rest of the paper pipeline | `paper/genre.rs`, `outline.rs`, `draft*.rs`, `figures.rs`, `review.rs`, `finish.rs` | Not taken | It writes the paper itself; the AI would be the author. |
 | Agent loop, chat panel, skills, MCP, plugins | `crates/ai/src/agent/`, `src/panels/ai/chat/`, `skills/`, `mcp/`, `crates/plugins` | Not taken | Out of scope by the brief. |
-| Key storage | `crates/ai/src/auth/keys.rs` (a 0600 JSON file) | Not taken | Still uses the Keychain. |
+| Key storage | `crates/ai/src/auth/keys.rs` (a 0600 JSON file) | Taken, rewritten | Still keeps the same kind of file (section 13), after the Keychain prompted on every update. |
 
 Every file that starts from Textus code keeps a header naming its source and carrying the MIT notice (section 16).
 
@@ -923,7 +924,7 @@ Not used, deliberately: a state library (React state and one small store per win
 | `serde` (derive), `serde_json` | 1.0.230, 1.0.157 | Commands, settings, feedback files. Already in Tauri's tree. |
 | `tokio` (`fs`, `sync`, `time`) | 1.55.0 | Async file work and channels. Already in Tauri's tree. |
 | `notify` | 9.0.1 | Watching open files and the library through FSEvents, or inotify on Linux. |
-| `security-framework` | 3.7.0 | Keychain access. Chosen over `keyring`, which wraps it and adds cross-platform code Still doesn't need. |
+| `security-framework` | 3.7.0 | Reads keys that 0.2.5 and earlier kept in the Keychain, once (section 13). Chosen over `keyring`, which wraps it and adds cross-platform code Still doesn't need. |
 | `objc2-foundation` (`NSFileManager`, `NSURL`, `NSUserDefaults`) | 0.3.2 | Move to Trash with the system's own call, and turn on WebKit's spell check as you type, which is off by default in apps. Already in Tauri's tree through `wry`. |
 | `objc2-app-kit` (`NSWindow`, `NSButton`) | 0.3.2 | Hiding the traffic lights until the tab bar reveals (section 6). Already in Tauri's tree through `wry`. |
 | `tauri-plugin-updater` | 2.14.1 | Opt-in updates (section 6). Greg chose to include it. Driven from Rust, so no JavaScript package. |
@@ -934,7 +935,7 @@ On Linux, in place of the three Mac crates above:
 |---|---|---|
 | `webkit2gtk` | 3.1.0 | Turning on WebKitGTK's spell check and choosing its language. Already in Tauri's tree through `wry`. |
 | `gio` | 0.22.11 | Move to Trash with the system's own call. Already in Tauri's tree through GTK. |
-| `dbus-secret-service` (no default features) | 4.2.1 | Keys and sign-ins in the desktop keyring through the Secret Service. Chosen over `keyring`, which wraps it and adds code for other systems, and over the `zbus`-based crates, which would add an async D-Bus stack; this one uses `dbus`, already in Tauri's tree through `tao`, and adds only itself. Without its crypto features it brings no cryptography crates. |
+| `dbus-secret-service` (no default features) | 4.2.1 | Reads keys that 0.2.5 and earlier kept in the Linux desktop keyring, once (section 13). Chosen over `keyring`, which wraps it and adds code for other systems, and over the `zbus`-based crates, which would add an async D-Bus stack; this one uses `dbus`, already in Tauri's tree through `tao`, and adds only itself. Without its crypto features it brings no cryptography crates. |
 
 Opening links in the browser uses `/usr/bin/open`, or `xdg-open` on Linux, through `std::process::Command`, so Still needs no opener plugin.
 
@@ -1014,7 +1015,7 @@ A development-only overlay (⌘⌥⇧P) shows keystroke timings, so the budgets 
 
 ### CI
 
-GitHub Actions on a GitHub-hosted Linux runner, on every push: `tsc --noEmit`, `vitest run`, the frontend build, `cargo fmt --check`, the two audits, `cargo clippy -- -D warnings` and `cargo test` for the whole workspace, the app crate included, and a debug build of the Linux .deb. The app crate's steps run last, because they need the WebKitGTK and libdbus headers on the runner: the job installs them when it has passwordless sudo, and otherwise fails there with the command to install them once, after every other check has run. There is no macOS runner, so CI builds none of the Mac-only code (AppKit, the Keychain, NaturalLanguage) and no app bundle. Before pushing Rust or Tauri changes, run on a Mac: `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` and `npm run tauri build -- --debug --bundles app`.
+GitHub Actions on a GitHub-hosted Linux runner, on every push: `tsc --noEmit`, `vitest run`, the frontend build, `cargo fmt --check`, the two audits, `cargo clippy -- -D warnings` and `cargo test` for the whole workspace, the app crate included, and a debug build of the Linux .deb. The app crate's steps run last, because they need the WebKitGTK and libdbus headers on the runner: the job installs them when it has passwordless sudo, and otherwise fails there with the command to install them once, after every other check has run. There is no macOS runner, so CI builds none of the Mac-only code (AppKit, NaturalLanguage, the Keychain move) and no app bundle. Before pushing Rust or Tauri changes, run on a Mac: `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo test --workspace --locked` and `npm run tauri build -- --debug --bundles app`.
 
 Releases take three scripts; no workflow runs on tags. The Mac build runs on any Mac with Apple silicon, such as an Amp Mac satellite, and the Linux build on a GitHub-hosted runner, started by hand as the **Linux release** workflow (`.github/workflows/linux-release.yml`, `gh workflow run linux-release.yml -f tag=vX.Y.Z`), which runs `release/build-release.sh` there with a token that may write releases. It never runs on a tag and signs nothing. Any other x86_64 Linux machine with the CI libraries and 8 GB of memory can run the script by hand. Only the signature needs Greg: the updater key never leaves his computer.
 
@@ -1029,7 +1030,7 @@ Releases take three scripts; no workflow runs on tags. The Mac build runs on any
 
 `latest.json` is `{"version", "notes", "pub_date", "platforms": {"darwin-aarch64": {"signature", "url"}, "darwin-aarch64-app": (the same), "linux-x86_64-appimage": {…}, "linux-x86_64-deb": {…}}}`, where `signature` is the contents of a file's `.sig` and `url` is its download URL in the release. The updater looks for `{os}-{arch}-{installer}` first, then `{os}-{arch}`, so each Linux install finds its own file. There is no plain `linux-x86_64` entry on purpose: a .deb install falling back to it would download an AppImage it can't install. The .deb's updates install through `pkexec dpkg -i` and ask for an administrator password; the AppImage replaces itself without one.
 
-Release builds are ad-hoc signed, not signed with a Developer ID certificate or notarized (Greg's choice for now). So the first launch of a downloaded DMG needs **Open Anyway** in System Settings › Privacy & Security. Updates the app installs itself arrive without the quarantine flag and open without asking. Because an ad-hoc signature changes with every build, macOS asks again for Keychain access to saved AI keys after each update. Adding Developer ID signing and notarization later removes both prompts and needs no change to the updater key.
+Release builds are ad-hoc signed, not signed with a Developer ID certificate or notarized (Greg's choice for now). So the first launch of a downloaded DMG needs **Open Anyway** in System Settings › Privacy & Security. Updates the app installs itself arrive without the quarantine flag and open without asking. Adding Developer ID signing and notarization later removes that prompt and needs no change to the updater key.
 
 ## 18. Roadmap
 
@@ -1062,7 +1063,7 @@ Focus mode (sentence and paragraph), typewriter mode, themes, text size and line
 ### Phase 4: AI foundation
 
 1. **Nanocode spike first:** build `writer-ai` with `nanocode =1.0.0` unpatched, run one Anthropic review turn with `submit_review` on the dedicated thread, check that a tool handler can spawn and await a second agent on that thread (the Research command's `delegate_task` needs this), check whether Ollama and LM Studio work through Pi's Responses endpoint, and measure binary size and clean build time. Write the results into section 13 and decide with Greg whether the cost is acceptable before continuing.
-2. Settings › AI: providers, Keychain storage, Test connection, model choice, the master switch, per-reviewer switches.
+2. Settings › AI: providers, key storage, Test connection, model choice, the master switch, per-reviewer switches.
 3. The margin, cards, the notes plugin, feedback files and reopening.
 4. One reviewer, `claims`, run on demand only ("Review this paragraph", ⌘⇧R).
 

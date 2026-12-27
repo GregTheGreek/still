@@ -13,7 +13,8 @@ use serde_json::Value;
 use crate::{AiDirs, AiSettings, ProviderKind, ProviderSetting};
 
 /// API keys, search keys and sign-in tokens. The app crate implements it
-/// over the Keychain; `writer-ai` never touches the Keychain itself.
+/// over a file only the writer's user can read; `writer-ai` never stores
+/// secrets itself.
 /// Accounts are `provider:<id>` and `search:<service>`.
 pub trait SecretStore: Send + Sync {
     fn get(&self, account: &str) -> Option<String>;

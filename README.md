@@ -50,7 +50,7 @@ npm ci
 npm run tauri build    # build a .deb and an AppImage
 ```
 
-On Linux, Syntax Highlight marks repeated words but not parts of speech, keys are kept in your desktop's keyring (GNOME Keyring or KWallet), and closing the last window quits Still. [ARCHITECTURE.md](ARCHITECTURE.md) section 6 lists every difference.
+On Linux, Syntax Highlight marks repeated words but not parts of speech, and closing the last window quits Still. [ARCHITECTURE.md](ARCHITECTURE.md) section 6 lists every difference.
 
 Checks: `npm run typecheck` and `npm test`, then in `src-tauri/`: `cargo fmt --check`, `cargo clippy -- -D warnings` and `cargo test`.
 

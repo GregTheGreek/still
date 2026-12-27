@@ -254,7 +254,7 @@ export interface AiSettings {
   research: {
     enabled: boolean;
     webSearch: "none" | "brave" | "tavily" | "exa" | "searxng";
-    /** A key for the search service is in the Keychain. */
+    /** A key for the search service is saved. */
     webSearchKey: boolean;
     /** The SearXNG server's address. */
     webSearchUrl: string;
@@ -457,7 +457,7 @@ export interface ProviderInfo {
   kind: ProviderKind;
   label: string;
   baseUrl: string | null;
-  /** A key or sign-in token is in the Keychain. */
+  /** A key or sign-in token is saved. */
   signedIn: boolean;
   /** Nanocode's model list for this provider, small and fast ones first. */
   models: string[];
@@ -467,7 +467,7 @@ export interface NewProvider {
   kind: ProviderKind;
   label: string;
   baseUrl: string | null;
-  /** Goes straight to the Keychain; never stored in settings. */
+  /** Goes to Still's secrets file; never stored in settings. */
   apiKey: string | null;
 }
 
@@ -547,7 +547,7 @@ export const ai = {
   signInFinish: (kind: ProviderKind, code: string) =>
     invoke<ProviderInfo>("ai_sign_in_finish", { kind, code }),
   signInCancel: (kind: ProviderKind) => invoke<void>("ai_sign_in_cancel", { kind }),
-  /** Stores a web search service's key in the Keychain; null removes it. */
+  /** Stores a web search service's key; null removes it. */
   setSearchKey: (service: string, key: string | null) =>
     invoke<void>("ai_set_search_key", { service, key }),
 
