@@ -10,9 +10,8 @@ permissions:
   contents: read
 
 jobs:
-  # CI runs only on the repository's own Linux runner. The runner's admission
-  # hook admits the owner's pushes, the owner's pull requests from this
-  # repository and the weekly run, and rejects everything else.
+  # CI runs on a GitHub-hosted Linux runner, which is free for a public
+  # repository. Each run starts with no build cache.
   #
   # CI checks the whole workspace, the app crate included, and builds the
   # Linux package. The Mac's own code (AppKit, the Keychain, NaturalLanguage)
@@ -22,7 +21,12 @@ jobs:
   #   cargo test --workspace --locked
   #   npm run tauri build -- --debug --bundles app
   check:
-    runs-on: gregthegreek-still
+    runs-on: ubuntu-24.04
+    # With debug information and incremental data, one run wrote 18 GB of build
+    # files, more than the runner's disk holds. Without them it wrote 4.3 GB.
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
