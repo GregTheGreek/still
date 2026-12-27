@@ -160,14 +160,19 @@ pub async fn practice_choose_course(app: AppHandle) -> CmdResult<Option<Imported
     }))
 }
 
-/// Shows a Save panel and writes the finished plan the window built from
-/// the active plan alone, without drafts or progress.
+/// Shows a Save panel titled `title` and writes a finished plan the window
+/// built: the active plan alone, without drafts or progress, or the template.
 #[tauri::command]
-pub async fn practice_export(app: AppHandle, name: String, text: String) -> CmdResult<bool> {
+pub async fn practice_export(
+    app: AppHandle,
+    title: String,
+    name: String,
+    text: String,
+) -> CmdResult<bool> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
             .file()
-            .set_title("Export plan")
+            .set_title(title)
             .set_file_name(format!("{}.md", files::name_from_first_line(&name)))
             .add_filter("Markdown", &["md"])
             .blocking_save_file()

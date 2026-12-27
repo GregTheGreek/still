@@ -7,6 +7,9 @@ import { useEffect, useState, type PointerEvent as ReactPointerEvent, type React
 import { aiSettings, errorMessage, type Settings } from "../platform/commands";
 import { nextSession, onPracticeChanged, practice, type Practice } from "./api";
 import crossingBook from "./crossing-book.md?raw";
+// Kept in docs/ as plain files so the website can link them too.
+import coursePrompt from "../../docs/practice/prompt.md?raw";
+import courseTemplate from "../../docs/practice/template.md?raw";
 import { FORMAT_EXAMPLE, displayParagraphs, parseAdaptReply, parsePlanMarkdown, planToMarkdown, type Plan } from "./plan";
 
 /** What the window shows above a draft until the writer types. */
@@ -154,6 +157,7 @@ export function PracticePanel(props: PracticePanelProps) {
           const c = await run(() => practice.chooseCourse());
           if (c) preview({ text: c.text, path: c.path, name: c.name, aiOff: c.aiOff });
         }}
+        onSaveTemplate={() => void run(() => practice.export("Save template", "Practice template", courseTemplate))}
       />
     );
   } else if (view.kind === "reflect") {
@@ -202,7 +206,7 @@ export function PracticePanel(props: PracticePanelProps) {
         onOpenDraft={(path) => void run(() => props.onOpen(path))}
         onUndo={(n) => void run(() => practice.complete(n, false))}
         onChange={() => setView({ kind: "choose" })}
-        onExport={() => void run(() => practice.export(state.plan.title, planToMarkdown(state.plan)))}
+        onExport={() => void run(() => practice.export("Export plan", state.plan.title, planToMarkdown(state.plan)))}
         onRemove={async () => {
           const next = await run(() => practice.setPlan(null));
           if (next === null) setView({ kind: "choose" });
@@ -280,7 +284,8 @@ function Confirm(props: { text: string; action: string; onYes(): void; onNo(): v
   );
 }
 
-function Choose(props: { errors?: string[]; hasPlan: boolean; onBack(): void; onBundled(): void; onImport(): void }) {
+function Choose(props: { errors?: string[]; hasPlan: boolean; onBack(): void; onBundled(): void; onImport(): void; onSaveTemplate(): void }) {
+  const [copied, setCopied] = useState(false);
   return (
     <div className="space-y-3 p-4">
       <p className="text-ink/80">One small exercise each time you sit down to write. Choose a course to start.</p>
@@ -293,6 +298,23 @@ function Choose(props: { errors?: string[]; hasPlan: boolean; onBack(): void; on
         <span className="block text-[12px] text-ink-faint">A finished plan, or with AI on, any course to adapt.</span>
       </button>
       {props.errors && <FormatHelp errors={props.errors} />}
+      <section aria-label="Write your own course" className="space-y-1 pt-2">
+        <p className="text-[12px] text-ink-faint">
+          To write your own course, fill in the template, or paste the prompt into any AI chat with your idea and save its answer as a .md file. Then import it.
+        </p>
+        <div className="flex flex-wrap gap-1">
+          <button type="button" className={quiet} onClick={props.onSaveTemplate}>
+            Save template…
+          </button>
+          <button
+            type="button"
+            className={quiet}
+            onClick={() => void navigator.clipboard.writeText(coursePrompt).then(() => setCopied(true))}
+          >
+            {copied ? "Prompt copied" : "Copy AI prompt"}
+          </button>
+        </div>
+      </section>
       {props.hasPlan && (
         <button type="button" className={quiet} onClick={props.onBack}>
           Back to your plan

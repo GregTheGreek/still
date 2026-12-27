@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import crossingBook from "./crossing-book.md?raw";
+import coursePrompt from "../../docs/practice/prompt.md?raw";
+import courseTemplate from "../../docs/practice/template.md?raw";
 import { FORMAT_EXAMPLE, MAX_IMPORT_BYTES, parseAdaptReply, parsePlanMarkdown, planToMarkdown, validatePlan, type Plan } from "./plan";
 
 const plan = (md: string): Plan => {
@@ -17,6 +19,16 @@ describe("finished plans in Markdown", () => {
     expect(p.sessions[0].exercise).toMatch(/^Two people meet at a crossing\./);
     expect(p.sessions[0].reflection).toBe("Which line shows what the other person can no longer do after that action?");
     expect(p.sessions[1].exercise).not.toMatch(/Revisit/);
+  });
+
+  it("reads the template and the prompt's example the panel hands out", () => {
+    const t = plan(courseTemplate);
+    expect(t.title).toBe("One Room");
+    expect(t.sessions.map((s) => [s.title, s.revisit ?? 0])).toEqual([["The room", 0], ["The visitor", 1], ["After", 0]]);
+    // The rules in the introduction are skipped, not read as an exercise.
+    expect(t.sessions[0].exercise).toMatch(/^Put one person alone/);
+    const example = /```markdown\n([\s\S]*?)\n```/.exec(coursePrompt)?.[1] ?? "";
+    expect(plan(example).sessions.map((s) => s.revisit ?? 0)).toEqual([0, 1]);
   });
 
   it("reads the format example it shows when parsing fails", () => {

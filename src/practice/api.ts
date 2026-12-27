@@ -33,8 +33,8 @@ export const practice = {
   complete: (number: number, done: boolean) => invoke<Practice | null>("practice_complete", { number, done }),
   /** An Open panel for a course file; null if the writer cancels. */
   chooseCourse: () => invoke<ImportedCourse | null>("practice_choose_course"),
-  /** A Save panel for the finished plan; false if the writer cancels. */
-  export: (name: string, text: string) => invoke<boolean>("practice_export", { name, text }),
+  /** A Save panel titled `title` for a finished plan; false if the writer cancels. */
+  export: (title: string, name: string, text: string) => invoke<boolean>("practice_export", { title, name, text }),
   /** The model's raw answer to Adapt, which the caller validates. */
   adapt: (course: string, preferences: string, source: string | null) =>
     invoke<string>("practice_adapt", { course, preferences, source }),

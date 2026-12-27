@@ -1185,6 +1185,8 @@ type Plan = { title: string; sessions: { title: string; exercise: string; reflec
 
 **A finished plan** in Markdown, which imports with AI off: one `#` title; one `##` heading per session; an optional `Revisit N` line directly under a heading; the exercise; and a last paragraph beginning `**Look back**`, which is the question. Text before the first `##` is an introduction and is skipped; headings inside code fences are text. A file that doesn't parse shows the errors and a format example. **Export plan…** writes the active plan in this format through a Save panel, without drafts or progress, and it reads back unchanged.
 
+**Writing your own course.** Under the import button, the choose view offers **Save template…**, which writes `docs/practice/template.md` (a three-session course whose skipped introduction lists the format rules) through the same Save panel, and **Copy AI prompt**, which copies `docs/practice/prompt.md`, a prompt for any chatbot that turns the writer's idea or method into a course in this format, answered in one code block. The app bundles both files; they live in `docs/` so the website can link them. A test checks that the template and the prompt's example import.
+
 ### Adapt
 
 With AI on and an on-demand model chosen, the preview offers a preferences field ("Morytania, political intrigue, 15 minutes") and **Adapt**, which sends them at once (Greg's call on 2026-12-27: no second confirmation). A line under the button names the provider and model and the course's length, and says nothing else goes. `practice_adapt` makes one `ReviewTurn` with no tools, the instructions in `src-tauri/src/practice-adapt.md`, and a prompt holding only the course and preferences in tags; no drafts, memory, writing history or keys. The model answers with JSON `{warnings, plan}`; the frontend validates it like an import, and shows the warnings, capped at 10 short sentences, as advice above the preview. Rust refuses Adapt while AI is off in Settings and for a course imported from a library page with AI off. Nothing changes until **Adapt**: Enter in the field adapts too, and **Accept plan** with preferences that were never sent asks first whether to accept the plan as shown. With AI off, or without an on-demand model, the field is hidden and the section says what it needs. Once accepted, an adapted plan is a plan like any other and works offline.
@@ -1200,7 +1202,7 @@ With AI on and an on-demand model chosen, the preview offers a preferences field
 | `practice_start(number)` → path | The session's draft, created on first start; makes it current. |
 | `practice_complete(number, done)` | Mark a session complete or not. |
 | `practice_choose_course()` | An Open panel; reads a file of at most 64 KiB and says whether it is a page with AI off. |
-| `practice_export(name, text)` | A Save panel for the finished plan. |
+| `practice_export(title, name, text)` | A Save panel for the finished plan or the template. |
 | `practice_adapt(course, preferences, source)` → text | The one model request above. |
 
 Every change is broadcast as `practice-changed` to every window.
