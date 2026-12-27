@@ -245,7 +245,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             "Outline",
             Some("CmdOrCtrl+Alt+O"),
         )?)
-        .item(&check(app, "toggle-practice", "Practice", Some(PRACTICE_KEY))?);
+        .item(&check(
+            app,
+            "toggle-practice",
+            "Practice",
+            Some(PRACTICE_KEY),
+        )?);
     if ai {
         view = view
             .item(&item(
