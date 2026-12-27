@@ -19,6 +19,8 @@ die() { echo "$*; not signing" >&2; exit 1; }
 
 for c in gh op node npx plutil tar; do command -v "$c" >/dev/null || die "this needs $c"; done
 gh auth status >/dev/null 2>&1 || die "gh is not signed in (gh auth login)"
+# The Developer ID certificate and the notarization password, before anything else.
+release/notarize-mac.sh --check || die "the Mac app can't be signed with Developer ID here"
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
@@ -67,6 +69,11 @@ if ! $mac_only; then
   ' "$tmp/$linux.AppImage" || die "the draft's $linux.AppImage is not an AppImage"
 fi
 echo "the draft of $tag holds Still $version (${signed[*]}), built from commit ${commit:0:12} on main"
+
+# Apple's signature goes inside the archive, so it comes before the updater's.
+grep -qxF "$name.dmg" <<<"$assets" || die "the draft of $tag has no $name.dmg: release/build-release.sh $tag adds it, on a Mac"
+gh release download "$tag" -R "$slug" -D "$tmp" -p "$name.dmg"
+release/notarize-mac.sh "$archive" "$tmp/$name.dmg"
 
 # The updater key leaves 1Password only for this signature; it is never written to disk.
 # The item is found by its title in any vault: the key is in a field named
@@ -120,9 +127,9 @@ node -e '
   fs.writeFileSync(out, JSON.stringify(feed, null, 2) + "\n");
 ' "$version" "$tmp/notes" "$tmp" "https://github.com/$slug/releases/download/$tag" "$tmp/latest.json" "${signed[@]}"
 
-echo "signed with the key the app trusts; uploading the signatures and latest.json"
+echo "signed with the key the app trusts; uploading the notarized Mac files, the signatures and latest.json"
 sigs=()
 for f in "${signed[@]}"; do sigs+=("$tmp/$f.sig"); done
-gh release upload "$tag" -R "$slug" --clobber "${sigs[@]}" "$tmp/latest.json"
+gh release upload "$tag" -R "$slug" --clobber "$archive" "$tmp/$name.dmg" "${sigs[@]}" "$tmp/latest.json"
 gh release edit "$tag" -R "$slug" --draft=false --latest >/dev/null
 echo "signed and published $tag: https://github.com/$slug/releases/tag/$tag"
