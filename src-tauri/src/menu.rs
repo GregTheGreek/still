@@ -14,6 +14,8 @@ use crate::windows;
 
 /// The key that shows and hides the library sidebar. One place to change it.
 const LIBRARY_KEY: &str = "CmdOrCtrl+Shift+L";
+/// The key that opens and closes the Practice panel (section 20).
+const PRACTICE_KEY: &str = "CmdOrCtrl+Shift+P";
 
 const HELP_URL: &str = "https://github.com/GregTheGreek/still#readme";
 
@@ -242,7 +244,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             "toggle-outline",
             "Outline",
             Some("CmdOrCtrl+Alt+O"),
-        )?);
+        )?)
+        .item(&check(app, "toggle-practice", "Practice", Some(PRACTICE_KEY))?);
     if ai {
         view = view
             .item(&item(

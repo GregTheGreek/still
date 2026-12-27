@@ -216,6 +216,7 @@ A file opened and saved without changes is therefore byte-identical, and an edit
 | ⌘Z, ⌘⇧Z | Undo, redo (`prosemirror-history`, grouped by 500 ms pauses) |
 | ⌘⇧F, ⌘⇧T | Focus mode, typewriter mode |
 | ⌥⌘O | Show or hide the outline |
+| ⌘⇧P | Open or close Practice (section 20) |
 | ⌘⇧H | Syntax Highlight |
 | ⌘T, ⌘W | New tab, close tab (section 6) |
 | ⌃1 to ⌃8, ⌃9, ⌃Tab, ⌃⇧Tab | Tab 1 to 8, last tab, next and previous tab (section 6) |
@@ -1163,7 +1164,7 @@ About one to two weeks for the CLI and MCP server, mostly the socket server and 
 
 ## 20. Practice
 
-Practice gives the writer one small exercise when they sit down to write. It is hidden until the writer opens it from the **Practice** row at the bottom of the library sidebar, and its code (`src/practice/`) is a lazy-loaded chunk, like `src/review/`. Greg asked for it as an experiment on 2026-12-26; this is v1.
+Practice gives the writer one small exercise when they sit down to write. It is hidden until the writer opens it from the **Practice** row at the bottom of the library sidebar, from **Practice…** on an exercise card, or with View › Practice (⌘⇧P), which closes it again and shows a checkmark while it is open, and its code (`src/practice/`) is a lazy-loaded chunk, like `src/review/`. Greg asked for it as an experiment on 2026-12-26; this is v1.
 
 ### What the writer does
 

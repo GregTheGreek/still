@@ -34,7 +34,7 @@ export function onSettingsChanged(cb: (settings: Settings) => void): Promise<Unl
 
 /**
  * A menu item for the focused window: "save", "import", "rename", "move",
- * "trash", "new-folder", "search-library", "toggle-library", "focus-mode",
+ * "trash", "new-folder", "search-library", "toggle-library", "toggle-practice", "focus-mode",
  * "typewriter-mode", "text-bigger", "text-smaller", "format:<name>",
  * "new-tab", "close-tab", "next-tab", "previous-tab", "select-tab:<1–8|last>",
  * and "tab:<name>" for the Settings window.

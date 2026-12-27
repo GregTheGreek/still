@@ -401,6 +401,14 @@ describe("the right-hand panels", () => {
     await openResearch();
     expect(research()).not.toBeNull();
     expect(practicePanel()).toBeNull();
+    // View › Practice opens it again and closes research; a second press closes it.
+    await act(async () => emit("menu-action", "toggle-practice"));
+    for (let i = 0; i < 20 && !practicePanel(); i++) await settle();
+    expect(practicePanel()).not.toBeNull();
+    expect(research()).toBeNull();
+    await act(async () => emit("menu-action", "toggle-practice"));
+    await settle();
+    expect(practicePanel()).toBeNull();
     expect(errors).toEqual([]);
   });
 });

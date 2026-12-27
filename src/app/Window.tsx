@@ -88,6 +88,8 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const [modesVersion, setModesVersion] = useState(0);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [practiceOpen, setPracticeOpen] = useState(false);
+  const practiceOpenRef = useRef(practiceOpen);
+  practiceOpenRef.current = practiceOpen;
   /** The active practice, once Practice opened or a tab shows a page in the Practice folder. */
   const [practiceState, setPracticeState] = useState<Practice | null | undefined>(undefined);
   /** Exercise cards the writer folded away or unfolded here, by plan and session;
@@ -309,6 +311,8 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           return setPinned((v) => !v);
         case "toggle-outline":
           return setOutline((v) => !v);
+        case "toggle-practice":
+          return practiceOpenRef.current ? setPracticeOpen(false) : openPractice();
         case "search-library":
           flashSidebar();
           return setFocusSearch((n) => n + 1);
@@ -390,6 +394,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         .setMenuChecks({
           "toggle-library": pinned,
           "toggle-outline": outline,
+          "toggle-practice": practiceOpen,
           "focus-mode": settings.writing.focus,
           "typewriter-mode": settings.writing.typewriter,
           "style-check": !!m?.styleCheck,
@@ -401,7 +406,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     if (document.hasFocus()) sync();
     window.addEventListener("focus", sync);
     return () => window.removeEventListener("focus", sync);
-  }, [pinned, outline, modesVersion, activeId, settings]);
+  }, [pinned, outline, practiceOpen, modesVersion, activeId, settings]);
 
   // Theme, applied to the whole window.
   useEffect(() => {

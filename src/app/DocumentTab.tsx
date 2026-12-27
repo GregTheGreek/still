@@ -24,6 +24,7 @@ import { createEditor, readingEaseLabel, type Editor, type OutlineItem } from ".
 import type { Modes } from "../editor/modes";
 import type { ReviewSession } from "../review";
 import { useReview } from "./useReview";
+import { keys } from "../platform/system";
 import type { ShownExercise } from "../practice/api";
 
 /** Characters per line. The column adds its padding (px-6) and the editor's
@@ -401,7 +402,7 @@ function ExerciseCard(props: {
             <button type="button" className={quiet} onClick={() => props.onShow(true)}>
               Show exercise
             </button>
-            <button type="button" className={quiet} onClick={props.onPractice}>
+            <button type="button" className={quiet} title={keys("Open Practice (⌘⇧P)")} onClick={props.onPractice}>
               Practice…
             </button>
           </div>
@@ -415,7 +416,7 @@ function ExerciseCard(props: {
         <div className="flex items-center justify-between gap-3 px-4 pt-2.5">
           {heading}
           <div className="flex shrink-0 gap-1">
-            <button type="button" className={quiet} onClick={props.onPractice}>
+            <button type="button" className={quiet} title={keys("Open Practice (⌘⇧P)")} onClick={props.onPractice}>
               Practice…
             </button>
             <button type="button" className={quiet} onClick={() => props.onShow(false)}>
