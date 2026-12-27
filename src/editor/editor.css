@@ -324,6 +324,11 @@
   padding-bottom: 60vh;
 }
 
+/* A Practice exercise card above the page takes that room itself (DocumentTab). */
+[data-above-page] .writer-editor[data-typewriter] {
+  padding-top: 0;
+}
+
 /* The link popover: the URL under the link, with Edit and Open. */
 .link-popover {
   position: absolute;

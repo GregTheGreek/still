@@ -71,6 +71,10 @@ export interface WritingSettings {
   size: number;
   width: "narrow" | "medium" | "wide";
   smartPunctuation: boolean;
+  /** Focus mode (View › Focus Mode), shared by every tab and window. */
+  focus: boolean;
+  /** Typewriter mode (View › Typewriter Mode), shared by every tab and window. */
+  typewriter: boolean;
   focusUnit: "sentence" | "paragraph";
   typewriterHeight: number;
   cursor: "line" | "underscore";

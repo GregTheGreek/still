@@ -59,6 +59,12 @@ export function WritingTab({ settings, update }: TabProps) {
           onChange={(smartPunctuation) => set({ smartPunctuation })}
         />
       </Row>
+      <Row label="Focus mode" hint={keys("Dims all but what you're writing. ⌘⇧F turns it on and off.")}>
+        <Toggle label="Focus mode" checked={w.focus} onChange={(focus) => set({ focus })} />
+      </Row>
+      <Row label="Typewriter mode" hint={keys("Keeps the line you're typing at one height. ⌘⇧T turns it on and off.")}>
+        <Toggle label="Typewriter mode" checked={w.typewriter} onChange={(typewriter) => set({ typewriter })} />
+      </Row>
       <Row label="Focus mode highlights">
         <Choice
           label="Focus mode highlights"

@@ -26,7 +26,7 @@ pub fn defaults(home: &Path) -> Value {
         "version": 1,
         "writing": {
             "font": "mono", "size": 18, "width": "medium", "smartPunctuation": true,
-            "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line",
+            "focus": true, "typewriter": true, "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line",
             "theme": "system", "syntaxParts": ["adjectives", "adverbs", "repetition"]
         },
         "find": { "matchCase": false, "wholeWord": false },
@@ -146,7 +146,10 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let s = Settings::load(&dir, Path::new("/home"));
         assert!(s.first_launch);
-        s.apply_patch(&json!({ "writing": { "theme": "dark" } }))
+        // Focus and typewriter mode start on, and turning one off sticks.
+        assert_eq!(s.get()["writing"]["focus"], true);
+        assert_eq!(s.get()["writing"]["typewriter"], true);
+        s.apply_patch(&json!({ "writing": { "theme": "dark", "typewriter": false } }))
             .unwrap();
         assert!(s
             .apply_patch(&json!({ "library": { "folder": "/tmp" } }))
@@ -154,6 +157,8 @@ mod tests {
         let again = Settings::load(&dir, Path::new("/home"));
         assert!(!again.first_launch);
         assert_eq!(again.get()["writing"]["theme"], "dark");
+        assert_eq!(again.get()["writing"]["typewriter"], false);
+        assert_eq!(again.get()["writing"]["focus"], true);
         assert_eq!(again.library_folder(), PathBuf::from("/home/Still"));
     }
 }

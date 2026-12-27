@@ -66,8 +66,10 @@ A status line at the bottom shows words, characters and reading time, and fades 
 
 ### Writing modes
 
-- **Focus mode** (⌘⇧F) dims everything except the current sentence or the current paragraph, the writer's choice in View.
-- **Typewriter mode** (⌘⇧T) keeps the caret line at a fixed height, about 40% down the window.
+- **Focus mode** (⌘⇧F, on by default) dims everything except the current sentence or the current paragraph, the writer's choice in View.
+- **Typewriter mode** (⌘⇧T, on by default) keeps the caret line at a fixed height, about 40% down the window.
+
+Focus and typewriter mode are saved settings (`writing.focus`, `writing.typewriter`), so they apply to every tab and window and outlast a restart. The View menu, its shortcuts and Settings › Writing turn each one off and on. In typewriter mode a Practice exercise card sits in the room above the first line instead of adding to it, so typewriter scrolling keeps the card in view.
 - **Syntax Highlight** (⌘⇧H, off by default) colors parts of speech and marks repeated words, and adds a readability score to the status line (section 4).
 - **Cursor shape** is a line (the default) or an underscore under the next character, set in Settings › Writing. The webview caret can only be a line, so the underscore is drawn by `cursor-plugin.ts` in an overlay outside the editable text.
 - **An empty page** shows a faint "Start writing…" (`placeholder-plugin.ts`), a widget beside the text that is never saved. The first time a loaded page is empty it types itself out over about two seconds with a soft cursor of the writer's shape, which blinks twice and fades; afterwards, and with Reduce Motion, it just shows. It goes at the first keystroke.
@@ -240,7 +242,7 @@ An optional, deterministic check (View › Style Check, off by default) underlin
 
 ### Syntax Highlight and readability
 
-Syntax Highlight (View › Syntax Highlight, ⌘⇧H, off by default, per tab like the other modes) colors adjectives, nouns, adverbs, verbs and conjunctions and puts a faint wash behind repeated words, as iA Writer's syntax highlight does. View › Highlighted Words picks which of the six show; the choice is saved in settings (`writing.syntaxParts`) and starts as adjectives, adverbs and repeated words, because coloring every noun and verb turns the page into a rainbow. The colors are each hue mixed with the ink color, so they stay muted in light and dark.
+Syntax Highlight (View › Syntax Highlight, ⌘⇧H, off by default, per tab like the Style check) colors adjectives, nouns, adverbs, verbs and conjunctions and puts a faint wash behind repeated words, as iA Writer's syntax highlight does. View › Highlighted Words picks which of the six show; the choice is saved in settings (`writing.syntaxParts`) and starts as adjectives, adverbs and repeated words, because coloring every noun and verb turns the page into a rainbow. The colors are each hue mixed with the ink color, so they stay muted in light and dark.
 
 - **Tagging** runs in Rust (`writer-rules/src/syntax.rs`, the `syntax_highlight` command) with Apple's NaturalLanguage framework (`NLTagger`, lexical class and lemma schemes). It ships with macOS, runs on the Mac with no network and no model to download, reads words in context ("run" as noun or verb), and tags English plus the other languages Apple supports. A 200-word paragraph takes under 1 ms after the first call. Linux has no tagger, so there no word gets a part of speech, and Repeated Words works without lemmas: in English text, a word the paragraph uses twice, by its lowercase form, outside a list of function words. View › Highlighted Words shows only Repeated Words on Linux.
 - **Repetition**: a noun, verb, adjective or adverb is repeated when its paragraph has another word with the same lemma ("painted" and "paints"), leaving out auxiliaries and a short list of common words.
@@ -375,7 +377,7 @@ A Settings window (⌘,) with four tabs: **Writing** (font, size, line width, sm
 {
   "version": 1,
   "writing": { "font": "mono", "size": 18, "width": "medium", "smartPunctuation": true,
-               "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line", "theme": "system" },
+               "focus": true, "typewriter": true, "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line", "theme": "system" },
   "library": { "folder": "/Users/greg/Still" },
   "updates": { "automatic": false },
   "ai": {

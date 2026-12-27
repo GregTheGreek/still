@@ -39,7 +39,7 @@ export interface TabHandle {
   /** An untitled tab nothing has been typed into, which an opened document may replace. */
   blank(): boolean;
   modes(): Modes | undefined;
-  toggleMode(key: "focus" | "typewriter" | "styleCheck" | "syntax"): void;
+  toggleMode(key: "styleCheck" | "syntax"): void;
   format(name: string): void;
   find(action: FindAction): void;
   insertImages(paths: string[]): Promise<void>;
@@ -178,12 +178,14 @@ export function DocumentTab(props: TabProps) {
     // StrictMode replays this effect after the editor's own cleanup destroyed it.
     if (!editor || editor.view.isDestroyed) return;
     editor.setModes({
+      focus: settings.writing.focus,
+      typewriter: settings.writing.typewriter,
       focusUnit: settings.writing.focusUnit,
       typewriterHeight: settings.writing.typewriterHeight,
       cursor: settings.writing.cursor,
       syntaxParts: settings.writing.syntaxParts,
     });
-  }, [editor, settings.writing.focusUnit, settings.writing.typewriterHeight, settings.writing.cursor, settings.writing.syntaxParts]);
+  }, [editor, settings.writing.focus, settings.writing.typewriter, settings.writing.focusUnit, settings.writing.typewriterHeight, settings.writing.cursor, settings.writing.syntaxParts]);
 
   // The tab coming to the front takes the keyboard.
   useEffect(() => {
@@ -329,14 +331,19 @@ export function DocumentTab(props: TabProps) {
             onJump={(pos) => surface.current?.jumpTo(pos)}
           />
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="min-h-0 flex-1 overflow-y-auto" data-above-page={props.exercise && w.typewriter ? "" : undefined}>
           {props.exercise && (
-            <ExerciseCard
-              exercise={props.exercise}
-              width={WIDTHS[w.width]}
-              onDismiss={() => props.onDismissExercise?.()}
-              onOpen={(path) => props.onOpenPath?.(path)}
-            />
+            // In typewriter mode the card fills the room above the first line
+            // instead of adding to it, so typewriter scrolling keeps it in view
+            // and the text doesn't move when it goes away.
+            <div className={w.typewriter ? "flex min-h-[40vh] flex-col justify-end" : undefined}>
+              <ExerciseCard
+                exercise={props.exercise}
+                width={WIDTHS[w.width]}
+                onDismiss={() => props.onDismissExercise?.()}
+                onOpen={(path) => props.onOpenPath?.(path)}
+              />
+            </div>
           )}
           <div
             ref={mount}

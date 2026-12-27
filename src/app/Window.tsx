@@ -329,9 +329,11 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         case "find-previous":
           return h?.find(action);
         case "focus-mode":
+          return void settingsApi.set({ writing: { focus: !settings.writing.focus } });
         case "typewriter-mode":
+          return void settingsApi.set({ writing: { typewriter: !settings.writing.typewriter } });
         case "style-check":
-          return h?.toggleMode(action === "focus-mode" ? "focus" : action === "typewriter-mode" ? "typewriter" : "styleCheck");
+          return h?.toggleMode("styleCheck");
         case "syntax-highlight":
           return h?.toggleMode("syntax");
         case "text-bigger":
@@ -364,7 +366,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       window.removeEventListener("keydown", keys, true);
       subs.forEach((p) => void p.then((un) => un()));
     };
-  }, [closeTab, flashSidebar, importFiles, newTab, openPaths, report, saveAll, select, settings.writing.size, settings.writing.syntaxParts]);
+  }, [closeTab, flashSidebar, importFiles, newTab, openPaths, report, saveAll, select, settings.writing.size, settings.writing.syntaxParts, settings.writing.focus, settings.writing.typewriter]);
 
   // Chrome fades while typing and comes back when the pointer moves.
   useEffect(() => {
@@ -388,8 +390,8 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         .setMenuChecks({
           "toggle-library": pinned,
           "toggle-outline": outline,
-          "focus-mode": !!m?.focus,
-          "typewriter-mode": !!m?.typewriter,
+          "focus-mode": settings.writing.focus,
+          "typewriter-mode": settings.writing.typewriter,
           "style-check": !!m?.styleCheck,
           "syntax-highlight": !!m?.syntax,
           ...Object.fromEntries(SYNTAX_PARTS.map((p) => [`syntax-part:${p}`, settings.writing.syntaxParts.includes(p)])),

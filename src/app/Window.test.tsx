@@ -17,6 +17,8 @@ const SETTINGS: Settings = {
     size: 17,
     width: "medium",
     smartPunctuation: true,
+    focus: false,
+    typewriter: false,
     focusUnit: "sentence",
     typewriterHeight: 0.4,
     cursor: "line",
@@ -34,6 +36,7 @@ let practice: unknown;
 let calls: string[];
 let reported: { tabs: TabDoc[]; folder: string } | null;
 let errors: unknown[];
+let stored: Settings;
 let root: Root | null;
 let host: HTMLElement;
 
@@ -44,6 +47,7 @@ beforeEach(() => {
   errors = [];
   openQueue = [];
   practice = null;
+  stored = SETTINGS;
   let clock = 1;
   mockWindows("doc-1");
   mockIPC(
@@ -88,6 +92,12 @@ beforeEach(() => {
         case "ai_decisions":
         case "ai_research_list":
           return [];
+        case "set_settings": {
+          const writing = { ...stored.writing, ...(args as { patch: { writing?: object } }).patch.writing };
+          stored = { ...stored, writing };
+          setTimeout(() => void emit("settings-changed", stored), 0);
+          return stored;
+        }
         case "set_window_tabs":
           reported = args as unknown as { tabs: TabDoc[]; folder: string };
           return null;
@@ -272,6 +282,33 @@ describe("closing tabs with AI on", () => {
     expect(errors).toEqual([]);
     expect(tabTitles()).toEqual(["Untitled"]);
     expect(host.querySelector(".ProseMirror")).not.toBeNull();
+  });
+});
+
+describe("focus and typewriter mode", () => {
+  it("follow the saved settings, and the View menu turns each off and on for every tab", async () => {
+    disk.set(`${LIB}/A.md`, { text: "One. Two.\n", mtime: 1 });
+    disk.set(`${LIB}/B.md`, { text: "Three.\n", mtime: 1 });
+    stored = { ...SETTINGS, writing: { ...SETTINGS.writing, focus: true, typewriter: true } };
+    await openWindow([doc(`${LIB}/A.md`), doc(`${LIB}/B.md`)], stored);
+    const editors = () => [...host.querySelectorAll<HTMLElement>(".ProseMirror")];
+    const on = (attr: string) => editors().map((e) => e.hasAttribute(attr));
+    expect(on("data-focus")).toEqual([true, true]);
+    expect(on("data-typewriter")).toEqual([true, true]);
+
+    await act(async () => emit("menu-action", "typewriter-mode"));
+    await settle();
+    expect(stored.writing).toMatchObject({ focus: true, typewriter: false });
+    expect(on("data-typewriter")).toEqual([false, false]);
+    expect(on("data-focus")).toEqual([true, true]);
+
+    await act(async () => emit("menu-action", "focus-mode"));
+    await settle();
+    await act(async () => emit("menu-action", "typewriter-mode"));
+    await settle();
+    expect(stored.writing).toMatchObject({ focus: false, typewriter: true });
+    expect(on("data-focus")).toEqual([false, false]);
+    expect(on("data-typewriter")).toEqual([true, true]);
   });
 });
 
