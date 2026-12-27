@@ -323,10 +323,37 @@ pub fn request_quit(app: &AppHandle, restart: bool) {
             // A relaunched app doesn't come to the front by itself; this tells
             // the next launch to bring its windows forward (lib.rs `setup`).
             let _ = fs::write(restarted_file(&app.state::<AppState>()), b"");
+            // Tauri's restart relaunches with `open -n -g`, and -g keeps the
+            // new Still behind the app below it, which the window focus on
+            // the next launch can't undo. Relaunching without it lets macOS
+            // bring Still to the front; Tauri's restart is the fallback.
+            #[cfg(target_os = "macos")]
+            if relaunch_in_front() {
+                app.exit(0);
+                return;
+            }
             app.restart();
         }
         app.exit(0);
     });
+}
+
+/// Starts a new Still from its bundle through LaunchServices, as Finder
+/// would, so it comes to the front. False when Still isn't running from a
+/// .app bundle or `open` fails.
+#[cfg(target_os = "macos")]
+fn relaunch_in_front() -> bool {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let Some(bundle) = exe.ancestors().nth(3) else {
+        return false;
+    };
+    bundle.extension().is_some_and(|e| e == "app")
+        && std::process::Command::new("/usr/bin/open")
+            .arg("-n")
+            .arg(bundle)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .is_ok_and(|o| o.status.success())
 }
 
 /// The document window the writer used last, for menu commands.
