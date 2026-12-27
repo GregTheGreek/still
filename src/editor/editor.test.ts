@@ -352,6 +352,40 @@ describe("writing modes", () => {
   });
 });
 
+describe("Start writing placeholder", () => {
+  const shown = () => editor.view.dom.querySelector(".writer-placeholder");
+
+  it("types itself out on a loaded empty page, is never saved, and goes when the writer types", () => {
+    vi.useFakeTimers();
+    try {
+      const place = document.createElement("div");
+      document.body.append(place);
+      editor = createEditor(place);
+      // Still loading: an empty editor shows nothing yet.
+      expect(shown()).toBeNull();
+      editor.setText("", 0);
+      expect(shown()?.textContent).toBe("");
+      vi.advanceTimersByTime(10_000);
+      expect(shown()?.textContent).toBe("Start writing…");
+      expect(editor.view.dom.getAttribute("aria-placeholder")).toBe("Start writing…");
+      expect(md()).toBe("");
+      type("H");
+      expect(shown()).toBeNull();
+      expect(md()).toBe("H\n");
+      // Emptied again, it rests without typing.
+      press("Backspace");
+      expect(shown()?.textContent).toBe("Start writing…");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not show on a page with text", () => {
+    open("Hello");
+    expect(shown()).toBeNull();
+  });
+});
+
 describe("stats", () => {
   it("counts the document's words, not its Markdown", () => {
     open("# A title\n\nSome **bold** text, [a link](https://example.com/x).\n\n- one\n- two");

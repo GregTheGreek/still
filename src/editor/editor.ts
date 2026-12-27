@@ -15,6 +15,7 @@ import { typewriterPlugin } from "./typewriter-plugin";
 import { headingMarkers } from "./heading-marker-plugin";
 import { defaultModes, MODES_CHANGED, type Modes } from "./modes";
 import { cursorPlugin } from "./cursor-plugin";
+import { placeholderPlugin } from "./placeholder-plugin";
 import { countText, docText, LARGE_DOCUMENT_WORDS, readingEase, type Stats } from "./stats";
 import { formatCommands, formatState } from "./keymap";
 import { KeystrokeTimer } from "./perf-overlay";
@@ -108,6 +109,8 @@ const TYPED_MS = 300;
 export function createEditor(parent: HTMLElement, options: EditorOptions = {}): Editor {
   let source: Source | null = null;
   let modes: Modes = { ...defaultModes };
+  // Whether a file has been loaded, so "Start writing…" waits for it.
+  let loaded = false;
   const timer = new KeystrokeTimer();
   // When a key last went down in the editor, or the browser last reported typed input.
   let lastKey = -Infinity;
@@ -122,6 +125,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     focusPlugin(() => modes),
     typewriterPlugin(() => modes),
     cursorPlugin(() => modes),
+    placeholderPlugin(() => loaded, () => modes),
     linkPopover((href) => options.openLink?.(href)),
     imagesPlugin(options.resolveImage ?? ((src) => src)),
     styleCheckPlugin(() => modes, options.checkStyle ?? (async () => [])),
@@ -251,6 +255,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     setText(text, caret) {
       const opened = openMarkdown(text);
       source = opened.source;
+      loaded = true;
       view.updateState(stateFor(opened.doc, caret));
       options.onSelection?.();
     },

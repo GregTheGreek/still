@@ -480,6 +480,7 @@
   }
 
   .writer-editor .heading-marker,
+  .writer-editor .writer-placeholder,
   .link-popover,
   .perf-overlay {
     display: none;
@@ -512,6 +513,57 @@
 
 @keyframes writer-cursor-blink {
   50% {
+    opacity: 0;
+  }
+}
+
+/* "Start writing…" on an empty page (placeholder-plugin.ts). Out of the flow,
+   so the caret stays at the start of the line and the text types after it. */
+.writer-placeholder {
+  position: absolute;
+  color: color-mix(in srgb, var(--color-ink-faint) 75%, transparent);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+
+/* While it types, its cursor stands in for the caret. */
+.writer-editor:has(.writer-placeholder.typing) {
+  caret-color: transparent;
+}
+
+.writer-editor:has(.writer-placeholder.typing) ~ .writer-cursor {
+  visibility: hidden;
+}
+
+.writer-placeholder-cursor {
+  display: inline-block;
+  width: 1.5px;
+  height: 1.15em;
+  margin-left: 1px;
+  vertical-align: -0.2em;
+  background: currentColor;
+}
+
+.writer-placeholder-cursor[data-shape="underscore"] {
+  width: 0.6em;
+  height: 2px;
+  vertical-align: -0.15em;
+}
+
+/* Done typing: two slow blinks, then it fades and hands back to the caret. */
+.writer-placeholder-cursor.rest {
+  animation: writer-placeholder-rest 2.4s ease-in forwards;
+}
+
+@keyframes writer-placeholder-rest {
+  0%, 24%, 50%, 74% {
+    opacity: 1;
+  }
+  25%, 49%, 75% {
+    opacity: 0;
+  }
+  100% {
     opacity: 0;
   }
 }

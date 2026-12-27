@@ -70,6 +70,7 @@ A status line at the bottom shows words, characters and reading time, and fades 
 - **Typewriter mode** (⌘⇧T) keeps the caret line at a fixed height, about 40% down the window.
 - **Syntax Highlight** (⌘⇧H, off by default) colors parts of speech and marks repeated words, and adds a readability score to the status line (section 4).
 - **Cursor shape** is a line (the default) or an underscore under the next character, set in Settings › Writing. The webview caret can only be a line, so the underscore is drawn by `cursor-plugin.ts` in an overlay outside the editable text.
+- **An empty page** shows a faint "Start writing…" (`placeholder-plugin.ts`), a widget beside the text that is never saved. The first time a loaded page is empty it types itself out over about two seconds with a soft cursor of the writer's shape, which blinks twice and fades; afterwards, and with Reduce Motion, it just shows. It goes at the first keystroke.
 - **Light and dark** follow the system unless set in Settings.
 - **Text size** changes with ⌘+ and ⌘−; **line width** has three settings (narrow, medium, wide).
 
