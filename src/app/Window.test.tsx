@@ -374,6 +374,28 @@ describe("a Practice session", () => {
     expect(button("Show exercise")).toBeDefined();
     expect(errors).toEqual([]);
   });
+
+  it("shows what to look for and a takeaway pinned in an earlier session before the writer begins", async () => {
+    const second = `${LIB}/Practice/T/02 The other bank.md`;
+    const sessions = [
+      { title: "The toll", exercise, reflection: "Which line?" },
+      { title: "The other bank", exercise: "Retell it.", focus: "Point of view.", reflection: "What could she see?", revisit: 1 },
+    ];
+    practice = { plan: { title: "T", sessions }, current: 2, drafts: { 1: draft, 2: second }, completed: [1], pinned: { session: 1, text: "Show where the ink lands" } };
+    disk.set(second, { text: "She waited.\n", mtime: 1 });
+    await openWindow([doc(second)]);
+    for (let i = 0; i < 20 && !card(); i++) await settle();
+    const text = card()?.textContent ?? "";
+    expect(text).toContain("FocusPoint of view.");
+    expect(text).toContain("QuestionWhat could she see?");
+    expect(text).toContain("PinnedShow where the ink lands");
+    // The pin shows beside later sessions only, not the one it came from.
+    await act(async () => emit("practice-changed", { ...(practice as object), pinned: { session: 2, text: "Later" } }));
+    await settle();
+    expect(card()?.textContent).not.toContain("Pinned");
+    expect(disk.get(second)?.text).toBe("She waited.\n");
+    expect(errors).toEqual([]);
+  });
 });
 
 describe("the right-hand panels", () => {

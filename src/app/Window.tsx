@@ -550,6 +550,19 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           onPractice={openPractice}
           onSidePanel={() => setPracticeOpen(false)}
           onOpenPath={(path) => void openForPractice(path).catch((e) => active()?.showError(errorMessage(e)))}
+          practiceOpen={practiceOpen}
+          practiceReview={(() => {
+            const ex = practiceState && t.path ? exerciseAt(practiceState, t.path) : null;
+            const review = ex && practiceState?.reviews?.[ex.number];
+            if (!ex || !review) return null;
+            return {
+              review,
+              onDismiss: (i: number) => {
+                const notes = review.notes.map((n, k) => (k === i ? { ...n, dismissed: true } : n));
+                void practiceApi.setReview(ex.number, { ...review, notes }).catch((e) => active()?.showError(errorMessage(e)));
+              },
+            };
+          })()}
         />
       ))}
       {practiceOpen && (
@@ -564,6 +577,11 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
             onClose={() => setPracticeOpen(false)}
             onOpen={openForPractice}
             onShowExercise={(n) => showCard(n, true)}
+            draft={(path) => {
+              const t = cur.current.tabs.find((x) => x.path === path);
+              const h = t && handles.current.get(t.id);
+              return h ? { practiceText: h.practiceText, showQuote: h.showQuote } : null;
+            }}
           />
         </Suspense>
       )}

@@ -39,18 +39,21 @@ export const NoteCard = memo(function NoteCard({ feedback: f, changed, hot, cut,
     return () => document.removeEventListener("mousedown", close);
   }, [menu]);
   const helpful = f.status === "helpful";
-  const name = REVIEWER_NAMES[f.reviewer] ?? f.reviewer;
+  const practice = f.practice;
+  const name = practice ? (practice.kind === "keep" ? "Keep" : "Try") : (REVIEWER_NAMES[f.reviewer] ?? f.reviewer);
+  const faded = changed || !!practice?.stale;
 
   return (
     <article
       aria-label={`${name}: ${f.comment}`}
       className={`relative rounded-lg border border-[var(--review-line)] bg-[var(--review-card)] font-sans text-[13px] leading-[1.45] text-ink shadow-[0_1px_2px_rgba(0,0,0,0.04)] ${
-        changed ? "opacity-50" : ""
-      } ${hot ? "border-[color-mix(in_srgb,var(--review-accent)_70%,var(--review-line))]" : ""}`}
+        faded ? "opacity-50" : ""
+      } ${practice && cut === null ? "cursor-pointer" : ""} ${hot ? "border-[color-mix(in_srgb,var(--review-accent)_70%,var(--review-line))]" : ""}`}
       style={cut !== null ? { maxHeight: cut, overflow: "hidden" } : undefined}
       onMouseEnter={() => actions.hover(f.id)}
       onMouseLeave={() => actions.hover(null)}
-      onClick={cut !== null ? onOpen : undefined}
+      // A Practice note takes the writer to its passage.
+      onClick={cut !== null ? onOpen : practice ? (e) => !(e.target as Element).closest("button") && actions.jump(f.id) : undefined}
     >
       {chip ? (
         <p className="flex h-[36px] items-center gap-2 truncate px-3">
@@ -61,9 +64,11 @@ export const NoteCard = memo(function NoteCard({ feedback: f, changed, hot, cut,
         <div className="px-3 pt-2.5 pb-2">
           <header className="mb-1 flex items-center gap-2 text-[11px] uppercase tracking-[0.06em] text-ink-faint">
             <span className="font-semibold text-[var(--review-accent)]">{name}</span>
-            {changed && <span className="normal-case tracking-normal">Text changed</span>}
+            {practice && <span className="normal-case tracking-normal">Practice</span>}
+            {faded && <span className="normal-case tracking-normal">{practice ? "Stale · text changed" : "Text changed"}</span>}
           </header>
           <p>{f.comment}</p>
+          {practice?.experiment && <p className="mt-1.5 text-ink/80">Try: {practice.experiment}</p>}
           {f.sources.length > 0 && (
             <ul className="mt-2 space-y-2 border-t border-[var(--review-line)] pt-2">
               {f.sources.map((s) => (
@@ -93,6 +98,13 @@ export const NoteCard = memo(function NoteCard({ feedback: f, changed, hot, cut,
               ))}
             </ul>
           )}
+          {practice ? (
+            <footer className="mt-2 flex items-center gap-1">
+              <button type="button" className={btn} onClick={() => actions.decide(f.id, "dismiss")}>
+                Dismiss
+              </button>
+            </footer>
+          ) : (
           <footer className="mt-2 flex items-center gap-1">
             <button
               type="button"
@@ -138,6 +150,7 @@ export const NoteCard = memo(function NoteCard({ feedback: f, changed, hot, cut,
               )}
             </div>
           </footer>
+          )}
         </div>
       )}
       {cut !== null && !chip && (

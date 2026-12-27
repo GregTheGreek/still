@@ -3,6 +3,7 @@
  *  the editor through `EditorHandle` alone (ARCHITECTURE.md, sections 3, 7-12). */
 
 import { createElement } from "react";
+import { Plugin, TextSelection } from "prosemirror-state";
 import { createRoot } from "react-dom/client";
 import type { EditorHandle } from "../editor/editor-handle";
 import {
@@ -24,6 +25,16 @@ import { Store } from "./store";
 import { ReviewUI } from "./ReviewUI";
 import "./review.css";
 import { isMac } from "../platform/system";
+import type { Review } from "../practice/review";
+
+/** A Practice review shown in the margin: its Keep and Try notes. */
+export interface PracticeMargin {
+  review: Review;
+  /** The writer dismissed the note at this index of `review.notes`. */
+  onDismiss(index: number): void;
+}
+
+const PRACTICE_ID = "practice-";
 
 export interface ReviewOptions {
   editor: EditorHandle;
@@ -57,6 +68,10 @@ export interface ReviewSession {
   };
   /** Closes the research panel and the activity log, for Practice to open in their place. */
   closePanels(): void;
+  /** Shows a Practice review's notes in the margin, replacing any before; null removes them. */
+  setPractice(practice: PracticeMargin | null): void;
+  /** The Practice panel opened or closed: the margin steps aside while it shows. */
+  setPracticeOpen(open: boolean): void;
   /** Stops the trigger, cancels the document's work and removes the UI. The
    *  editor keeps the plugins' (empty) state until it is recreated. */
   stop(): void;
@@ -105,6 +120,8 @@ export interface ReviewState {
   /** A passing message: a provider error or a proposal that failed. */
   notice: string | null;
   marginHidden: boolean;
+  /** The Practice panel covers the right-hand side of the window. */
+  practiceOpen: boolean;
   suggestion: (Suggestion & ReturnType<typeof describeSuggestion>) | null;
   /** The ⌘J prompt, open under the selection. */
   prompt: { top: number; left: number; selection: string } | null;
@@ -121,6 +138,8 @@ export interface ReviewActions {
   showEdit(id: string): void;
   copy(id: string): void;
   hover(id: string | null): void;
+  /** Selects a card's words and scrolls to them. */
+  jump(id: string): void;
   answer(remember: boolean): void;
   propose(instruction: string): void;
   closePrompt(): void;
@@ -162,6 +181,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
     activityOpen: false,
     notice: null,
     marginHidden: false,
+    practiceOpen: false,
     suggestion: null,
     prompt: null,
     waiting: null,
@@ -190,6 +210,55 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
   window.addEventListener("storage", onStorage);
 
   editor.addPlugin(notesPlugin((notes, hot) => store.set({ notes, hot })));
+
+  // Practice notes: placed from the review Practice keeps, and marked stale
+  // once the reviewed excerpt is no longer in the text.
+  let practice: PracticeMargin | null = null;
+  let practiceStale = false;
+  const docText = () => view.state.doc.textBetween(0, view.state.doc.content.size, "\n\n");
+  const practiceFeedback = (): Record<string, Feedback> => {
+    if (!practice) return {};
+    const { review } = practice;
+    return Object.fromEntries(
+      review.notes.flatMap((n, i) =>
+        n.dismissed
+          ? []
+          : [
+              [
+                `${PRACTICE_ID}${i}`,
+                {
+                  id: `${PRACTICE_ID}${i}`,
+                  reviewer: "reasoning",
+                  kind: n.kind,
+                  quote: n.quote,
+                  before: n.before,
+                  after: n.after,
+                  comment: n.effect,
+                  sources: [],
+                  confidence: 1,
+                  status: "open",
+                  created: review.created,
+                  practice: { kind: n.kind, experiment: n.experiment, stale: practiceStale },
+                } satisfies Feedback,
+              ],
+            ],
+      ),
+    );
+  };
+  const withoutPractice = (f: Record<string, Feedback>) => Object.fromEntries(Object.entries(f).filter(([k]) => !k.startsWith(PRACTICE_ID)));
+  editor.addPlugin(
+    new Plugin({
+      view: () => ({
+        update(v, prev) {
+          if (!practice || v.state.doc === prev.doc) return;
+          const stale = !docText().includes(practice.review.excerpt.trim());
+          if (stale === practiceStale) return;
+          practiceStale = stale;
+          store.set({ feedback: { ...withoutPractice(store.get().feedback), ...practiceFeedback() } });
+        },
+      }),
+    }),
+  );
   const proposals = createProposals(editor, (list) => store.set({ proposals: list }));
   editor.addPlugin(proposals.plugin);
 
@@ -337,6 +406,12 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
     decide(id, decision) {
       const f = store.get().feedback[id];
       if (!f) return;
+      // Practice keeps its own notes: nothing is recorded or learned from them.
+      if (f.practice) {
+        removeNotes([id]);
+        practice?.onDismiss(Number(id.slice(PRACTICE_ID.length)));
+        return;
+      }
       commands.decide(opts.doc(), id, decision).then(checkLearning, fail("Couldn't record the decision"));
       if (decision === "helpful") {
         store.set({ feedback: { ...store.get().feedback, [id]: { ...f, status: "helpful" } } });
@@ -363,6 +438,12 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
       if (!f) return;
       const sources = f.sources.map((s) => `- ${s.title} (${s.url}): “${s.excerpt}”`).join("\n");
       void navigator.clipboard?.writeText(sources ? `${f.comment}\n\n${sources}` : f.comment);
+    },
+    jump(id) {
+      const note = store.get().notes.find((n) => n.id === id);
+      if (!note) return;
+      view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, note.from, note.to)).scrollIntoView());
+      view.focus();
     },
     hover(id) {
       if (notesOf(view.state).hot !== id) view.dispatch(notesMeta(view.state.tr, { type: "hot", id }));
@@ -563,6 +644,19 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
         });
       },
     },
+    setPractice(next) {
+      practice = next;
+      const old = store.get().notes.filter((n) => n.id.startsWith(PRACTICE_ID)).map((n) => n.id);
+      practiceStale = !!next && !docText().includes(next.review.excerpt.trim());
+      const feedback = practiceFeedback();
+      store.set({ feedback: { ...withoutPractice(store.get().feedback), ...feedback } });
+      const shown = next ? next.review.notes.map((n, i) => ({ n, id: `${PRACTICE_ID}${i}` })).filter(({ n, id }) => n.anchored && feedback[id]) : [];
+      const found = locateOwnNotes(view.state.doc, shown.map(({ n }) => n));
+      const placed = shown.flatMap(({ n, id }, i) => (found[i] ? [{ id, ...found[i]!, quote: n.quote, changed: false }] : []));
+      const tr = notesMeta(view.state.tr, { type: "remove", ids: old });
+      view.dispatch(notesMeta(tr, { type: "add", notes: placed }));
+    },
+    setPracticeOpen: (open) => store.set({ practiceOpen: open }),
     closePanels() {
       if (panelOpen()) store.set({ research: { ...store.get().research, open: false }, activityOpen: false });
     },

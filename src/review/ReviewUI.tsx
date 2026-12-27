@@ -85,7 +85,7 @@ export function ReviewUI({ store, actions, view, column }: { store: ReviewStore;
         notes={s.notes}
         feedback={s.feedback}
         hot={s.hot}
-        hidden={s.marginHidden || s.research.open}
+        hidden={s.marginHidden || s.research.open || s.practiceOpen}
         view={view}
         column={column}
         actions={actions}

@@ -91,6 +91,8 @@ export interface Settings {
   find: { matchCase: boolean; wholeWord: boolean };
   library: { folder: string };
   updates: { automatic: boolean };
+  /** Practice feedback is its own opt-in, apart from Adapt (section 20). */
+  practice?: { feedback?: boolean };
   ai?: { enabled?: boolean; [key: string]: unknown };
 }
 
@@ -333,6 +335,9 @@ export interface Feedback {
   confidence: number;
   status: "open" | "helpful" | "dismissed";
   created: string;
+  /** A Practice note (section 20), shown in the margin but kept by Practice,
+   *  never in the feedback store. */
+  practice?: { kind: "keep" | "try"; experiment?: string; stale: boolean };
 }
 
 export interface ReviewContext {

@@ -1,6 +1,7 @@
 //! Practice commands (ARCHITECTURE.md section 20): the active plan, starting
 //! and finishing sessions, importing and exporting finished plans, and
-//! Adapt, the one request Practice makes to the writer's provider.
+//! the two kinds of request Practice makes to the writer's provider: Adapt,
+//! and feedback on a draft (a review or a comparison).
 
 use std::fs;
 use std::path::Path;
@@ -12,10 +13,12 @@ use writer_ai::providers::{self, CancelToken, ReviewModel, ReviewTurn};
 
 use crate::error::{CmdResult, CommandError};
 use crate::files;
-use crate::practice::{Plan, Practice, MAX_BYTES};
+use crate::practice::{Pinned, Plan, Practice, Review, Session, MAX_BYTES, MAX_EXCERPT_BYTES};
 use crate::state::AppState;
 
 const ADAPT_INSTRUCTIONS: &str = include_str!("../practice-adapt.md");
+const REVIEW_INSTRUCTIONS: &str = include_str!("../practice-review.md");
+const COMPARE_INSTRUCTIONS: &str = include_str!("../practice-compare.md");
 
 /// Tells every window the active practice changed.
 pub fn changed(app: &AppHandle, practice: &Option<Practice>) {
@@ -237,4 +240,243 @@ pub async fn practice_adapt(
         .await
         .map_err(|e| CommandError::Invalid(e.to_string()))?;
     Ok(out.final_message)
+}
+
+/// Exactly what a review or comparison sends, for the window to show before
+/// the writer sends it: where it goes, Still's instructions and the prompt.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedbackRequest {
+    provider: String,
+    model: String,
+    instructions: String,
+    prompt: String,
+}
+
+/// The prompt for one review or comparison: the session's exercise, focus
+/// and question, and the text the writer chose. A comparison also holds the
+/// excerpt the session's last review was about. Nothing else: no other
+/// session, draft, memory or writing history.
+pub fn feedback_prompt(session: &Session, text: &str, previous: Option<&str>) -> String {
+    let mut parts = vec![format!(
+        "<exercise>\n{}\n</exercise>",
+        session.exercise.trim()
+    )];
+    if let Some(focus) = &session.focus {
+        parts.push(format!("<focus>\n{}\n</focus>", focus.trim()));
+    }
+    parts.push(format!(
+        "<question>\n{}\n</question>",
+        session.reflection.trim()
+    ));
+    match previous {
+        Some(previous) => {
+            parts.push(format!("<previous>\n{}\n</previous>", previous.trim()));
+            parts.push(format!("<revised>\n{}\n</revised>", text.trim()));
+        }
+        None => parts.push(format!("<text>\n{}\n</text>", text.trim())),
+    }
+    parts.join("\n\n")
+}
+
+/// The request for session `number`, after every check that could refuse
+/// it: AI and Practice feedback on, AI on for the draft's page, a draft and,
+/// to compare, an earlier review.
+fn feedback_turn(
+    state: &AppState,
+    number: usize,
+    text: &str,
+    compare: bool,
+) -> CmdResult<(FeedbackRequest, ReviewTurn)> {
+    let settings = super::ai::ai_settings(state);
+    let refuse = |m: &str| Err(CommandError::Invalid(m.into()));
+    if !settings.enabled {
+        return refuse("Turn on AI in Settings › AI to get feedback.");
+    }
+    if state.settings.get()["practice"]["feedback"].as_bool() != Some(true) {
+        return refuse("Turn on feedback in Practice first.");
+    }
+    let practice = state
+        .practice
+        .get()
+        .ok_or_else(|| CommandError::Invalid("There's no active plan.".into()))?;
+    let session = number
+        .checked_sub(1)
+        .and_then(|i| practice.plan.sessions.get(i))
+        .ok_or_else(|| CommandError::Invalid("That session isn't in the plan.".into()))?;
+    let Some(draft) = practice.drafts.get(&number) else {
+        return refuse("Start this session first.");
+    };
+    if !state.ai_off.is_on(draft) {
+        return refuse("AI is off for this draft, so Still won't send it anywhere.");
+    }
+    if text.trim().is_empty() {
+        return refuse("There's no text to review yet.");
+    }
+    if text.len() > MAX_EXCERPT_BYTES {
+        return refuse("Feedback takes at most 32 KB of text; select a passage instead.");
+    }
+    let previous = if compare {
+        match practice.reviews.get(&number) {
+            Some(r) => Some(r.excerpt.clone()),
+            None => return refuse("Get feedback first, then revise and compare."),
+        }
+    } else {
+        None
+    };
+    let provider = providers::resolve(&settings, &settings.on_demand_model)
+        .map_err(|e| CommandError::Invalid(e.to_string()))?;
+    let instructions = if compare {
+        COMPARE_INSTRUCTIONS
+    } else {
+        REVIEW_INSTRUCTIONS
+    };
+    let prompt = feedback_prompt(session, text, previous.as_deref());
+    let label = if provider.label.trim().is_empty() {
+        format!("{:?}", provider.kind)
+    } else {
+        provider.label.clone()
+    };
+    let request = FeedbackRequest {
+        provider: label,
+        model: settings.on_demand_model.model.clone(),
+        instructions: instructions.into(),
+        prompt: prompt.clone(),
+    };
+    let turn = ReviewTurn {
+        provider,
+        model: settings.on_demand_model.model.clone(),
+        instructions: instructions.into(),
+        prompt,
+        tools: vec![],
+        timeout_secs: 180,
+    };
+    Ok((request, turn))
+}
+
+/// What `practice_feedback` would send for the same arguments, unsent.
+#[tauri::command]
+pub fn practice_feedback_request(
+    state: State<'_, AppState>,
+    number: usize,
+    text: String,
+    compare: bool,
+) -> CmdResult<FeedbackRequest> {
+    Ok(feedback_turn(&state, number, &text, compare)?.0)
+}
+
+/// Feedback on session `number`'s draft: one request with no tools, holding
+/// what `practice_feedback_request` showed, whose answer the window checks
+/// against `text` before keeping any of it. A failure changes nothing.
+#[tauri::command]
+pub async fn practice_feedback(
+    state: State<'_, AppState>,
+    models: State<'_, super::ai::Models>,
+    number: usize,
+    text: String,
+    compare: bool,
+) -> CmdResult<String> {
+    let (_, turn) = feedback_turn(&state, number, &text, compare)?;
+    let out = models
+        .0
+        .review(turn, CancelToken::new())
+        .await
+        .map_err(|e| CommandError::Invalid(e.to_string()))?;
+    Ok(out.final_message)
+}
+
+/// Keeps session `number`'s latest review, replacing the one before, or
+/// clears it with `None`.
+#[tauri::command]
+pub fn practice_set_review(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    number: usize,
+    review: Option<Review>,
+) -> CmdResult<Option<Practice>> {
+    if let Some(r) = &review {
+        r.validate()?;
+    }
+    let next = state.practice.update(|slot| {
+        let p = slot
+            .as_mut()
+            .ok_or_else(|| CommandError::Invalid("There's no active plan.".into()))?;
+        if number < 1 || number > p.plan.sessions.len() {
+            return Err(CommandError::Invalid(
+                "That session isn't in the plan.".into(),
+            ));
+        }
+        match review {
+            Some(r) => p.reviews.insert(number, r),
+            None => p.reviews.remove(&number),
+        };
+        Ok(())
+    })?;
+    changed(&app, &next);
+    Ok(next)
+}
+
+/// Pins one takeaway to show beside later exercises, replacing any other,
+/// or unpins it with `None`.
+#[tauri::command]
+pub fn practice_pin(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    pinned: Option<Pinned>,
+) -> CmdResult<Option<Practice>> {
+    let next = state.practice.update(|slot| {
+        let p = slot
+            .as_mut()
+            .ok_or_else(|| CommandError::Invalid("There's no active plan.".into()))?;
+        if let Some(pin) = &pinned {
+            if pin.text.trim().is_empty() || pin.text.len() > 500 {
+                return Err(CommandError::Invalid(
+                    "A takeaway is one short line.".into(),
+                ));
+            }
+            if pin.session < 1 || pin.session > p.plan.sessions.len() {
+                return Err(CommandError::Invalid(
+                    "That session isn't in the plan.".into(),
+                ));
+            }
+        }
+        p.pinned = pinned;
+        Ok(())
+    })?;
+    changed(&app, &next);
+    Ok(next)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_review_prompt_holds_only_the_session_and_the_chosen_text() {
+        let session = Session {
+            title: "The toll".into(),
+            exercise: "End on a gesture.".into(),
+            focus: Some("A decision made visible.".into()),
+            reflection: "Can a reader tell what he decided?".into(),
+            revisit: None,
+        };
+        let review = feedback_prompt(&session, "He dipped his pen.", None);
+        assert_eq!(
+            review,
+            "<exercise>\nEnd on a gesture.\n</exercise>\n\n<focus>\nA decision made visible.\n</focus>\n\n<question>\nCan a reader tell what he decided?\n</question>\n\n<text>\nHe dipped his pen.\n</text>"
+        );
+        // Without a focus, the question is the criterion, and the session's
+        // title, which Still chose, isn't sent.
+        let plain = Session {
+            focus: None,
+            ..session
+        };
+        let compare = feedback_prompt(
+            &plain,
+            "He wrote the boy's name under Arrivals.",
+            Some("He dipped his pen."),
+        );
+        assert!(!compare.contains("<focus>") && !compare.contains("The toll"));
+        assert!(compare.ends_with("<previous>\nHe dipped his pen.\n</previous>\n\n<revised>\nHe wrote the boy's name under Arrivals.\n</revised>"));
+    }
 }

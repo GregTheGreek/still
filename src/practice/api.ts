@@ -5,6 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type { Plan } from "./plan";
+import type { Review } from "./review";
 
 /** The active plan and where the writer is in it, as `practice.json` holds it. */
 export interface Practice {
@@ -15,6 +16,24 @@ export interface Practice {
   drafts: Record<string, string>;
   /** Session numbers marked complete. */
   completed: number[];
+  /** Each session's latest feedback, by session number, until cleared. */
+  reviews?: Record<string, Review>;
+  /** The one takeaway shown beside later exercises. */
+  pinned?: Pinned | null;
+}
+
+export interface Pinned {
+  /** The session it was pinned from. */
+  session: number;
+  text: string;
+}
+
+/** Exactly what a review or comparison would send, before it is sent. */
+export interface FeedbackRequest {
+  provider: string;
+  model: string;
+  instructions: string;
+  prompt: string;
 }
 
 export interface ImportedCourse {
@@ -39,6 +58,14 @@ export const practice = {
   /** The model's raw answer to Adapt, which the caller validates. */
   adapt: (course: string, preferences: string, source: string | null) =>
     invoke<string>("practice_adapt", { course, preferences, source }),
+  /** What `feedback` would send for the same arguments. */
+  feedbackRequest: (number: number, text: string, compare: boolean) =>
+    invoke<FeedbackRequest>("practice_feedback_request", { number, text, compare }),
+  /** The model's raw answer to a review or comparison, which the caller checks. */
+  feedback: (number: number, text: string, compare: boolean) => invoke<string>("practice_feedback", { number, text, compare }),
+  /** Keeps a session's latest review, or clears it with null. */
+  setReview: (number: number, review: Review | null) => invoke<Practice | null>("practice_set_review", { number, review }),
+  pin: (pinned: Pinned | null) => invoke<Practice | null>("practice_pin", { pinned }),
 };
 
 export function onPracticeChanged(cb: (p: Practice | null) => void): Promise<UnlistenFn> {
@@ -60,6 +87,10 @@ export interface ShownExercise {
   label: string;
   title: string;
   exercise: string;
+  focus?: string;
+  reflection: string;
+  /** A takeaway pinned in an earlier session. */
+  pinned?: string;
   /** Marked complete, so the card starts folded away. */
   complete: boolean;
   /** The earlier session's draft this one builds on, if it has one. */
@@ -78,6 +109,9 @@ export function exerciseAt(p: Practice, path: string): ShownExercise | null {
     label: `Session ${number} of ${p.plan.sessions.length}`,
     title: s.title,
     exercise: s.exercise,
+    focus: s.focus,
+    reflection: s.reflection,
+    pinned: p.pinned && p.pinned.session < number ? p.pinned.text : undefined,
     complete: p.completed.includes(number),
     revisit: earlier ? { title: p.plan.sessions[s.revisit! - 1].title, path: earlier } : undefined,
   };

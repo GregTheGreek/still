@@ -31,7 +31,8 @@ pub fn defaults(home: &Path) -> Value {
         },
         "find": { "matchCase": false, "wholeWord": false },
         "library": { "folder": home.join("Still").to_string_lossy() },
-        "updates": { "automatic": false }
+        "updates": { "automatic": false },
+        "practice": { "feedback": false }
     })
 }
 

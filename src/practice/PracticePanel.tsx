@@ -10,6 +10,7 @@ import crossingBook from "./crossing-book.md?raw";
 // Kept in docs/ as plain files so the website can link them too.
 import coursePrompt from "../../docs/practice/prompt.md?raw";
 import courseTemplate from "../../docs/practice/template.md?raw";
+import { SessionReview, type DraftAccess } from "./SessionReview";
 import { FORMAT_EXAMPLE, displayParagraphs, parseAdaptReply, parsePlanMarkdown, planToMarkdown, type Plan } from "./plan";
 
 export interface PracticePanelProps {
@@ -23,6 +24,8 @@ export interface PracticePanelProps {
   onOpen(path: string): Promise<void>;
   /** Unfolds a session's exercise card above its draft. */
   onShowExercise(number: number): void;
+  /** The tab in this window that has the draft at `path`, if one does. */
+  draft(path: string): DraftAccess | null;
 }
 
 interface Source {
@@ -144,37 +147,25 @@ export function PracticePanel(props: PracticePanelProps) {
     );
   } else if (view.kind === "reflect") {
     const s = state.plan.sessions[view.number - 1];
+    const path = state.drafts[view.number];
     body = (
-      <div className="space-y-4 p-4">
-        <p className="text-[12px] text-ink-faint">
-          Session {view.number} · {s.title}
-        </p>
-        <p className="font-serif text-[17px] leading-snug text-ink">{s.reflection}</p>
-        <p className="text-[12px] text-ink-faint">There's no grade and no word count. Look back at your draft, then decide.</p>
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            className={secondary}
-            onClick={() => {
-              const path = state.drafts[view.number];
-              setView({ kind: "home" });
-              if (path) void run(() => props.onOpen(path));
-            }}
-          >
-            Back to the text
-          </button>
-          <button
-            type="button"
-            className={primary}
-            onClick={async () => {
-              const next = await run(() => practice.complete(view.number, true));
-              if (next !== undefined) setView({ kind: "home", note: `“${s.title}” is complete.` });
-            }}
-          >
-            Mark complete
-          </button>
-        </div>
-      </div>
+      <SessionReview
+        state={state}
+        number={view.number}
+        settings={props.settings}
+        draft={() => (path ? props.draft(path) : null)}
+        onOpenDraft={async () => {
+          if (path) await run(() => props.onOpen(path));
+        }}
+        onBack={() => {
+          setView({ kind: "home" });
+          if (path) void run(() => props.onOpen(path));
+        }}
+        onComplete={async () => {
+          const next = await run(() => practice.complete(view.number, true));
+          if (next !== undefined) setView({ kind: "home", note: `“${s.title}” is complete.` });
+        }}
+      />
     );
   } else {
     body = (
@@ -379,7 +370,8 @@ function Preview(props: {
           <section aria-label="First exercise" className="rounded-lg bg-ink/5 p-3">
             <p className="text-[12px] text-ink-faint">First exercise · {plan.sessions[0].title}</p>
             <Text text={plan.sessions[0].exercise} className="mt-1 font-serif text-[15px] leading-relaxed" />
-            <p className="mt-2 text-[12px] text-ink-faint">Look back: {plan.sessions[0].reflection}</p>
+            {plan.sessions[0].focus && <p className="mt-2 text-[12px] text-ink-faint">Focus: {plan.sessions[0].focus}</p>}
+            <p className="mt-1 text-[12px] text-ink-faint">Look back: {plan.sessions[0].reflection}</p>
           </section>
           {plan.sessions.length > 1 && (
             <ol start={2} className="list-decimal space-y-0.5 pl-6 text-ink/80">
@@ -531,6 +523,14 @@ function Home(props: {
           </p>
           <h4 className="font-serif text-[16px] leading-snug">{s.title}</h4>
           {!started && <Text text={s.exercise} className="font-serif text-[14px] leading-relaxed text-ink/90" />}
+          {s.focus && !started && <p className="text-[12px] text-ink/80"><span className="text-ink-faint">Focus </span>{s.focus}</p>}
+          {started && <p className="font-serif text-[14px] leading-snug text-ink/90">{s.reflection}</p>}
+          {state.pinned && state.pinned.session < n && (
+            <p className="text-[12px] text-ink/80">
+              <span className="text-ink-faint">Pinned </span>
+              <span className="italic">{state.pinned.text}</span>
+            </p>
+          )}
           {earlier && (
             <button type="button" className={`${quiet} block`} onClick={() => props.onOpenDraft(earlier)}>
               Open “{plan.sessions[s.revisit! - 1].title}” in another tab
@@ -549,7 +549,7 @@ function Home(props: {
                   Show exercise
                 </button>
                 <button type="button" className={secondary} onClick={() => props.onFinish(n)}>
-                  Finish
+                  Review
                 </button>
               </>
             ) : (

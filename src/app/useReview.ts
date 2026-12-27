@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import type { EditorHandle } from "../editor/editor-handle";
 import { aiSettings, errorMessage, onPageAi, pageAi, type Settings } from "../platform/commands";
 import { onMenuAction } from "../platform/events";
-import type { MenuAction, ReviewSession } from "../review";
+import type { MenuAction, PracticeMargin, ReviewSession } from "../review";
 
 const AI_ACTIONS = new Set<string>(["ai-review", "ai-propose", "ai-research", "ai-toggle-margin", "ai-past-research", "ai-review-activity"]);
 
@@ -20,7 +20,7 @@ export function useReview(
   editor: EditorHandle | null,
   settings: Settings,
   /** `key`: the document's key now; `active`: whether this editor's tab is in front; only that tab answers the AI menu. */
-  doc: { key: string; title: () => string; folder: () => string; active?: () => boolean; onPanelOpen?: () => void },
+  doc: { key: string; title: () => string; folder: () => string; active?: () => boolean; onPanelOpen?: () => void; practice?: PracticeMargin | null; practiceOpen?: boolean },
   onError: (message: string) => void,
 ): { session: () => ReviewSession | null; page: PageAi | null } {
   const ai = aiSettings(settings.ai);
@@ -62,7 +62,11 @@ export function useReview(
         onPanelOpen: () => latest.current.doc.onPanelOpen?.(),
       });
       if (stopped) s.stop();
-      else session.current = s;
+      else {
+        session.current = s;
+        if (latest.current.doc.practice) s.setPractice(latest.current.doc.practice);
+        s.setPracticeOpen(!!latest.current.doc.practiceOpen);
+      }
     }).catch((e) => console.error("The review layer failed to start", e));
     const unlisten = onMenuAction((action) => {
       if (AI_ACTIONS.has(action) && (latest.current.doc.active?.() ?? true)) {
@@ -76,6 +80,15 @@ export function useReview(
       void unlisten.then((un) => un());
     };
   }, [editor, on]);
+
+  // A new or changed Practice review for this draft.
+  useEffect(() => {
+    session.current?.setPractice(latest.current.doc.practice ?? null);
+  }, [doc.practice?.review]);
+
+  useEffect(() => {
+    session.current?.setPracticeOpen(!!doc.practiceOpen);
+  }, [doc.practiceOpen]);
 
   useEffect(() => {
     session.current?.setOptions({ ambient: ai.ambient.enabled, research: ai.research.enabled });

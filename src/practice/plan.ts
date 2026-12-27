@@ -6,6 +6,9 @@
 export interface Session {
   title: string;
   exercise: string;
+  /** The skill and what a reader looks for in the draft; the reflection
+   *  question stands in for it when a course leaves it out. */
+  focus?: string;
   reflection: string;
   /** An earlier session number, starting at 1, whose draft this one builds on. */
   revisit?: number;
@@ -39,9 +42,12 @@ Revisit 1
 
 Retell the encounter through the other person's eyes. Keep one gesture identical and change its meaning.
 
+**Focus** Point of view: the same gesture means something else from the other side of the desk.
+
 **Look back** What does the repeated gesture mean now?`;
 
 const LOOK_BACK = /^\*\*look back\b[^*\n]*\*\*[ \t]*[:.—–-]?\s*/i;
+const FOCUS = /^\*\*focus\b[^*\n]*\*\*[ \t]*[:.—–-]?\s*/i;
 const REVISIT = /^revisit\s+(\d+)\s*$/i;
 const H1 = /^#[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 const H2 = /^##[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
@@ -69,8 +75,9 @@ function paragraphsOf(lines: string[]): string[] {
 }
 
 /** Reads a finished plan: one `#` title, one `##` heading per exercise, each
- *  ending with a paragraph that begins `**Look back**`, and an optional
- *  `Revisit N` line under a heading. Text before the first exercise is skipped. */
+ *  ending with a paragraph that begins `**Look back**`, an optional
+ *  `Revisit N` line under a heading, and an optional paragraph beginning
+ *  `**Focus**`. Text before the first exercise is skipped. */
 export function parsePlanMarkdown(text: string): Checked {
   if (byteLength(text) > MAX_IMPORT_BYTES) {
     return { ok: false, errors: ["The file is larger than 64 KB. Practice imports smaller courses."] };
@@ -113,9 +120,14 @@ export function parsePlanMarkdown(text: string): Checked {
       errors.push(`Exercise ${n}, “${s.title}”, should end with a paragraph beginning **Look back**.`);
       return { title: s.title, exercise: paras.join("\n\n"), reflection: "" };
     }
+    const rest = paras.slice(0, -1);
+    const focuses = rest.filter((p) => FOCUS.test(p));
+    if (focuses.length > 1) errors.push(`Exercise ${n}, “${s.title}”, has ${focuses.length} **Focus** paragraphs; it can have one.`);
+    const focus = focuses[0]?.replace(FOCUS, "").trim();
     return {
       title: s.title,
-      exercise: paras.slice(0, -1).join("\n\n"),
+      exercise: rest.filter((p) => !FOCUS.test(p)).join("\n\n"),
+      ...(focus ? { focus } : {}),
       reflection: last.replace(LOOK_BACK, "").trim(),
       ...(revisit !== undefined ? { revisit } : {}),
     };
@@ -129,13 +141,15 @@ export function parsePlanMarkdown(text: string): Checked {
 export function planToMarkdown(plan: Plan): string {
   const parts = [`# ${plan.title}`];
   for (const s of plan.sessions) {
-    parts.push(`## ${s.title}${s.revisit ? `\nRevisit ${s.revisit}` : ""}`, s.exercise, `**Look back** ${s.reflection}`);
+    parts.push(`## ${s.title}${s.revisit ? `\nRevisit ${s.revisit}` : ""}`, s.exercise);
+    if (s.focus) parts.push(`**Focus** ${s.focus}`);
+    parts.push(`**Look back** ${s.reflection}`);
   }
   return parts.join("\n\n") + "\n";
 }
 
 const PLAN_KEYS = new Set(["title", "sessions"]);
-const SESSION_KEYS = new Set(["title", "exercise", "reflection", "revisit"]);
+const SESSION_KEYS = new Set(["title", "exercise", "focus", "reflection", "revisit"]);
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -162,19 +176,25 @@ export function validatePlan(value: unknown): Checked {
       return;
     }
     for (const k of Object.keys(s)) if (!SESSION_KEYS.has(k)) errors.push(`Session ${n} has an unknown field “${k}”.`);
-    const field = (k: "title" | "exercise" | "reflection") => (typeof s[k] === "string" ? (s[k] as string).trim() : "");
+    const field = (k: "title" | "exercise" | "focus" | "reflection") => (typeof s[k] === "string" ? (s[k] as string).trim() : "");
     const t = field("title");
     const exercise = field("exercise");
     const reflection = field("reflection");
+    const focus = field("focus");
+    if (s.focus !== undefined && s.focus !== null && typeof s.focus !== "string") errors.push(`Session ${n}'s focus must be text.`);
     if (!t) errors.push(`Session ${n} needs a title.`);
     else if (t.includes("\n")) errors.push(`Session ${n}'s title must fit on one line.`);
     if (!exercise) errors.push(`Session ${n} needs an exercise.`);
     else if (unfenced(exercise).some((l) => /^#{1,2}[ \t]/.test(l))) errors.push(`Session ${n}'s exercise can't contain # or ## headings.`);
     else if (REVISIT.test(exercise.split("\n")[0].trim())) errors.push(`Session ${n}'s exercise can't start with a Revisit line.`);
+    else if (paragraphsOf(exercise.split("\n")).some((p) => FOCUS.test(p))) errors.push(`Session ${n}'s exercise can't contain a **Focus** paragraph; give the focus on its own.`);
+    if (focus && (/\n[ \t]*\n/.test(focus) || focus.split("\n").some((l) => /^#{1,2}[ \t]/.test(l))))
+      errors.push(`Session ${n}'s focus must be one paragraph.`);
     if (!reflection) errors.push(`Session ${n} needs a Look back question.`);
     else if (/\n[ \t]*\n/.test(reflection) || reflection.split("\n").some((l) => /^#{1,2}[ \t]/.test(l)))
       errors.push(`Session ${n}'s Look back question must be one paragraph.`);
-    const session: Session = { title: t, exercise, reflection };
+    // An empty focus is the same as none: the question is the criterion.
+    const session: Session = { title: t, exercise, ...(focus ? { focus } : {}), reflection };
     if (s.revisit !== undefined && s.revisit !== null) {
       const r = s.revisit;
       if (typeof r !== "number" || !Number.isInteger(r) || r < 1 || r >= n) {

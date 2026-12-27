@@ -22,7 +22,9 @@ import { Outline } from "./Outline";
 import { PageAiSwitch, StatusLine, count, type Counts } from "./StatusLine";
 import { createEditor, readingEaseLabel, type Editor, type OutlineItem } from "../editor/editor-handle";
 import type { Modes } from "../editor/modes";
-import type { ReviewSession } from "../review";
+import type { PracticeMargin, ReviewSession } from "../review";
+import { locateOwnNotes } from "../review/own-notes";
+import { TextSelection } from "prosemirror-state";
 import { useReview } from "./useReview";
 import { keys } from "../platform/system";
 import type { ShownExercise } from "../practice/api";
@@ -49,6 +51,10 @@ export interface TabHandle {
   focus(): void;
   /** The tab's AI review session, while AI is on and it has loaded. */
   review(): ReviewSession | null;
+  /** The page's plain text and the selected text, for Practice feedback. */
+  practiceText(): { text: string; selection: string | null };
+  /** Selects the passage a Practice note quotes; false when it is gone. */
+  showQuote(note: { quote: string; before: string; after: string }): boolean;
 }
 
 export interface TabProps {
@@ -80,6 +86,10 @@ export interface TabProps {
   onOpenPath?(path: string): void;
   /** The review layer opened the research panel or the activity log. */
   onSidePanel?(): void;
+  /** This draft's Practice review, for the margin. */
+  practiceReview?: PracticeMargin | null;
+  /** The Practice panel is open in this window. */
+  practiceOpen?: boolean;
   ref?: Ref<TabHandle>;
 }
 
@@ -205,6 +215,8 @@ export function DocumentTab(props: TabProps) {
       folder: () => settings.library.folder,
       active: () => latest.current.active,
       onPanelOpen: () => latest.current.onSidePanel?.(),
+      practice: props.practiceReview,
+      practiceOpen: props.practiceOpen,
     },
     setError,
   );
@@ -284,6 +296,22 @@ export function DocumentTab(props: TabProps) {
       showError: setError,
       focus: () => surface.current?.focus(),
       review,
+      practiceText() {
+        const view = surface.current?.view;
+        if (!view) return { text: "", selection: null };
+        const { doc, selection } = view.state;
+        const text = doc.textBetween(0, doc.content.size, "\n\n");
+        return { text, selection: selection.empty ? null : doc.textBetween(selection.from, selection.to, "\n\n") || null };
+      },
+      showQuote(note) {
+        const view = surface.current?.view;
+        if (!view) return false;
+        const found = locateOwnNotes(view.state.doc, [note])[0];
+        if (!found) return false;
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, found.from, found.to)).scrollIntoView());
+        view.focus();
+        return true;
+      },
     }),
     [],
   );
@@ -430,6 +458,26 @@ function ExerciseCard(props: {
               {p.trim()}
             </p>
           ))}
+          {/* What to look for, before the writer begins: the focus and the
+              question, or the question alone when the course gives no focus. */}
+          <dl className="mt-2.5 space-y-1 border-t border-ink/10 pt-2 text-[12.5px] leading-snug">
+            {exercise.focus && (
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-ink-faint">Focus</dt>
+                <dd>{exercise.focus}</dd>
+              </div>
+            )}
+            <div className="flex gap-2">
+              <dt className="w-16 shrink-0 text-ink-faint">{exercise.focus ? "Question" : "Look for"}</dt>
+              <dd>{exercise.reflection}</dd>
+            </div>
+            {exercise.pinned && (
+              <div className="flex gap-2">
+                <dt className="w-16 shrink-0 text-ink-faint">Pinned</dt>
+                <dd className="italic">{exercise.pinned}</dd>
+              </div>
+            )}
+          </dl>
           {exercise.revisit && (
             <button
               type="button"

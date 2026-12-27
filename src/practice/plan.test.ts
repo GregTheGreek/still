@@ -35,6 +35,7 @@ describe("finished plans in Markdown", () => {
     expect(plan(FORMAT_EXAMPLE).sessions[1]).toEqual({
       title: "The other side",
       exercise: "Retell the encounter through the other person's eyes. Keep one gesture identical and change its meaning.",
+      focus: "Point of view: the same gesture means something else from the other side of the desk.",
       reflection: "What does the repeated gesture mean now?",
       revisit: 1,
     });
@@ -48,6 +49,22 @@ describe("finished plans in Markdown", () => {
     expect(plan(planToMarkdown(p))).toEqual(p);
     const book = plan(crossingBook);
     expect(plan(planToMarkdown(book))).toEqual(book);
+  });
+
+  it("reads an optional Focus paragraph wherever it sits, and exports it so it reads back", () => {
+    const p = plan("# T\n\n## A\n\n**Focus:** A decision made visible.\n\nWrite it.\n\nThen stop.\n\n**Look back** Q?\n\n## B\nRevisit 1\n\nAgain.\n\n**Look back** R?\n");
+    expect(p.sessions[0]).toEqual({ title: "A", exercise: "Write it.\n\nThen stop.", focus: "A decision made visible.", reflection: "Q?" });
+    // Without a Focus, there's none: the question stands in for it.
+    expect(p.sessions[1].focus).toBeUndefined();
+    expect(planToMarkdown(p)).toContain("Then stop.\n\n**Focus** A decision made visible.\n\n**Look back** Q?");
+    expect(plan(planToMarkdown(p))).toEqual(p);
+    // Every bundled session has a focus, and the template's first two do.
+    expect(plan(crossingBook).sessions.every((s) => s.focus)).toBe(true);
+    expect(plan(courseTemplate).sessions.map((s) => !!s.focus)).toEqual([true, true, false]);
+    // Two focuses are refused, and so is a Focus paragraph hidden in an exercise.
+    expect(parsePlanMarkdown("# T\n\n## A\n\n**Focus** One.\n\n**Focus** Two.\n\nW.\n\n**Look back** Q?\n").ok).toBe(false);
+    expect(validatePlan({ title: "T", sessions: [{ title: "A", exercise: "W.\n\n**Focus** sneaky", reflection: "Q?" }] }).ok).toBe(false);
+    expect(validatePlan({ title: "T", sessions: [{ title: "A", exercise: "W.", focus: 3, reflection: "Q?" }] }).ok).toBe(false);
   });
 
   it("treats headings inside code fences as exercise text", () => {
