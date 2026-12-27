@@ -449,8 +449,16 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const practiceNeeded = wantPractice || practiceState !== undefined;
   useEffect(() => {
     if (!practiceNeeded) return;
-    const un = onPracticeChanged(setPracticeState);
-    void practiceApi.get().then(setPracticeState, () => {});
+    // Ask once listening, and let any change heard meanwhile win over the
+    // answer, so a draft renamed as it opens isn't matched by its old path.
+    let heard = false;
+    const un = onPracticeChanged((p) => {
+      heard = true;
+      setPracticeState(p);
+    });
+    void un
+      .then(() => practiceApi.get())
+      .then((p) => !heard && setPracticeState(p), () => {});
     return () => void un.then((f) => f());
   }, [practiceNeeded]);
   const cardKey = (n: number) => `${practiceState?.plan.title}\n${n}`;
