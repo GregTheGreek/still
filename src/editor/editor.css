@@ -318,15 +318,16 @@
   color: color-mix(in srgb, var(--color-ink) 15%, transparent);
 }
 
-/* Typewriter mode: room for the first and last lines to reach the caret's height. */
-.writer-editor[data-typewriter] {
-  padding-top: 40vh;
-  padding-bottom: 60vh;
+/* Typewriter mode: room for the first and last lines to reach the caret's
+   height, measured in the page's scroll area, which a Practice exercise card
+   above it makes shorter (DocumentTab). */
+.page-scroller {
+  container-type: size;
 }
 
-/* A Practice exercise card above the page takes that room itself (DocumentTab). */
-[data-above-page] .writer-editor[data-typewriter] {
-  padding-top: 0;
+.writer-editor[data-typewriter] {
+  padding-top: 40cqh;
+  padding-bottom: 60cqh;
 }
 
 /* The link popover: the URL under the link, with Edit and Open. */

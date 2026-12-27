@@ -84,6 +84,8 @@ beforeEach(() => {
         case "practice_start": {
           const path = `${LIB}/Practice/T/01 The toll.md`;
           disk.set(path, { text: "", mtime: ++clock });
+          practice = { ...(practice as object), drafts: { 1: path } };
+          setTimeout(() => void emit("practice-changed", practice), 0);
           return path;
         }
         case "ai_page":
@@ -313,39 +315,63 @@ describe("focus and typewriter mode", () => {
 });
 
 describe("a Practice session", () => {
-  it("shows the exercise above a new draft, keeps it out of the file, and hides it once the writer types", async () => {
-    const exercise = "Two people meet at a crossing. Write until one of them acts.";
-    practice = {
-      plan: { title: "T", sessions: [{ title: "The toll", exercise, reflection: "Which line?" }] },
-      current: 1,
-      drafts: {},
-      completed: [],
-    };
+  const exercise = "Two people meet at a crossing. Write until one of them acts.";
+  const draft = `${LIB}/Practice/T/01 The toll.md`;
+  const plan = { title: "T", sessions: [{ title: "The toll", exercise, reflection: "Which line?" }] };
+  const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith(text));
+  const card = () => host.querySelector('[aria-label="Practice exercise"]');
+  const panel = () => host.querySelector('aside[aria-label="Practice"]');
+  const type = async (editor: HTMLElement, text: string) => {
+    await act(async () => {
+      editor.dispatchEvent(new KeyboardEvent("keydown", { key: text[0], bubbles: true }));
+      editor.querySelector("p")!.append(text);
+    });
+    await settle();
+  };
+
+  it("keeps the exercise above the draft while the writer types, out of the file, until they hide it", async () => {
+    practice = { plan, current: 1, drafts: {}, completed: [] };
     disk.set(`${LIB}/Welcome.md`, { text: "Welcome\n", mtime: 1 });
     await openWindow([doc(`${LIB}/Welcome.md`)]);
-    const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent!.startsWith(text))!;
     // Nothing of Practice loads until the writer opens it from the library.
     expect(calls).not.toContain("practice_get");
-    await act(async () => button("Practice").click());
+    await act(async () => button("Practice")!.click());
     for (let i = 0; i < 20 && !button("Start"); i++) await settle();
-    await act(async () => button("Start").click());
+    await act(async () => button("Start")!.click());
     await settle();
 
     expect(tabTitles()).toEqual(["Welcome", "01 The toll"]);
-    const card = () => host.querySelector('[aria-label="Practice exercise"]');
     expect(card()?.textContent).toContain(exercise);
-    expect(host.querySelector('aside[aria-label="Practice"]')).toBeNull();
+    expect(panel()).toBeNull();
 
-    const editor = host.querySelectorAll<HTMLElement>(".ProseMirror")[1];
-    await act(async () => {
-      editor.dispatchEvent(new KeyboardEvent("keydown", { key: "T", bubbles: true }));
-      editor.querySelector("p")!.append("The ferryman waited.");
-    });
-    await settle();
-    expect(card()).toBeNull();
+    await type(host.querySelectorAll<HTMLElement>(".ProseMirror")[1], "The ferryman waited.");
+    expect(card()?.textContent).toContain(exercise);
     await act(async () => emit("menu-action", "save"));
     await settle();
-    expect(disk.get(`${LIB}/Practice/T/01 The toll.md`)?.text).toBe("The ferryman waited.\n");
+    expect(disk.get(draft)?.text).toBe("The ferryman waited.\n");
+
+    // Hide folds it into one line that brings it back or opens Practice.
+    await act(async () => button("Hide")!.click());
+    expect(card()?.textContent).not.toContain(exercise);
+    await act(async () => button("Show exercise")!.click());
+    expect(card()?.textContent).toContain(exercise);
+    await act(async () => button("Practice…")!.click());
+    for (let i = 0; i < 20 && !panel(); i++) await settle();
+    expect(panel()).not.toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  it("shows the exercise on a draft opened from the library, folded once the session is complete", async () => {
+    practice = { plan, current: 1, drafts: { 1: draft }, completed: [] };
+    disk.set(draft, { text: "The ferryman waited.\n", mtime: 1 });
+    await openWindow([doc(draft)]);
+    for (let i = 0; i < 20 && !card(); i++) await settle();
+    expect(card()?.textContent).toContain(exercise);
+
+    await act(async () => emit("practice-changed", { ...(practice as object), completed: [1] }));
+    await settle();
+    expect(card()?.textContent).not.toContain(exercise);
+    expect(button("Show exercise")).toBeDefined();
     expect(errors).toEqual([]);
   });
 });

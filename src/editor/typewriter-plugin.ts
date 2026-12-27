@@ -32,9 +32,9 @@ function place(view: EditorView, modes: Modes) {
 
 /**
  * Typewriter mode keeps the caret line at a fixed height on every change and
- * resize. It skips during IME composition, and a caret placed with the
- * pointer stays where it was put until the next key, so a click or a drag
- * never scrolls text away from under the pointer.
+ * whenever the scroll area changes size. It skips during IME composition,
+ * and a caret placed with the pointer stays where it was put until the next
+ * key, so a click or a drag never scrolls text away from under the pointer.
  */
 export function typewriterPlugin(modes: () => Modes) {
   return new Plugin({
@@ -52,7 +52,10 @@ export function typewriterPlugin(modes: () => Modes) {
       editorView.dom.addEventListener("keydown", onKey);
       editorView.dom.addEventListener("beforeinput", onKey);
       editorView.dom.addEventListener("pointerdown", onPointer);
-      window.addEventListener("resize", onResize);
+      // The scroll area changes size with the window, and when a Practice
+      // exercise card above it unfolds or folds away.
+      const resize = new ResizeObserver(onResize);
+      resize.observe(scroller(editorView.dom));
       let wasOn = modes().typewriter;
       return {
         update(view, prev) {
@@ -70,7 +73,7 @@ export function typewriterPlugin(modes: () => Modes) {
           editorView.dom.removeEventListener("keydown", onKey);
           editorView.dom.removeEventListener("beforeinput", onKey);
           editorView.dom.removeEventListener("pointerdown", onPointer);
-          window.removeEventListener("resize", onResize);
+          resize.disconnect();
         },
       };
     },

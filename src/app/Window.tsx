@@ -27,7 +27,7 @@ import type { DocState } from "./document";
 import { Sidebar, type SidebarProps } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { useEdgeReveal } from "./useEdgeReveal";
-import type { ShownExercise } from "../practice/PracticePanel";
+import { exerciseAt, onPracticeChanged, practice as practiceApi, type Practice } from "../practice/api";
 
 // Practice loads only when the writer opens it (section 20).
 const PracticePanel = lazy(() => import("../practice/PracticePanel").then((m) => ({ default: m.PracticePanel })));
@@ -88,10 +88,11 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const [modesVersion, setModesVersion] = useState(0);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [practiceOpen, setPracticeOpen] = useState(false);
-  /** The exercise shown above its draft until the writer types there. */
-  const [exercise, setExercise] = useState<ShownExercise | null>(null);
-  const exerciseRef = useRef(exercise);
-  exerciseRef.current = exercise;
+  /** The active practice, once Practice opened or a tab shows a page in the Practice folder. */
+  const [practiceState, setPracticeState] = useState<Practice | null | undefined>(undefined);
+  /** Exercise cards the writer folded away or unfolded here, by plan and session;
+   *  the rest show unfolded until their session is complete. */
+  const [cardChoice, setCardChoice] = useState<Record<string, boolean>>({});
 
   // The tab bar and the traffic lights reveal near the top; the sidebar near the left edge.
   const [barShown, flashBar] = useEdgeReveal({ near: (e) => e.clientY <= TOP_ZONE, blocked: typing });
@@ -153,9 +154,6 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   }, []);
 
   const onTyping = useCallback(() => {
-    const ex = exerciseRef.current;
-    const { tabs, activeId } = cur.current;
-    if (ex && tabs.find((t) => t.id === activeId)?.path === ex.path) setExercise(null);
     setTyping(true);
     if (typingTimer.current) clearTimeout(typingTimer.current);
     typingTimer.current = setTimeout(() => setTyping(false), TYPING_IDLE_MS);
@@ -439,6 +437,20 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
 
   const activePath = tabs.find((t) => t.id === activeId)?.path ?? null;
 
+  // Practice drafts start in the library's Practice folder; until a tab shows
+  // one, or Practice opens, the window doesn't ask for the active practice.
+  const practiceFolder = `${settings.library.folder}/Practice/`;
+  const wantPractice = practiceOpen || tabs.some((t) => t.path?.startsWith(practiceFolder));
+  const practiceNeeded = wantPractice || practiceState !== undefined;
+  useEffect(() => {
+    if (!practiceNeeded) return;
+    const un = onPracticeChanged(setPracticeState);
+    void practiceApi.get().then(setPracticeState, () => {});
+    return () => void un.then((f) => f());
+  }, [practiceNeeded]);
+  const cardKey = (n: number) => `${practiceState?.plan.title}\n${n}`;
+  const showCard = (n: number, show: boolean) => setCardChoice((c) => ({ ...c, [cardKey(n)]: show }));
+
   /** Practice takes the right-hand spot from the research panel and the activity log. */
   const openPractice = () => {
     handles.current.forEach((h) => h.review()?.closePanels());
@@ -517,8 +529,12 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           onGone={dropTab}
           onTyping={onTyping}
           onModes={() => setModesVersion((n) => n + 1)}
-          exercise={exercise && t.path === exercise.path ? exercise : null}
-          onDismissExercise={() => setExercise(null)}
+          exercise={(() => {
+            const ex = practiceState && t.path ? exerciseAt(practiceState, t.path) : null;
+            return ex && { ...ex, shown: cardChoice[cardKey(ex.number)] ?? !ex.complete };
+          })()}
+          onShowExercise={showCard}
+          onPractice={openPractice}
           onSidePanel={() => setPracticeOpen(false)}
           onOpenPath={(path) => void openForPractice(path).catch((e) => active()?.showError(errorMessage(e)))}
         />
@@ -534,7 +550,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
             }}
             onClose={() => setPracticeOpen(false)}
             onOpen={openForPractice}
-            onShowExercise={setExercise}
+            onShowExercise={(n) => showCard(n, true)}
           />
         </Suspense>
       )}

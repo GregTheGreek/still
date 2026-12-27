@@ -24,7 +24,7 @@ import { createEditor, readingEaseLabel, type Editor, type OutlineItem } from ".
 import type { Modes } from "../editor/modes";
 import type { ReviewSession } from "../review";
 import { useReview } from "./useReview";
-import type { ShownExercise } from "../practice/PracticePanel";
+import type { ShownExercise } from "../practice/api";
 
 /** Characters per line. The column adds its padding (px-6) and the editor's
  *  heading gutters (1.5rem each side) so the text itself gets the full measure. */
@@ -69,9 +69,12 @@ export interface TabProps {
   onTyping(): void;
   /** A mode changed, for the View menu's checkmarks. */
   onModes(): void;
-  /** A Practice exercise to show above the page until the writer types. */
-  exercise?: ShownExercise | null;
-  onDismissExercise?(): void;
+  /** The Practice exercise this page is a draft for, unfolded above it or folded into one line. */
+  exercise?: (ShownExercise & { shown: boolean }) | null;
+  /** Unfolds or folds away the exercise card for a session. */
+  onShowExercise?(number: number, show: boolean): void;
+  /** Opens the Practice panel. */
+  onPractice?(): void;
   /** Opens a document in another tab: the earlier draft an exercise builds on. */
   onOpenPath?(path: string): void;
   /** The review layer opened the research panel or the activity log. */
@@ -331,25 +334,26 @@ export function DocumentTab(props: TabProps) {
             onJump={(pos) => surface.current?.jumpTo(pos)}
           />
         )}
-        <div className="min-h-0 flex-1 overflow-y-auto" data-above-page={props.exercise && w.typewriter ? "" : undefined}>
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           {props.exercise && (
-            // In typewriter mode the card fills the room above the first line
-            // instead of adding to it, so typewriter scrolling keeps it in view
-            // and the text doesn't move when it goes away.
-            <div className={w.typewriter ? "flex min-h-[40vh] flex-col justify-end" : undefined}>
-              <ExerciseCard
-                exercise={props.exercise}
-                width={WIDTHS[w.width]}
-                onDismiss={() => props.onDismissExercise?.()}
-                onOpen={(path) => props.onOpenPath?.(path)}
-              />
-            </div>
+            // Above the scrolling text, so it stays in view while the writer
+            // types, in typewriter mode too, until they fold it away.
+            <ExerciseCard
+              exercise={props.exercise}
+              width={WIDTHS[w.width]}
+              typing={props.typing}
+              onShow={(show) => props.onShowExercise?.(props.exercise!.number, show)}
+              onPractice={() => props.onPractice?.()}
+              onOpen={(path) => props.onOpenPath?.(path)}
+            />
           )}
-          <div
-            ref={mount}
-            style={{ maxWidth: WIDTHS[w.width], fontSize: w.size }}
-            className={`mx-auto min-h-full px-6 pb-32 pt-12 leading-[1.6] ${FONTS[w.font]}`}
-          />
+          <div className="page-scroller min-h-0 flex-1 overflow-y-auto">
+            <div
+              ref={mount}
+              style={{ maxWidth: WIDTHS[w.width], fontSize: w.size }}
+              className={`mx-auto min-h-full px-6 pb-32 pt-12 leading-[1.6] ${FONTS[w.font]}`}
+            />
+          </div>
         </div>
       </div>
       <FormatBar editor={editor} typing={props.typing}>
@@ -367,41 +371,69 @@ export function DocumentTab(props: TabProps) {
 }
 
 /** The exercise above the page (section 20). It is not part of the document
- *  and goes away when the writer starts typing; Practice brings it back. */
-function ExerciseCard(props: { exercise: ShownExercise; width: string; onDismiss(): void; onOpen(path: string): void }) {
+ *  and stays while the writer types, until they fold it into one line. */
+function ExerciseCard(props: {
+  exercise: ShownExercise & { shown: boolean };
+  width: string;
+  typing: boolean;
+  onShow(show: boolean): void;
+  onPractice(): void;
+  onOpen(path: string): void;
+}) {
   const { exercise } = props;
-  return (
-    <section
-      aria-label="Practice exercise"
-      style={{ maxWidth: props.width }}
-      className="mx-auto mt-6 px-6"
-    >
-      <div className="rounded-xl border border-ink/10 bg-ink/[0.03] px-4 py-3 font-sans text-[13px] text-ink/85">
-        <div className="flex items-baseline justify-between gap-3">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">
-            {exercise.label} · {exercise.title}
-          </p>
-          <button
-            type="button"
-            aria-label="Hide exercise"
-            onClick={props.onDismiss}
-            className="rounded px-1 text-ink-faint hover:bg-ink/10 hover:text-ink"
-          >
-            ×
-          </button>
+  const quiet = "rounded px-1.5 py-0.5 text-[12px] text-ink-faint hover:bg-ink/10 hover:text-ink";
+  const heading = (
+    <p className="min-w-0 truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">
+      {exercise.label} · {exercise.title}
+    </p>
+  );
+  if (!exercise.shown) {
+    // Folded: one quiet line that fades with the rest of the chrome while typing.
+    return (
+      <section
+        aria-label="Practice exercise"
+        style={{ maxWidth: props.width }}
+        className={`mx-auto w-full shrink-0 px-6 font-sans transition-opacity duration-300 ${props.typing ? "opacity-0" : ""}`}
+      >
+        <div className="flex items-center justify-between gap-3 border-b border-ink/10 pb-1">
+          {heading}
+          <div className="flex shrink-0 gap-1">
+            <button type="button" className={quiet} onClick={() => props.onShow(true)}>
+              Show exercise
+            </button>
+            <button type="button" className={quiet} onClick={props.onPractice}>
+              Practice…
+            </button>
+          </div>
         </div>
-        {exercise.exercise.split(/\n[ \t]*\n/).map((p, i) => (
-          <p key={i} className="mt-1.5 whitespace-pre-line font-serif text-[15px] leading-relaxed">
-            {p.trim()}
-          </p>
-        ))}
-        <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2 text-[11px] text-ink-faint">
-          <span>Start typing below; this goes away and stays out of your document.</span>
+      </section>
+    );
+  }
+  return (
+    <section aria-label="Practice exercise" style={{ maxWidth: props.width }} className="mx-auto w-full shrink-0 px-6">
+      <div className="flex max-h-[38vh] flex-col rounded-xl border border-ink/10 bg-ink/[0.03] font-sans text-[13px] text-ink/85">
+        <div className="flex items-center justify-between gap-3 px-4 pt-2.5">
+          {heading}
+          <div className="flex shrink-0 gap-1">
+            <button type="button" className={quiet} onClick={props.onPractice}>
+              Practice…
+            </button>
+            <button type="button" className={quiet} onClick={() => props.onShow(false)}>
+              Hide
+            </button>
+          </div>
+        </div>
+        <div className="min-h-0 overflow-y-auto px-4 pb-3">
+          {exercise.exercise.split(/\n[ \t]*\n/).map((p, i) => (
+            <p key={i} className="mt-1.5 whitespace-pre-line font-serif text-[15px] leading-relaxed">
+              {p.trim()}
+            </p>
+          ))}
           {exercise.revisit && (
             <button
               type="button"
               onClick={() => props.onOpen(exercise.revisit!.path)}
-              className="rounded px-1 text-[12px] text-ink/70 hover:bg-ink/10 hover:text-ink"
+              className={`${quiet} mt-2 -ml-1.5 text-ink/70`}
             >
               Open “{exercise.revisit.title}” in another tab
             </button>

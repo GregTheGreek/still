@@ -12,16 +12,6 @@ import coursePrompt from "../../docs/practice/prompt.md?raw";
 import courseTemplate from "../../docs/practice/template.md?raw";
 import { FORMAT_EXAMPLE, displayParagraphs, parseAdaptReply, parsePlanMarkdown, planToMarkdown, type Plan } from "./plan";
 
-/** What the window shows above a draft until the writer types. */
-export interface ShownExercise {
-  path: string;
-  label: string;
-  title: string;
-  exercise: string;
-  /** The earlier session's draft this one builds on, if it has one. */
-  revisit?: { title: string; path: string };
-}
-
 export interface PracticePanelProps {
   settings: Settings;
   /** This window's panel width, or null for the default. */
@@ -31,7 +21,8 @@ export interface PracticePanelProps {
   onClose(): void;
   /** Opens a document in a tab, or selects the tab that has it. */
   onOpen(path: string): Promise<void>;
-  onShowExercise(e: ShownExercise): void;
+  /** Unfolds a session's exercise card above its draft. */
+  onShowExercise(number: number): void;
 }
 
 interface Source {
@@ -110,19 +101,10 @@ export function PracticePanel(props: PracticePanelProps) {
     if (!state) return;
     const path = await run(() => practice.start(number));
     if (!path) return;
-    const s = state.plan.sessions[number - 1];
     await run(() => props.onOpen(path));
     // Writing starts now; Practice gets out of the way.
     props.onClose();
-    if (show) {
-      props.onShowExercise({
-        path,
-        label: `Session ${number} of ${state.plan.sessions.length}`,
-        title: s.title,
-        exercise: s.exercise,
-        revisit: s.revisit && state.drafts[s.revisit] ? { title: state.plan.sessions[s.revisit - 1].title, path: state.drafts[s.revisit] } : undefined,
-      });
-    }
+    if (show) props.onShowExercise(number);
   };
 
   let body: ReactNode;

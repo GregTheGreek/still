@@ -1,5 +1,6 @@
 // Practice's commands and event (ARCHITECTURE.md section 20), kept apart
-// from platform/commands.ts so nothing loads them until Practice opens.
+// from platform/commands.ts. The window asks for the active practice only
+// once Practice opens or a tab shows a page in the library's Practice folder.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
@@ -51,4 +52,33 @@ export function nextSession(p: Practice): number | null {
   if (p.drafts[p.current] && !done.has(p.current)) return p.current;
   for (let n = 1; n <= p.plan.sessions.length; n++) if (!done.has(n)) return n;
   return null;
+}
+
+/** What a window shows above a Practice draft while the writer works on it. */
+export interface ShownExercise {
+  number: number;
+  label: string;
+  title: string;
+  exercise: string;
+  /** Marked complete, so the card starts folded away. */
+  complete: boolean;
+  /** The earlier session's draft this one builds on, if it has one. */
+  revisit?: { title: string; path: string };
+}
+
+/** The session whose draft is at `path`, as the card above that draft shows it. */
+export function exerciseAt(p: Practice, path: string): ShownExercise | null {
+  const key = Object.keys(p.drafts).find((k) => p.drafts[k] === path);
+  const number = Number(key);
+  const s = key ? p.plan.sessions[number - 1] : undefined;
+  if (!s) return null;
+  const earlier = s.revisit ? p.drafts[s.revisit] : undefined;
+  return {
+    number,
+    label: `Session ${number} of ${p.plan.sessions.length}`,
+    title: s.title,
+    exercise: s.exercise,
+    complete: p.completed.includes(number),
+    revisit: earlier ? { title: p.plan.sessions[s.revisit! - 1].title, path: earlier } : undefined,
+  };
 }
