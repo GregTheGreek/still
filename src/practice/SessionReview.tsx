@@ -1,12 +1,13 @@
 // A session's review in the Practice panel (ARCHITECTURE.md section 20):
 // the focus and the question, feedback from the writer's provider on the
 // selection or the whole draft, Compare revision, a takeaway to pin for the
-// next exercise, and Mark complete. Before anything is sent, the panel
-// shows where it goes and exactly what it holds. Model text is plain text.
+// next exercise, and Mark complete. One click sends, as Adapt does (Greg's
+// call on 2026-12-27); a line under the buttons says where it goes and what
+// it holds. Model text is plain text.
 
 import { useEffect, useRef, useState } from "react";
 import { aiSettings, errorMessage, pageAi, settings as settingsApi, type Settings } from "../platform/commands";
-import { practice, type FeedbackRequest, type Practice } from "./api";
+import { practice, type Practice } from "./api";
 import { changedLines, isStale, readComparison, readReview, type Review, type ReviewNote, type Scope } from "./review";
 
 /** What the panel can do with the draft's tab in this window. */
@@ -20,8 +21,6 @@ const primary = `${button} bg-ink text-paper disabled:opacity-40`;
 const secondary = `${button} text-ink hover:bg-ink/10 disabled:opacity-40`;
 const quiet = "rounded px-1.5 py-0.5 text-[12px] text-ink-faint hover:bg-ink/5 hover:text-ink disabled:opacity-40";
 const label = "text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint";
-
-type Pending = { compare: boolean; scope: Scope; text: string; request: FeedbackRequest };
 
 export function SessionReview(props: {
   state: Practice;
@@ -42,7 +41,6 @@ export function SessionReview(props: {
   const provider = ai.providers.find((p) => p.id === ai.onDemandModel.provider);
   const hasModel = !!provider && !!ai.onDemandModel.model;
   const [pageOn, setPageOn] = useState<boolean | null>(null);
-  const [pending, setPending] = useState<Pending | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
@@ -73,37 +71,26 @@ export function SessionReview(props: {
     return chosen;
   };
 
-  const prepare = async (compare: boolean, scope: Scope) => {
+  const send = async (compare: boolean, scope: Scope) => {
     setError(null);
     setNote(null);
     const text = textFor(scope);
     if (typeof text !== "string") return setError(text.error);
     if (compare && review && text === review.excerpt.trim())
       return setError("This is the text you had feedback on. Edit it, then compare.");
-    try {
-      setPending({ compare, scope, text, request: await practice.feedbackRequest(number, text, compare) });
-    } catch (e) {
-      setError(errorMessage(e));
-    }
-  };
-
-  const send = async () => {
-    if (!pending) return;
     setSending(true);
-    setError(null);
     try {
-      const reply = await practice.feedback(number, pending.text, pending.compare);
-      if (pending.compare && review) {
-        const r = readComparison(reply, pending.text, pending.scope);
+      const reply = await practice.feedback(number, text, compare);
+      if (compare && review) {
+        const r = readComparison(reply, text, scope);
         if (!r.ok) throw new Error(r.error);
         await practice.setReview(number, { ...review, comparison: r.value });
       } else {
-        const r = readReview(reply, pending.text, pending.scope);
+        const r = readReview(reply, text, scope);
         if (!r.ok) throw new Error(r.error);
         await practice.setReview(number, r.value);
         if (r.dropped) setNote(`Still left out ${r.dropped === 1 ? "a note" : `${r.dropped} notes`} that didn't quote your text or weren't Keep or Try.`);
       }
-      setPending(null);
     } catch (e) {
       // The draft and progress are as they were.
       setError(`No feedback this time: ${errorMessage(e)}`);
@@ -131,10 +118,10 @@ export function SessionReview(props: {
 
   const scopeButtons = (compare: boolean) => (
     <div className="flex flex-wrap items-center gap-1">
-      <button type="button" className={secondary} onClick={() => void prepare(compare, "selection")}>
+      <button type="button" className={secondary} disabled={sending} onClick={() => void send(compare, "selection")}>
         Selection
       </button>
-      <button type="button" className={secondary} onClick={() => void prepare(compare, "draft")}>
+      <button type="button" className={secondary} disabled={sending} onClick={() => void send(compare, "draft")}>
         Full draft
       </button>
     </div>
@@ -215,35 +202,13 @@ export function SessionReview(props: {
           </p>
         )}
 
-        {pending ? (
-          <div role="dialog" aria-label="What will be sent" className="space-y-2 rounded-lg border border-ink/15 p-3">
-            <p className="font-medium">
-              {pending.compare ? "Compare revision" : "Get feedback"} sends this to {pending.request.provider} ({pending.request.model}), and nothing else:
-            </p>
-            <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-md bg-ink/5 p-2 font-mono text-[11px] leading-relaxed text-ink/85">{pending.request.prompt}</pre>
-            <details className="text-[12px] text-ink-faint">
-              <summary className="cursor-pointer">Still's instructions, sent with it</summary>
-              <pre className="mt-1 max-h-40 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed">{pending.request.instructions}</pre>
-            </details>
-            <p className="text-[12px] text-ink-faint">
-              No other session, draft or writing history goes with it, and the model can't use tools. Your draft won't change.
-            </p>
-            <div className="flex gap-2">
-              <button type="button" className={primary} disabled={sending} onClick={() => void send()}>
-                {sending ? "Waiting…" : "Send"}
-              </button>
-              <button type="button" className={secondary} disabled={sending} onClick={() => setPending(null)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        ) : blocked ? (
+        {blocked ? (
           <p className="text-[12px] text-ink-faint">{blocked} You can review it yourself: answer the question from your draft.</p>
         ) : !feedbackOn ? (
           <div className="space-y-2">
             <p className="text-[12px] text-ink-faint">
-              Feedback sends the text you choose, with this session's exercise, focus and question, to {provider!.label || provider!.kind}. You see exactly what goes before
-              each request. It's separate from Adapt.
+              Feedback sends the text you choose, with this session's exercise, focus and question, to {provider!.label || provider!.kind} as soon as you click.
+              It's separate from Adapt.
             </p>
             <button
               type="button"
@@ -266,6 +231,11 @@ export function SessionReview(props: {
                 {scopeButtons(true)}
               </div>
             )}
+            <p className="text-[12px] text-ink-faint">
+              {sending
+                ? "Waiting for feedback…"
+                : `Sends the text you choose${review ? " (to compare, with the text you had feedback on)" : ""}, with this session's exercise, focus and question, to ${provider!.label || provider!.kind} (${ai.onDemandModel.model}), and nothing else: no other session, draft or writing history. The model can't use tools or change your draft.`}
+            </p>
             {!review && <p className="text-[12px] text-ink-faint">Or review it yourself: answer the question from your draft.</p>}
           </div>
         )}
@@ -274,7 +244,7 @@ export function SessionReview(props: {
             {error}
           </p>
         )}
-        {review && !pending && (
+        {review && !sending && (
           <button type="button" className={quiet} onClick={() => void practice.setReview(number, null).catch((e) => setError(errorMessage(e)))}>
             Clear feedback
           </button>

@@ -242,17 +242,6 @@ pub async fn practice_adapt(
     Ok(out.final_message)
 }
 
-/// Exactly what a review or comparison sends, for the window to show before
-/// the writer sends it: where it goes, Still's instructions and the prompt.
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct FeedbackRequest {
-    provider: String,
-    model: String,
-    instructions: String,
-    prompt: String,
-}
-
 /// The prompt for one review or comparison: the session's exercise, focus
 /// and question, and the text the writer chose. A comparison also holds the
 /// excerpt the session's last review was about. Nothing else: no other
@@ -287,7 +276,7 @@ fn feedback_turn(
     number: usize,
     text: &str,
     compare: bool,
-) -> CmdResult<(FeedbackRequest, ReviewTurn)> {
+) -> CmdResult<ReviewTurn> {
     let settings = super::ai::ai_settings(state);
     let refuse = |m: &str| Err(CommandError::Invalid(m.into()));
     if !settings.enabled {
@@ -332,41 +321,19 @@ fn feedback_turn(
         REVIEW_INSTRUCTIONS
     };
     let prompt = feedback_prompt(session, text, previous.as_deref());
-    let label = if provider.label.trim().is_empty() {
-        format!("{:?}", provider.kind)
-    } else {
-        provider.label.clone()
-    };
-    let request = FeedbackRequest {
-        provider: label,
-        model: settings.on_demand_model.model.clone(),
-        instructions: instructions.into(),
-        prompt: prompt.clone(),
-    };
-    let turn = ReviewTurn {
+    Ok(ReviewTurn {
         provider,
         model: settings.on_demand_model.model.clone(),
         instructions: instructions.into(),
         prompt,
         tools: vec![],
         timeout_secs: 180,
-    };
-    Ok((request, turn))
+    })
 }
 
-/// What `practice_feedback` would send for the same arguments, unsent.
-#[tauri::command]
-pub fn practice_feedback_request(
-    state: State<'_, AppState>,
-    number: usize,
-    text: String,
-    compare: bool,
-) -> CmdResult<FeedbackRequest> {
-    Ok(feedback_turn(&state, number, &text, compare)?.0)
-}
-
-/// Feedback on session `number`'s draft: one request with no tools, holding
-/// what `practice_feedback_request` showed, whose answer the window checks
+/// Feedback on session `number`'s draft: one request with no tools, sent at
+/// the writer's one click, holding only `feedback_prompt`; the window checks
+/// its answer
 /// against `text` before keeping any of it. A failure changes nothing.
 #[tauri::command]
 pub async fn practice_feedback(
@@ -376,7 +343,7 @@ pub async fn practice_feedback(
     text: String,
     compare: bool,
 ) -> CmdResult<String> {
-    let (_, turn) = feedback_turn(&state, number, &text, compare)?;
+    let turn = feedback_turn(&state, number, &text, compare)?;
     let out = models
         .0
         .review(turn, CancelToken::new())

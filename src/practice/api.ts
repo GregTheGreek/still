@@ -28,13 +28,6 @@ export interface Pinned {
   text: string;
 }
 
-/** Exactly what a review or comparison would send, before it is sent. */
-export interface FeedbackRequest {
-  provider: string;
-  model: string;
-  instructions: string;
-  prompt: string;
-}
 
 export interface ImportedCourse {
   path: string;
@@ -58,9 +51,6 @@ export const practice = {
   /** The model's raw answer to Adapt, which the caller validates. */
   adapt: (course: string, preferences: string, source: string | null) =>
     invoke<string>("practice_adapt", { course, preferences, source }),
-  /** What `feedback` would send for the same arguments. */
-  feedbackRequest: (number: number, text: string, compare: boolean) =>
-    invoke<FeedbackRequest>("practice_feedback_request", { number, text, compare }),
   /** The model's raw answer to a review or comparison, which the caller checks. */
   feedback: (number: number, text: string, compare: boolean) => invoke<string>("practice_feedback", { number, text, compare }),
   /** Keeps a session's latest review, or clears it with null. */

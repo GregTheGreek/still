@@ -1198,7 +1198,7 @@ With AI on and an on-demand model chosen, the preview offers a preferences field
 
 ### Feedback
 
-With AI on, an on-demand model chosen and AI on for the draft's page, the review view offers **Get feedback** on the draft's selection or the whole draft (`src/practice/SessionReview.tsx`). Feedback is its own opt-in, `practice.feedback` in settings, off by default and turned on from the review view; it is separate from Adapt. Before every request the panel shows the provider and model, the exact prompt and, folded, Still's instructions, with **Send** and **Cancel**: unlike Adapt, which sends in one click, nothing goes until **Send**. The prompt holds only the session's exercise, focus and question and the chosen text, between tags; no other session, draft, memory or writing history. `practice_feedback` sends it as one `ReviewTurn` with no tools and the instructions in `src-tauri/src/practice-review.md`.
+With AI on, an on-demand model chosen and AI on for the draft's page, the review view offers **Get feedback** on the draft's selection or the whole draft (`src/practice/SessionReview.tsx`). Feedback is its own opt-in, `practice.feedback` in settings, off by default and turned on from the review view; it is separate from Adapt. Like Adapt, one click sends (Greg's call on 2026-12-27, over the revised spec's preview before each request); a line under the buttons names the provider and model and says what goes and that nothing else does. The prompt holds only the session's exercise, focus and question and the chosen text, between tags; no other session, draft, memory or writing history. `practice_feedback` sends it as one `ReviewTurn` with no tools and the instructions in `src-tauri/src/practice-review.md`.
 
 The answer is untrusted: `readReview` in `src/practice/review.ts` reads one JSON object with `notes` and `missing` and nothing else, keeps at most one **Keep** note and one **Try** note, each with only `quote`, `effect` and, for Try, `experiment`, and drops any note whose quote isn't in the text that was sent. A quote that occurs more than once in that text is kept but not anchored. `missing` says what the text lacks to answer the question. Everything shows as plain React text. A failed request or an unusable answer shows a message and changes nothing.
 
@@ -1221,7 +1221,6 @@ The latest review of each session, its excerpt and its comparison stay in `pract
 | `practice_choose_course()` | An Open panel; reads a file of at most 64 KiB and says whether it is a page with AI off. |
 | `practice_export(title, name, text)` | A Save panel for the finished plan or the template. |
 | `practice_adapt(course, preferences, source)` → text | The Adapt request above. |
-| `practice_feedback_request(number, text, compare)` | Exactly what `practice_feedback` would send, and where, unsent. |
 | `practice_feedback(number, text, compare)` → text | One review or comparison request, refused unless AI, feedback and the page's AI are on. |
 | `practice_set_review(number, review)` | Keep a checked review, or clear it with null. |
 | `practice_pin(pinned)` | Pin one takeaway, or unpin it with null. |

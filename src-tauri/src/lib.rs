@@ -102,7 +102,6 @@ pub fn run() {
             commands::practice::practice_choose_course,
             commands::practice::practice_export,
             commands::practice::practice_adapt,
-            commands::practice::practice_feedback_request,
             commands::practice::practice_feedback,
             commands::practice::practice_set_review,
             commands::practice::practice_pin,
