@@ -28,8 +28,6 @@ Syntax Highlight (⌘⇧H) colors adjectives and adverbs, marks repeated words, 
 
 Download the DMG from [still.gregthegreek.com](https://still.gregthegreek.com) or the [latest release](https://github.com/GregTheGreek/still/releases/latest) and drag Still to Applications. It needs a Mac with Apple silicon and macOS 13 or later.
 
-Still isn't signed by Apple yet, so macOS blocks the first launch. Open **System Settings › Privacy & Security**, scroll down, and choose **Open Anyway** next to Still. Updates installed from Settings › About don't ask again.
-
 On Linux (x86_64), releases after 0.2.2 also include a .deb for Debian and Ubuntu (`sudo apt install ./Still_<version>_amd64.deb`) and an AppImage for other distributions. Both need WebKitGTK 4.1. Until that release, build Still from source as below.
 
 ## Build from source

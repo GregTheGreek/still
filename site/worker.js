@@ -182,7 +182,7 @@ function renderBuilds(releases) {
       <div class="rows">${rows}
       </div>
       <div class="notes">
-        <p>Still isn't signed by Apple yet, so macOS blocks the first launch. Open <b>System Settings › Privacy &amp; Security</b>, scroll down, and choose <b>Open Anyway</b> next to Still. Updates from Settings › About don't ask again.</p>
+        <p>Still is signed by Apple and notarized, so it opens on the first try. Updates install from Settings › About.</p>
         ${linuxNote}
       </div>`;
 }
