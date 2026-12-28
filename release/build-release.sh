@@ -72,6 +72,9 @@ notes="**Mac** (Apple silicon, macOS 13 or later): download the DMG, open it and
 # A draft serves nobody: installed copies see the release only after
 # release/sign-release.sh signs the Mac app with Developer ID, has Apple notarize
 # it, adds the updater signatures and latest.json and publishes it.
+# The other build may have created the draft while this one ran.
+draft=$(gh release view "$tag" -R "$slug" --json isDraft -q .isDraft 2>/dev/null || echo none)
+[[ $draft != false ]] || die "$slug published $tag while this built"
 if [[ $draft == none ]]; then
   gh release create "$tag" -R "$slug" --verify-tag --draft --title "Still $version" --notes "$notes" "${files[@]}"
 else
