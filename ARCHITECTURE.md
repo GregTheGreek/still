@@ -642,13 +642,13 @@ Rust checks every comment before the writer sees it (`anchors.rs`, adapted from 
 
 When an `AiEvent::Feedback` arrives, `src/review/notes-plugin.ts` (adapted from Textus's `review-notes-plugin.ts`) finds the block the review was for. A block's id changes as soon as its text does, so the trigger also remembers the block's ProseMirror range at submission and maps it through every transaction while the review runs (as Textus's `pending-mapping.ts` does). The plugin looks for the quote in the current text of that range; if the quote is gone or no longer unique, the card is dropped. Otherwise the plugin stores the quote's range in its state.
 
-The plugin maps every range through every transaction (`mapping.map(from, 1)`, `mapping.map(to, -1)`), so a card stays on its words as the writer types around them. If the writer edits inside the quoted words, the card is marked "text changed" and fades; if the words are deleted, the card goes away.
+The plugin maps every range through every transaction (`mapping.map(from, 1)`, `mapping.map(to, -1)`), so a card stays on its words as the writer types around them. If the writer edits inside the quoted words, the card is marked "text changed" and its words fade, while its background stays opaque; if the words are deleted, the card goes away.
 
 The anchored words are not highlighted while the writer types. A card's words get a soft underline only while the pointer is over the card, or the card is selected. This keeps the text clean.
 
 ### The margin
 
-- `margin-layout.ts` extracts Textus's `stackCards`: measure each anchor's top, sort, push cards down so they don't overlap (8 px gap), shrink cards in a crowded run, and collapse a paragraph's cards into one "3 notes" chip when they drift more than 220 px from their text.
+- `margin-layout.ts` extracts Textus's `stackCards`: measure each anchor's top, sort, push cards down so they don't overlap (8 px gap), shrink cards in a crowded run, and collapse a paragraph's cards into one "3 notes" chip when they drift more than 220 px from their text. Clicking a shrunk card, a chip or a "3 notes" chip opens its cards whole where they stand, and the cards below move down to make room.
 - The column moves left to make room only while there are cards, with a short animation. If the window is too narrow for a 260 px margin, cards become small dots at the right edge of the text, and clicking one opens the card in a popover.
 - ⌘⇧M hides or shows the margin. Hidden cards still arrive and wait.
 

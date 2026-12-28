@@ -7,7 +7,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { EditorView } from "prosemirror-view";
 import type { Feedback } from "../platform/commands";
 import type { ReviewActions } from "./index";
-import { MARGIN_WIDTH, stackCards, toPlace, type Placed } from "./margin-layout";
+import { MARGIN_WIDTH, openCard, stackCards, toPlace, type Placed } from "./margin-layout";
 import type { PlacedNote } from "./notes-plugin";
 import { NoteCard } from "./NoteCard";
 
@@ -69,14 +69,26 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
     });
     for (const [key, el] of cards.current)
       if (!el.parentElement?.classList.contains("review-chip")) heights.current.set(key, el.scrollHeight);
-    if (mode === "margin") stackCards(placed, (key) => heights.current.get(key) ?? 80);
+    if (mode === "margin") {
+      const heightOf = (key: string) => heights.current.get(key) ?? 80;
+      stackCards(placed, heightOf);
+      if (opened) openCard(placed, opened, heightOf);
+    }
     setLayout((prev) =>
       prev.length === placed.length &&
-      prev.every((p, i) => p.key === placed[i].key && p.top === placed[i].top && p.cut === placed[i].cut && p.group === placed[i].group)
+      prev.every(
+        (p, i) =>
+          p.key === placed[i].key &&
+          p.top === placed[i].top &&
+          p.cut === placed[i].cut &&
+          p.chip === placed[i].chip &&
+          p.group === placed[i].group &&
+          p.open === placed[i].open,
+      )
         ? prev
         : placed,
     );
-  }, [column, view, visible, mode]);
+  }, [column, view, visible, mode, opened]);
 
   useLayoutEffect(() => {
     fit();
@@ -113,7 +125,6 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
 
   if (visible.length === 0) return null;
   const at = new Map(layout.map((p) => [p.key, p]));
-  const byId = new Map(visible.map((n) => [n.id, n]));
 
   const card = (n: PlacedNote, p: Placed | undefined, cut: number | null, chip: boolean) => (
     <NoteCard
@@ -127,13 +138,10 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
     />
   );
 
-  // The popover for a dot, a chip or a group of chips: the whole cards.
-  const openedCards = opened
-    ? visible.filter((n) => n.id === opened || at.get(n.id)?.group === opened)
-    : [];
-  const openedTop = opened ? (at.get(opened)?.top ?? 0) : 0;
-
-  if (mode === "dots")
+  if (mode === "dots") {
+    // A dot opens its card beside it, over the text.
+    const openedCards = opened ? visible.filter((n) => n.id === opened) : [];
+    const openedTop = opened ? (at.get(opened)?.top ?? 0) : 0;
     return (
       <div aria-label="AI feedback">
         {visible.map((n) => (
@@ -157,6 +165,7 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
         )}
       </div>
     );
+  }
 
   const seenGroups = new Set<string>();
   return (
@@ -187,20 +196,13 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
               if (el) cards.current.set(n.id, el.firstElementChild as HTMLElement);
               else cards.current.delete(n.id);
             }}
-            className={`review-card review-card-enter absolute ${p?.chip ? "review-chip" : ""} ${p?.cut != null ? "cursor-pointer" : ""}`}
+            className={`review-card review-card-enter absolute ${p?.chip ? "review-chip" : ""} ${p?.cut != null ? "cursor-pointer" : ""} ${p?.open ? "review-opened z-10" : ""}`}
             style={{ left: GUTTER, top: p?.top ?? 0, width: MARGIN_WIDTH, visibility: p ? "visible" : "hidden" }}
           >
             {card(n, p, p?.cut ?? null, p?.chip ?? false)}
           </div>
         );
       })}
-      {openedCards.length > 0 && (openedCards.length > 1 || at.get(openedCards[0].id)?.cut != null) && (
-        <div className="review-opened review-card-enter absolute z-30 space-y-2" style={{ top: openedTop, left: GUTTER, width: MARGIN_WIDTH }}>
-          {openedCards.map((n) => (
-            <div key={n.id} className="shadow-xl">{card(byId.get(n.id)!, undefined, null, false)}</div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

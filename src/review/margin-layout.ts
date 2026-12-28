@@ -35,6 +35,8 @@ export interface Placed {
   group: string | null;
   /** The top-level block its passage is in: a group is a paragraph's. */
   block: number;
+  /** Opened whole from a cut card or a group; the cards below make room. */
+  open: boolean;
 }
 
 /** A card waiting to be stacked: its passage's top and its block. */
@@ -46,6 +48,7 @@ export const toPlace = (key: string, top: number, block: number): Placed => ({
   cut: null,
   chip: false,
   group: null,
+  open: false,
 });
 
 /** Stacks the cards downward, each level with its passage or below the one
@@ -110,5 +113,32 @@ export function stackCards(placed: Placed[], heightOf: (key: string) => number):
     }
     floor = run.below;
     start = run.end;
+  }
+}
+
+/** Opens a cut card, a chip or a group (`opened` is its key or the group's)
+ *  whole where it stands, its cards one under another, and pushes the cards
+ *  below down just far enough to stay clear. Runs after `stackCards`. */
+export function openCard(placed: Placed[], opened: string, heightOf: (key: string) => number): void {
+  let i = placed.findIndex((p) => p.key === opened || p.group === opened);
+  if (i < 0) return;
+  let below = placed[i].top;
+  for (; i < placed.length && (placed[i].key === opened || placed[i].group === opened); i++) {
+    const p = placed[i];
+    Object.assign(p, { top: below, drift: p.drift + below - p.top, cut: null, chip: false, group: null, open: true });
+    below += heightOf(p.key) + STACK_GAP;
+  }
+  // A group's cards share one place and move together; from the first card
+  // that needn't move, the stack below is already clear.
+  while (i < placed.length && placed[i].top < below) {
+    const first = placed[i];
+    const top = below;
+    const height = first.chip ? CHIP_HEIGHT : (first.cut ?? heightOf(first.key));
+    do {
+      placed[i].drift += top - placed[i].top;
+      placed[i].top = top;
+      i++;
+    } while (i < placed.length && first.group !== null && placed[i].group === first.group);
+    below = top + height + STACK_GAP;
   }
 }
