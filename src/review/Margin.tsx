@@ -27,6 +27,15 @@ interface Props {
 
 type Mode = "margin" | "dots";
 
+/** Where the column stands without its sideways shift. The rect alone shows
+ *  where the shift's slide has reached, so take away the shift drawn now. */
+export function restingRect(column: HTMLElement): { left: number; right: number } {
+  const rect = column.getBoundingClientRect();
+  const shown = getComputedStyle(column).transform;
+  const x = shown && shown !== "none" ? new DOMMatrixReadOnly(shown).m41 : 0;
+  return { left: rect.left - x, right: rect.right - x };
+}
+
 export function Margin({ notes, feedback, hot, hidden, view, column, actions }: Props) {
   const visible = hidden ? [] : notes.filter((n) => feedback[n.id]);
   const [mode, setMode] = useState<Mode>("margin");
@@ -47,9 +56,7 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
       shift.current = 0;
       return;
     }
-    const rect = column.getBoundingClientRect();
-    const left = rect.left + shift.current;
-    const right = rect.right + shift.current;
+    const { left, right } = restingRect(column);
     const need = GUTTER + MARGIN_WIDTH + EDGE - (window.innerWidth - right);
     const next = Math.max(0, need);
     const room = left - next >= EDGE;

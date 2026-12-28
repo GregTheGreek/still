@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Dossier, ResearchNote } from "../platform/commands";
 import type { ReviewActions, ReviewState } from "./index";
 import { keys } from "../platform/system";
+import { restingRect } from "./Margin";
 
 const STATE_LABEL = { queued: "Waiting", running: "Searching…", done: "Done", failed: "Failed" } as const;
 const PHASE_LABEL = {
@@ -189,9 +190,9 @@ export function ResearchPanel({
   // The text moves left to stay clear of the panel, as it does for the margin.
   useLayoutEffect(() => {
     const fit = () => {
-      column.style.transform = "";
-      const over = column.getBoundingClientRect().right + 24 - (window.innerWidth - PANEL_WIDTH);
-      const room = column.getBoundingClientRect().left - 24;
+      const { left, right } = restingRect(column);
+      const over = right + 24 - (window.innerWidth - PANEL_WIDTH);
+      const room = left - 24;
       column.style.transition = "transform 220ms ease";
       column.style.transform = over > 0 ? `translateX(${-Math.min(over, Math.max(0, room))}px)` : "";
     };
