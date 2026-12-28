@@ -551,18 +551,6 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           onSidePanel={() => setPracticeOpen(false)}
           onOpenPath={(path) => void openForPractice(path).catch((e) => active()?.showError(errorMessage(e)))}
           practiceOpen={practiceOpen}
-          practiceReview={(() => {
-            const ex = practiceState && t.path ? exerciseAt(practiceState, t.path) : null;
-            const review = ex && practiceState?.reviews?.[ex.number];
-            if (!ex || !review) return null;
-            return {
-              review,
-              onDismiss: (i: number) => {
-                const notes = review.notes.map((n, k) => (k === i ? { ...n, dismissed: true } : n));
-                void practiceApi.setReview(ex.number, { ...review, notes }).catch((e) => active()?.showError(errorMessage(e)));
-              },
-            };
-          })()}
         />
       ))}
       {practiceOpen && (

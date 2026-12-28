@@ -335,9 +335,6 @@ export interface Feedback {
   confidence: number;
   status: "open" | "helpful" | "dismissed";
   created: string;
-  /** A Practice note (section 20), shown in the margin but kept by Practice,
-   *  never in the feedback store. */
-  practice?: { kind: "keep" | "try"; experiment?: string; stale: boolean };
 }
 
 export interface ReviewContext {

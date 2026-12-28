@@ -22,7 +22,7 @@ import { Outline } from "./Outline";
 import { PageAiSwitch, StatusLine, count, type Counts } from "./StatusLine";
 import { createEditor, readingEaseLabel, type Editor, type OutlineItem } from "../editor/editor-handle";
 import type { Modes } from "../editor/modes";
-import type { PracticeMargin, ReviewSession } from "../review";
+import type { ReviewSession } from "../review";
 import { locateOwnNotes } from "../review/own-notes";
 import { TextSelection } from "prosemirror-state";
 import { useReview } from "./useReview";
@@ -86,8 +86,6 @@ export interface TabProps {
   onOpenPath?(path: string): void;
   /** The review layer opened the research panel or the activity log. */
   onSidePanel?(): void;
-  /** This draft's Practice review, for the margin. */
-  practiceReview?: PracticeMargin | null;
   /** The Practice panel is open in this window. */
   practiceOpen?: boolean;
   ref?: Ref<TabHandle>;
@@ -215,7 +213,6 @@ export function DocumentTab(props: TabProps) {
       folder: () => settings.library.folder,
       active: () => latest.current.active,
       onPanelOpen: () => latest.current.onSidePanel?.(),
-      practice: props.practiceReview,
       practiceOpen: props.practiceOpen,
     },
     setError,

@@ -1,6 +1,7 @@
 // A session's review in the Practice panel (ARCHITECTURE.md section 20):
 // the focus and the question, feedback from the writer's provider on the
-// selection or the whole draft, Compare revision, a takeaway to pin for the
+// selection or the whole draft as a short write-up whose quoted lines select
+// their passage, Compare revision, a takeaway to pin for the
 // next exercise, and Mark complete. One click sends, as Adapt does (Greg's
 // call on 2026-12-27); a line under the buttons says where it goes and what
 // it holds. Model text is plain text.
@@ -8,7 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import { aiSettings, errorMessage, pageAi, settings as settingsApi, type Settings } from "../platform/commands";
 import { practice, type Practice } from "./api";
-import { changedLines, isStale, readComparison, readReview, type Review, type ReviewNote, type Scope } from "./review";
+import { changedLines, isStale, readComparison, readReview, type Point, type Quote, type Review, type Scope } from "./review";
 
 /** What the panel can do with the draft's tab in this window. */
 export interface DraftAccess {
@@ -81,16 +82,19 @@ export function SessionReview(props: {
     setSending(true);
     try {
       const reply = await practice.feedback(number, text, compare);
+      let dropped: number;
       if (compare && review) {
-        const r = readComparison(reply, text, scope);
+        const r = readComparison(reply, review.excerpt, text, scope);
         if (!r.ok) throw new Error(r.error);
         await practice.setReview(number, { ...review, comparison: r.value });
+        dropped = r.dropped;
       } else {
         const r = readReview(reply, text, scope);
         if (!r.ok) throw new Error(r.error);
         await practice.setReview(number, r.value);
-        if (r.dropped) setNote(`Still left out ${r.dropped === 1 ? "a note" : `${r.dropped} notes`} that didn't quote your text or weren't Keep or Try.`);
+        dropped = r.dropped;
       }
+      if (dropped) setNote(`Still left out ${dropped === 1 ? "one part" : `${dropped} parts`} of the answer that quoted words not in your text or didn't fit the format.`);
     } catch (e) {
       // The draft and progress are as they were.
       setError(`No feedback this time: ${errorMessage(e)}`);
@@ -98,7 +102,8 @@ export function SessionReview(props: {
     setSending(false);
   };
 
-  const show = async (n: ReviewNote) => {
+  const show = async (q: Quote) => {
+    const n = { quote: q.text, before: q.before, after: q.after };
     if (props.draft()?.showQuote(n)) return;
     await props.onOpenDraft();
     for (let i = 0; i < 10; i++) {
@@ -109,11 +114,6 @@ export function SessionReview(props: {
         return;
       }
     }
-  };
-
-  const dismiss = (i: number) => {
-    if (!review) return;
-    void practice.setReview(number, { ...review, notes: review.notes.map((n, k) => (k === i ? { ...n, dismissed: true } : n)) }).catch((e) => setError(errorMessage(e)));
   };
 
   const scopeButtons = (compare: boolean) => (
@@ -138,7 +138,10 @@ export function SessionReview(props: {
           ? "Start this session to write a draft first."
           : null;
 
-  const visible = review?.notes.map((n, i) => ({ n, i })).filter(({ n }) => !n.dismissed) ?? [];
+  const pinText = (text: string) => {
+    setPin(text.length > 300 ? `${text.slice(0, 299)}…` : text);
+    pinField.current?.focus();
+  };
 
   return (
     <div className="space-y-4 p-4" onPointerEnter={() => setTick((t) => t + 1)}>
@@ -162,38 +165,8 @@ export function SessionReview(props: {
               <p className={label}>Feedback on your {review.scope === "selection" ? "selection" : "draft"}</p>
               {stale && <span className="text-[12px] text-ink-faint">Stale · you've edited since</span>}
             </div>
-            {review.missing && <p className="rounded-md bg-ink/5 px-2 py-1.5 text-[12px] text-ink/80">Missing: {review.missing}</p>}
-            {visible.map(({ n, i }) => (
-              <article key={i} aria-label={n.kind === "keep" ? "Keep" : "Try"} className={`space-y-1 rounded-lg border border-ink/10 p-3 ${stale ? "opacity-60" : ""}`}>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-faint">{n.kind === "keep" ? "Keep" : "Try"}</p>
-                <blockquote className="border-l-2 border-ink/15 pl-2 font-serif text-[14px] italic text-ink/85">“{n.quote}”</blockquote>
-                <p>{n.effect}</p>
-                {n.experiment && <p className="text-ink/80">Try: {n.experiment}</p>}
-                {!n.anchored && <p className="text-[12px] text-ink-faint">These words occur more than once, so the note isn't marked in the text.</p>}
-                <div className="flex flex-wrap gap-1 pt-1">
-                  {n.anchored && (
-                    <button type="button" className={quiet} onClick={() => void show(n)}>
-                      Show in text
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={quiet}
-                    onClick={() => {
-                      setPin(n.experiment ?? n.effect);
-                      pinField.current?.focus();
-                    }}
-                  >
-                    Pin…
-                  </button>
-                  <button type="button" className={quiet} onClick={() => dismiss(i)}>
-                    Dismiss
-                  </button>
-                </div>
-              </article>
-            ))}
-            {review.notes.length > 0 && visible.length === 0 && <p className="text-[12px] text-ink-faint">You dismissed every note.</p>}
-            {review.comparison && <ComparisonView review={review} />}
+            <FeedbackView review={review} question={s.reflection} faded={stale} onShow={show} onPin={pinText} />
+            {review.comparison && <ComparisonView review={review} onShow={show} onPin={pinText} />}
           </div>
         )}
         {note && (
@@ -307,13 +280,95 @@ export function SessionReview(props: {
   );
 }
 
+/** A quoted line from the text. A click selects it in the draft when the
+ *  words occur once there; otherwise it is only shown. */
+function QuoteLine({ quote, onShow }: { quote: Quote; onShow?: (q: Quote) => void }) {
+  const text = <span className="font-serif text-[14px] italic leading-snug text-ink/85">“{quote.text}”</span>;
+  return onShow && quote.anchored ? (
+    <button
+      type="button"
+      title="Show in text"
+      className="block w-full rounded-r border-l-2 border-ink/15 py-0.5 pl-2 text-left hover:border-ink/40 hover:bg-ink/5"
+      onClick={() => onShow(quote)}
+    >
+      {text}
+    </button>
+  ) : (
+    <blockquote className="border-l-2 border-ink/15 py-0.5 pl-2">{text}</blockquote>
+  );
+}
+
+/** A numbered list of points: headline, quoted lines, why and what to try. */
+function Points(props: { title: string; points: Point[]; onShow?: (q: Quote) => void; onPin(text: string): void }) {
+  if (!props.points.length) return null;
+  return (
+    <section aria-label={props.title} className="space-y-2">
+      <h3 className={label}>{props.title}</h3>
+      <ol className="space-y-3">
+        {props.points.map((p, i) => (
+          <li key={i} className="space-y-1.5">
+            <p className="font-medium leading-snug">
+              <span className="text-ink-faint">{i + 1}. </span>
+              {p.point}
+            </p>
+            {p.quotes.map((q, k) => (
+              <QuoteLine key={k} quote={q} onShow={props.onShow} />
+            ))}
+            <p className="leading-relaxed text-ink/90">{p.why}</p>
+            {p.try && (
+              <p className="leading-relaxed text-ink/90">
+                <span className="font-medium">Try: </span>
+                {p.try}{" "}
+                <button type="button" className={quiet} onClick={() => props.onPin(p.try!)}>
+                  Pin…
+                </button>
+              </p>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+/** The review as a short write-up, in the order a teacher would give it. */
+function FeedbackView(props: { review: Review; question: string; faded: boolean; onShow(q: Quote): void; onPin(text: string): void }) {
+  const r = props.review;
+  return (
+    <div className={`space-y-4 ${props.faded ? "opacity-60" : ""}`}>
+      {r.summary && <p className="font-serif text-[15px] leading-relaxed text-ink">{r.summary}</p>}
+      {r.missing && <p className="rounded-md bg-ink/5 px-2 py-1.5 text-[12px] text-ink/80">Missing: {r.missing}</p>}
+      <Points title="What works" points={r.works} onShow={props.onShow} onPin={props.onPin} />
+      <Points title="What to improve" points={r.improve} onShow={props.onShow} onPin={props.onPin} />
+      {r.lookBack && (
+        <section aria-label="Your Look back question" className="space-y-1.5">
+          <h3 className={label}>Your Look back question</h3>
+          <p className="text-ink/80">{props.question}</p>
+          <QuoteLine quote={r.lookBack.quote} onShow={props.onShow} />
+          <p className="leading-relaxed text-ink/90">{r.lookBack.why}</p>
+        </section>
+      )}
+      {r.next && (
+        <section aria-label="For your next session" className="space-y-1.5 rounded-lg bg-ink/5 p-3">
+          <h3 className={label}>For your next session</h3>
+          <p className="leading-relaxed">{r.next}</p>
+          <button type="button" className={quiet} onClick={() => props.onPin(r.next!)}>
+            Pin…
+          </button>
+        </section>
+      )}
+    </div>
+  );
+}
+
 /** The lines that changed, side by side, and what the model said changed. */
-function ComparisonView({ review }: { review: Review }) {
+function ComparisonView({ review, onShow, onPin }: { review: Review; onShow(q: Quote): void; onPin(text: string): void }) {
   const c = review.comparison!;
   const lines = changedLines(review.excerpt, c.excerpt);
   return (
-    <section aria-label="Comparison" className="space-y-2 rounded-lg border border-ink/10 p-3">
+    <section aria-label="Comparison" className="space-y-3 rounded-lg border border-ink/10 p-3">
       <p className={label}>Compare revision</p>
+      {c.summary && <p className="font-serif text-[15px] leading-relaxed text-ink">{c.summary}</p>}
       {lines.length > 0 && (
         <div className="grid grid-cols-2 gap-2 text-[12.5px]">
           <p className="text-[11px] text-ink-faint">Before</p>
@@ -326,22 +381,19 @@ function ComparisonView({ review }: { review: Review }) {
           ))}
         </div>
       )}
-      <dl className="space-y-1">
-        {(
-          [
-            ["Clearer", c.clearer],
-            ["Lost", c.lost],
-            ["Unresolved", c.unresolved],
-          ] as const
-        ).map(([k, v]) =>
-          v ? (
-            <div key={k}>
-              <dt className="inline font-medium">{k}: </dt>
-              <dd className="inline">{v}</dd>
-            </div>
-          ) : null,
-        )}
-      </dl>
+      <Points title="Clearer" points={c.clearer} onShow={onShow} onPin={onPin} />
+      {/* Quotes from the earlier version, which the draft no longer holds. */}
+      <Points title="Lost" points={c.lost} onPin={onPin} />
+      <Points title="Still open" points={c.unresolved} onShow={onShow} onPin={onPin} />
+      {c.next && (
+        <p className="leading-relaxed">
+          <span className="font-medium">Next: </span>
+          {c.next}{" "}
+          <button type="button" className={quiet} onClick={() => onPin(c.next!)}>
+            Pin…
+          </button>
+        </p>
+      )}
       <p className="text-[12px] text-ink-faint">Both versions are yours; Still changed neither.</p>
     </section>
   );
