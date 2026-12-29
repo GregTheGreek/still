@@ -6,3 +6,4 @@ pub mod practice;
 pub mod settings;
 pub mod style;
 pub mod windows;
+pub mod workspaces;

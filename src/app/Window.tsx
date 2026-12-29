@@ -27,10 +27,15 @@ import type { DocState } from "./document";
 import { Sidebar, type SidebarProps } from "./Sidebar";
 import { TabBar } from "./TabBar";
 import { useEdgeReveal } from "./useEdgeReveal";
+import { mergeSettings, useWorkspace } from "../workspace/useWorkspace";
+import { order, typography, windowLayout, workspaceStyle } from "../workspace/layout";
+import "../workspace/layout.css";
 import { exerciseAt, onPracticeChanged, practice as practiceApi, type Practice } from "../practice/api";
 
 // Practice loads only when the writer opens it (section 20).
 const PracticePanel = lazy(() => import("../practice/PracticePanel").then((m) => ({ default: m.PracticePanel })));
+
+const Customize = lazy(() => import("../workspace/Customize").then((m) => ({ default: m.Customize })));
 
 type DocInit = Extract<WindowInit, { kind: "document" }>;
 
@@ -50,7 +55,6 @@ const TOP_ZONE = 40;
 const LEFT_ZONE = 12;
 /** …for this long, so crossing the edge on the way elsewhere doesn't open it. */
 const LEFT_DWELL_MS = 150;
-const SIDEBAR_WIDTH = 256;
 /** How many research runs the library lists. */
 const RECENT_RUNS = 3;
 const UNTITLED: TabDoc = { path: null, caret: 0, autoName: true };
@@ -74,13 +78,45 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const active = () => handles.current.get(cur.current.activeId);
 
   const [settings, setSettings] = useState(initialSettings);
+  const receive = useCallback((next: Settings) => setSettings((prev) => mergeSettings(prev, next)), []);
   const [folder, setFolder] = useState(init.folder);
-  // Each window keeps its own Practice width; windows.json remembers it.
-  const practiceWidth = useRef(init.practiceWidth ?? null);
+  const workspace = useWorkspace(settings, receive, () => active()?.focus(), (error) => active()?.showError(error));
+  const { profile, editing } = workspace;
+  const { library: rail, practice: practiceLayout } = profile.panels;
+  const [viewport, setViewport] = useState(window.innerWidth);
+  useEffect(() => {
+    const resize = () => setViewport(window.innerWidth);
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, []);
+  // Menu toggles are temporary per window. Previewing doesn't overwrite them.
+  const [pinOverride, setPinned] = useState<boolean | null>(null);
+  const [outlineOverride, setOutline] = useState<boolean | null>(null);
+  const [practiceOverride, setPracticeOverride] = useState<number | null>(null);
+  const [zoom, setZoom] = useState(0);
+  const pinned = (!editing ? pinOverride : null) ?? rail.mode === "pinned";
+  const outline = (!editing ? outlineOverride : null) ?? profile.panels.outline.mode !== "hidden";
+  const defaultPracticeWidth = useRef(init.practiceWidth ?? null);
+  const practiceWidth = editing ? practiceLayout.width : practiceOverride ??
+    (workspace.book.active === null ? defaultPracticeWidth.current : null) ?? practiceLayout.width;
+  const { theme, size } = typography(profile, settings.writing);
+  const viewState = useRef({ pinned, outline, size, profile, editing });
+  viewState.current = { pinned, outline, size, profile, editing };
+  const appliedRevision = useRef(workspace.book.revision);
+  const resetOverrides = useCallback(() => {
+    setPinned(null);
+    setOutline(null);
+    setPracticeOverride(null);
+    setZoom(0);
+  }, []);
+  useEffect(() => {
+    if (!editing && appliedRevision.current !== workspace.book.revision) {
+      appliedRevision.current = workspace.book.revision;
+      resetOverrides();
+    }
+  }, [workspace.book.revision, editing, resetOverrides]);
   const folderRef = useRef(folder);
   folderRef.current = folder;
-  const [pinned, setPinned] = useState(false);
-  const [outline, setOutline] = useState(false);
   const [sidebarBusy, setSidebarBusy] = useState(false);
   const [focusSearch, setFocusSearch] = useState(0);
   const [request, setRequest] = useState<SidebarProps["request"]>(null);
@@ -96,15 +132,20 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
    *  the rest show unfolded until their session is complete. */
   const [cardChoice, setCardChoice] = useState<Record<string, boolean>>({});
 
-  // The tab bar and the traffic lights reveal near the top; the sidebar near the left edge.
-  const [barShown, flashBar] = useEdgeReveal({ near: (e) => e.clientY <= TOP_ZONE, blocked: typing });
+  const customizing = editing && !workspace.collapsed;
+  const layout = windowLayout(profile, viewport, customizing, pinned, practiceOpen, practiceWidth);
+  const [topPeek, flashBar] = useEdgeReveal({ near: (e) => e.clientY <= TOP_ZONE, blocked: typing });
+  const barShown = profile.tabs === "pinned" || (profile.tabs === "hover" && (topPeek || customizing));
   const [peek, flashSidebar] = useEdgeReveal({
-    near: (e, shown) => (shown ? e.clientX <= SIDEBAR_WIDTH : e.clientX <= LEFT_ZONE),
+    near: (e, shown) => {
+      const distance = rail.side === "left" ? e.clientX : layout.width - e.clientX;
+      return distance >= 0 && distance <= (shown ? rail.width : LEFT_ZONE);
+    },
     dwellMs: LEFT_DWELL_MS,
-    blocked: typing || pinned,
+    blocked: typing || layout.dockLibrary || (!pinned && rail.mode === "hidden"),
     hold: sidebarBusy,
   });
-  const sidebarShown = pinned || peek;
+  const sidebarShown = layout.dockLibrary || peek;
 
   // The library's Research section: the latest runs, fetched while it shows
   // and again when a run starts or ends.
@@ -124,8 +165,9 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   }, [sidebarShown, researchOn, activeId]);
 
   useEffect(() => {
-    void windows.setChrome(barShown).catch(() => {});
-  }, [barShown]);
+    // The native window controls remain reachable even with hidden tabs.
+    void windows.setChrome(barShown || topPeek).catch(() => {});
+  }, [barShown, topPeek]);
 
   /** Tells Rust what the tabs show, for windows.json, the window title and change events. */
   const report = useCallback(async () => {
@@ -253,7 +295,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         .then((paths) => paths.length && openPaths(paths))
         .catch(() => {});
     const subs = [
-      onSettingsChanged(setSettings),
+      onSettingsChanged(receive),
       // Requests made before this window loaded wait in Rust; read them once subscribed.
       onOpenRequests(take).then((un) => (take(), un)),
       onAppWillQuit(async () => {
@@ -293,6 +335,10 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
     window.addEventListener("keydown", keys, true);
     function runAction(action: string) {
       const h = active();
+      const current = viewState.current;
+      // Never apply formatting or file actions to a draft behind the inspector.
+      const switching = action === "next-tab" || action === "previous-tab" || action.startsWith("select-tab:");
+      if (!switching && current.editing && document.activeElement?.closest("[data-customize]")) return;
       switch (action) {
         case "new-tab":
           return newTab();
@@ -307,10 +353,14 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
         }
         case "save":
           return void h?.save().then(report);
+        case "reset-workspace":
+          if (!current.editing) resetOverrides();
+          return;
         case "toggle-library":
-          return setPinned((v) => !v);
+          if (!current.pinned) flashSidebar();
+          return setPinned(!current.pinned);
         case "toggle-outline":
-          return setOutline((v) => !v);
+          return setOutline(!current.outline);
         case "toggle-practice":
           return practiceOpenRef.current ? setPracticeOpen(false) : openPractice();
         case "search-library":
@@ -342,8 +392,12 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
           return h?.toggleMode("syntax");
         case "text-bigger":
         case "text-smaller": {
-          const size = settings.writing.size + (action === "text-bigger" ? 1 : -1);
-          if (size >= 12 && size <= 32) void settingsApi.set({ writing: { size } });
+          const delta = action === "text-bigger" ? 1 : -1;
+          if (current.profile.appearance.fontSize !== null) {
+            setZoom((z) => Math.max(12, Math.min(32, current.size + z + delta)) - current.size);
+          } else if (current.size + delta >= 12 && current.size + delta <= 32) {
+            void settingsApi.set({ writing: { size: current.size + delta } });
+          }
           return;
         }
         default:
@@ -370,7 +424,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
       window.removeEventListener("keydown", keys, true);
       subs.forEach((p) => void p.then((un) => un()));
     };
-  }, [closeTab, flashSidebar, importFiles, newTab, openPaths, report, saveAll, select, settings.writing.size, settings.writing.syntaxParts, settings.writing.focus, settings.writing.typewriter]);
+  }, [receive, resetOverrides, closeTab, flashSidebar, importFiles, newTab, openPaths, report, saveAll, select, settings.writing.size, settings.writing.syntaxParts, settings.writing.focus, settings.writing.typewriter]);
 
   // Chrome fades while typing and comes back when the pointer moves.
   useEffect(() => {
@@ -410,10 +464,9 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
 
   // Theme, applied to the whole window.
   useEffect(() => {
-    const t = settings.writing.theme;
-    if (t === "system") delete document.documentElement.dataset.theme;
-    else document.documentElement.dataset.theme = t;
-  }, [settings.writing.theme]);
+    if (theme === "system") delete document.documentElement.dataset.theme;
+    else document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   const selectFolder = (path: string) => {
     setFolder(path);
@@ -464,7 +517,7 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   const cardKey = (n: number) => `${practiceState?.plan.title}\n${n}`;
   const showCard = (n: number, show: boolean) => setCardChoice((c) => ({ ...c, [cardKey(n)]: show }));
 
-  /** Practice takes the right-hand spot from the research panel and the activity log. */
+  /** Practice and the review panels share one slot, regardless of side. */
   const openPractice = () => {
     handles.current.forEach((h) => h.review()?.closePanels());
     setPracticeOpen(true);
@@ -477,102 +530,117 @@ export function DocumentWindow({ init, initialSettings }: { init: DocInit; initi
   };
 
   return (
-    <div className="flex h-screen bg-paper text-ink">
-      <TabBar
-        tabs={tabs.map((t) => ({ id: t.id, title: titleOf(t.path) }))}
-        activeId={activeId}
-        shown={barShown}
-        onSelect={(id) => select(id)}
-        onClose={(id) => void closeTab(id)}
-        onNew={newTab}
-      />
-      {/* Pinned (⌘⇧L), the sidebar takes its place beside the text; revealed by
-          the pointer at the left edge, it slides in over the text. */}
-      <div
-        inert={!sidebarShown}
-        className={
-          pinned
-            ? "relative h-full shrink-0"
-            : `fixed inset-y-0 left-0 z-30 h-full transition-transform duration-200 ease-out ${
-                peek ? "translate-x-0 shadow-xl" : "-translate-x-full"
-              }`
-        }
-      >
-        <Sidebar
-          current={activePath}
-          folder={folder}
-          onSelectFolder={selectFolder}
-          onNewPage={(f) => {
-            selectFolder(f);
-            newTab();
-          }}
-          onOpen={openFromSidebar}
-          focusSearch={focusSearch}
-          request={request}
-          onError={(m) => active()?.showError(m)}
-          onBusyChange={setSidebarBusy}
-          onPractice={openPractice}
-          research={
-            researchOn
-              ? {
-                  runs,
-                  onOpen: (id) => active()?.review()?.research.open(id),
-                  onAction: (action) => active()?.review()?.action(action),
-                }
-              : null
-          }
+    <>
+      <div className="still-shell relative flex h-screen bg-paper text-ink"
+        style={{ ...workspaceStyle(profile), marginRight: layout.inset }}>
+        <TabBar
+          tabs={tabs.map((t) => ({ id: t.id, title: titleOf(t.path) }))}
+          activeId={activeId}
+          shown={barShown}
+          onSelect={(id) => select(id)}
+          onClose={(id) => void closeTab(id)}
+          onNew={newTab}
         />
-      </div>
-      {tabs.map((t) => (
-        <DocumentTab
-          key={t.id}
-          ref={(h) => {
-            if (h) handles.current.set(t.id, h);
-            else handles.current.delete(t.id);
-          }}
-          id={t.id}
-          init={t.init}
-          folder={folder}
-          settings={settings}
-          active={t.id === activeId}
-          typing={typing}
-          outline={outline}
-          untitledKey={`untitled:${LABEL}:${t.id}`}
-          onState={onTabState}
-          onGone={dropTab}
-          onTyping={onTyping}
-          onModes={() => setModesVersion((n) => n + 1)}
-          exercise={(() => {
-            const ex = practiceState && t.path ? exerciseAt(practiceState, t.path) : null;
-            return ex && { ...ex, shown: cardChoice[cardKey(ex.number)] ?? !ex.complete };
-          })()}
-          onShowExercise={showCard}
-          onPractice={openPractice}
-          onSidePanel={() => setPracticeOpen(false)}
-          onOpenPath={(path) => void openForPractice(path).catch((e) => active()?.showError(errorMessage(e)))}
-          practiceOpen={practiceOpen}
-        />
-      ))}
-      {practiceOpen && (
-        <Suspense fallback={null}>
-          <PracticePanel
-            settings={settings}
-            width={practiceWidth.current}
-            onWidth={(w) => {
-              practiceWidth.current = w;
-              void windows.setPracticeWidth(w).catch(() => {});
+        <div
+          inert={!sidebarShown}
+          data-workspace-panel="library"
+          data-side={rail.side}
+          data-dock={layout.dockLibrary}
+          data-shown={sidebarShown}
+          style={{ width: rail.width, order: order(rail.side, 1) }}
+        >
+          <Sidebar
+            current={activePath}
+            folder={folder}
+            onSelectFolder={selectFolder}
+            onNewPage={(f) => {
+              selectFolder(f);
+              newTab();
             }}
-            onClose={() => setPracticeOpen(false)}
-            onOpen={openForPractice}
-            onShowExercise={(n) => showCard(n, true)}
-            draft={(path) => {
-              const t = cur.current.tabs.find((x) => x.path === path);
-              const h = t && handles.current.get(t.id);
-              return h ? { practiceText: h.practiceText, showQuote: h.showQuote } : null;
-            }}
+            onOpen={openFromSidebar}
+            focusSearch={focusSearch}
+            request={request}
+            onError={(m) => active()?.showError(m)}
+            onBusyChange={setSidebarBusy}
+            onPractice={openPractice}
+            onCustomize={workspace.open}
+            research={
+              researchOn
+                ? {
+                    runs,
+                    onOpen: (id) => active()?.review()?.research.open(id),
+                    onAction: (action) => active()?.review()?.action(action),
+                  }
+                : null
+            }
           />
+        </div>
+        {tabs.map((t) => (
+          <DocumentTab
+            key={t.id}
+            ref={(h) => {
+              if (h) handles.current.set(t.id, h);
+              else handles.current.delete(t.id);
+            }}
+            id={t.id}
+            init={t.init}
+            folder={folder}
+            settings={settings}
+            active={t.id === activeId}
+            typing={typing}
+            outline={outline}
+            workspace={profile}
+            preview={customizing}
+            available={layout.page}
+            zoom={editing || profile.appearance.fontSize === null ? 0 : zoom}
+            untitledKey={`untitled:${LABEL}:${t.id}`}
+            onState={onTabState}
+            onGone={dropTab}
+            onTyping={onTyping}
+            onModes={() => setModesVersion((n) => n + 1)}
+            exercise={(() => {
+              const ex = practiceState && t.path ? exerciseAt(practiceState, t.path) : null;
+              return ex && { ...ex, shown: cardChoice[cardKey(ex.number)] ?? !ex.complete };
+            })()}
+            onShowExercise={showCard}
+            onPractice={openPractice}
+            onSidePanel={() => setPracticeOpen(false)}
+            onOpenPath={(path) => void openForPractice(path).catch((e) => active()?.showError(errorMessage(e)))}
+            practiceOpen={practiceOpen}
+          />
+        ))}
+        {practiceOpen && (
+          <Suspense fallback={null}>
+            <PracticePanel
+              settings={settings}
+              width={practiceWidth}
+              side={practiceLayout.side}
+              docked={layout.dockPractice}
+              available={layout.width}
+              onResize={editing ? undefined : setPracticeOverride}
+              onWidth={(w) => {
+                if (!editing && workspace.book.active === null) {
+                  defaultPracticeWidth.current = w;
+                  void windows.setPracticeWidth(w).catch(() => {});
+                }
+              }}
+              onClose={() => setPracticeOpen(false)}
+              onOpen={openForPractice}
+              onShowExercise={(n) => showCard(n, true)}
+              draft={(path) => {
+                const t = cur.current.tabs.find((x) => x.path === path);
+                const h = t && handles.current.get(t.id);
+                return h ? { practiceText: h.practiceText, showQuote: h.showQuote } : null;
+              }}
+            />
+          </Suspense>
+        )}
+      </div>
+      {editing && (
+        <Suspense fallback={null}>
+          <Customize controller={workspace} aiEnabled={ai.enabled} writing={settings.writing} />
         </Suspense>
       )}
-    </div>
+    </>
   );
 }

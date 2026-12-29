@@ -1,47 +1,30 @@
-// Words, characters and reading time for the document or the selection,
-// and its readability while Syntax Highlight is on (ARCHITECTURE.md
-// section 2), and whether AI is on for the page (section 7). Hidden while
-// the writer types.
-
+// Selection-aware statistics and an optional whole-document writing goal.
+import { readingEaseLabel, type Stats } from "../editor/editor-handle";
+import type { StatusItem, Workspace } from "../workspace/model";
 import type { PageAi } from "./useReview";
 
-const WORDS_PER_MINUTE = 230;
-
-export interface Counts {
-  words: number;
-  characters: number;
-}
-
-export function count(text: string): Counts {
-  const words = text.match(/[\p{L}\p{N}][\p{L}\p{N}'’-]*/gu)?.length ?? 0;
-  return { words, characters: [...text.replace(/\s/g, "")].length };
-}
-
-export function StatusLine(props: {
-  counts: Counts;
-  selection: boolean;
-  hidden: boolean;
-  note: string | null;
-  /** The readability score, while Syntax Highlight is on. */
-  readability?: string;
+export function StatusLine({ counts, status, typing, documentWords }: {
+  counts: Stats; status: Workspace["status"]; typing: boolean; documentWords: number;
 }) {
-  const { words, characters } = props.counts;
-  const minutes = Math.max(1, Math.round(words / WORDS_PER_MINUTE));
-  return (
-    <footer
-      aria-label="Document statistics"
-      className={`pointer-events-none absolute inset-x-0 bottom-0 flex justify-center gap-5 bg-gradient-to-t from-paper from-60% to-transparent pb-3 pt-6 font-sans text-[12px] text-ink-faint transition-opacity duration-300 ${
-        props.hidden ? "opacity-0" : "opacity-100"
-      }`}
-    >
-      {props.note && <span>{props.note}</span>}
-      <span>
-        {words.toLocaleString()} {words === 1 ? "word" : "words"}
-        {props.selection ? " selected" : ""}
+  if (status.mode === "hidden" || !status.items.length) return null;
+  const { words, characters, minutes, readability, selection } = counts;
+  const hidden = status.mode === "fade" && typing;
+  const items: Record<StatusItem, React.ReactNode> = {
+    words: `${words.toLocaleString()} ${words === 1 ? "word" : "words"}${selection ? " selected" : ""}`,
+    characters: `${characters.toLocaleString()} characters`,
+    minutes: minutes ? `${minutes} min read` : null,
+    readability: readability === undefined ? null : `Readability ${readability}, ${readingEaseLabel(readability)}`,
+    "word-goal": (
+      <span className="inline-flex items-center gap-2 tabular-nums">
+        <progress className="h-1.5 w-20" aria-label="Word goal" value={Math.min(documentWords, status.goal)} max={status.goal} />
+        {documentWords.toLocaleString()} / {status.goal.toLocaleString()} words
       </span>
-      <span>{characters.toLocaleString()} characters</span>
-      {words > 0 && <span>{minutes} min read</span>}
-      {props.readability && <span>{props.readability}</span>}
+    ),
+  };
+  return (
+    <footer aria-label="Document statistics" aria-hidden={hidden}
+      className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap justify-center gap-x-5 gap-y-1 bg-gradient-to-t from-paper from-60% to-transparent px-2 pb-3 pt-6 font-sans text-[12px] text-ink-faint transition-opacity duration-300 ${hidden ? "opacity-0" : ""}`}>
+      {status.items.map((id) => items[id] != null && <span key={id}>{items[id]}</span>)}
     </footer>
   );
 }

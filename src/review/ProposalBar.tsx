@@ -1,7 +1,8 @@
 /** The ⌘J prompt under a selection and the bar that accepts or rejects a
  *  proposed edit (ARCHITECTURE.md, section 12). */
 
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
+import type { EditorView } from "prosemirror-view";
 import type { ReviewActions } from "./index";
 import type { PendingProposal } from "./proposals-plugin";
 import { keys } from "../platform/system";
@@ -18,17 +19,42 @@ const pill =
 const bar =
   "fixed left-1/2 z-40 -translate-x-1/2 rounded-xl border border-[var(--review-line)] bg-[var(--review-card)] font-sans text-[13px] text-ink shadow-[0_6px_24px_rgba(0,0,0,0.12)]";
 
-export function ProposalPrompt({ top, left, actions }: { top: number; left: number; actions: ReviewActions }) {
-  const [text, setText] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => input.current?.focus(), []);
+export function ProposalPrompt({ text, view, actions }: { text: string; view: EditorView; actions: ReviewActions }) {
+  const prompt = useRef<HTMLDivElement>(null);
+  // The draft belongs to the tab; its screen position doesn't. Re-anchor it
+  // on return to the tab and when a docked panel resizes the writing area.
+  useLayoutEffect(() => {
+    const el = prompt.current!;
+    const page = view.dom.closest(".page-scroller");
+    const place = () => {
+      if (view.isDestroyed) return;
+      const { from, to } = view.state.selection;
+      const start = view.coordsAtPos(from);
+      const below = view.coordsAtPos(to).bottom + 8;
+      const { top, left, right, bottom } = page?.getBoundingClientRect() ?? { top: 0, left: 0, right: window.innerWidth, bottom: window.innerHeight };
+      el.style.maxWidth = `${Math.max(0, right - left - 16)}px`;
+      el.style.left = `${Math.max(left + 8, Math.min(start.left, right - el.offsetWidth - 8))}px`;
+      const end = bottom - el.offsetHeight - 8;
+      const y = below <= end ? below : Math.min(start.top - el.offsetHeight - 8, end);
+      el.style.top = `${Math.max(top + 8, y)}px`;
+    };
+    place();
+    if (!document.activeElement?.closest("[data-customize]")) el.querySelector("input")?.focus({ preventScroll: true });
+    const observer = new ResizeObserver(place);
+    if (page) observer.observe(page);
+    window.addEventListener("resize", place);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [view]);
   return (
     <div
       role="dialog"
       aria-label="Ask for an edit"
       className="review-panel-enter fixed z-40 w-[360px] rounded-xl border border-[var(--review-line)] bg-[var(--review-card)] p-2 font-sans text-[13px] shadow-[0_6px_24px_rgba(0,0,0,0.12)]"
-      style={{ top, left }}
-      onKeyDown={(e) => e.key === "Escape" && actions.closePrompt()}
+      ref={prompt}
+      data-review-prompt
     >
       <form
         onSubmit={(e) => {
@@ -37,9 +63,8 @@ export function ProposalPrompt({ top, left, actions }: { top: number; left: numb
         }}
       >
         <input
-          ref={input}
           value={text}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => actions.setInstruction(e.target.value)}
           placeholder="Ask for an edit, or “What would a sceptic say?”"
           className="w-full rounded-md bg-transparent px-2 py-1.5 text-ink outline-none placeholder:text-ink-faint"
         />
@@ -56,19 +81,6 @@ export function ProposalPrompt({ top, left, actions }: { top: number; left: numb
 }
 
 export function ProposalBar({ proposal, waiting, actions }: { proposal: PendingProposal | null; waiting: boolean; actions: ReviewActions }) {
-  useEffect(() => {
-    if (!proposal) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") actions.reject(proposal.id);
-      else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
-        e.preventDefault();
-        actions.accept(proposal.id);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [proposal, actions]);
-
   if (!proposal)
     return waiting ? (
       <div className={`${bar} bottom-10 px-4 py-2 text-ink-faint`} role="status">

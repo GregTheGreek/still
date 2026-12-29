@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 // The document window with Rust faked: closing tabs, and documents that are
 // deleted or renamed while a tab shows them.
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
+import * as editorModule from "../editor/editor-handle";
+import { current, readWorkspaces, STILL, type Workspaces } from "../workspace/model";
 import { createRoot, type Root } from "react-dom/client";
 import { clearMocks, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
@@ -37,10 +39,15 @@ let calls: string[];
 let reported: { tabs: TabDoc[]; folder: string } | null;
 let errors: unknown[];
 let stored: Settings;
+let imported: string | null;
+let exported: string | null;
+let suggested: string | Promise<string>;
+let suggestionArgs: unknown;
 let root: Root | null;
 let host: HTMLElement;
 
 beforeEach(() => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   disk = new Map();
   calls = [];
   reported = null;
@@ -48,6 +55,9 @@ beforeEach(() => {
   openQueue = [];
   practice = null;
   stored = SETTINGS;
+  imported = exported = null;
+  suggested = "[]";
+  suggestionArgs = undefined;
   let clock = 1;
   mockWindows("doc-1");
   mockIPC(
@@ -94,6 +104,23 @@ beforeEach(() => {
         case "ai_decisions":
         case "ai_research_list":
           return [];
+        case "get_settings":
+          return stored;
+        case "import_workspace":
+          return imported;
+        case "export_workspace":
+          exported = a.text;
+          return true;
+        case "workspace_suggest":
+          suggestionArgs = args;
+          return suggested;
+        case "save_workspaces": {
+          const { expectedRevision, active, items } = args as unknown as Workspaces & { expectedRevision: number };
+          if (readWorkspaces(stored.workspaces).revision !== expectedRevision) throw { kind: "Conflict", message: "Stale workspace" };
+          stored = { ...stored, workspaces: { revision: expectedRevision + 1, active, items } };
+          setTimeout(() => void emit("settings-changed", stored), 0);
+          return stored;
+        }
         case "set_settings": {
           const writing = { ...stored.writing, ...(args as { patch: { writing?: object } }).patch.writing };
           stored = { ...stored, writing };
@@ -116,6 +143,7 @@ afterEach(async () => {
   root = null;
   host?.remove();
   clearMocks();
+  vi.unstubAllGlobals();
 });
 
 async function openWindow(tabs: TabDoc[], settings: Settings = SETTINGS) {
@@ -431,6 +459,405 @@ describe("the right-hand panels", () => {
     await act(async () => emit("menu-action", "toggle-practice"));
     await settle();
     expect(practicePanel()).toBeNull();
+    expect(errors).toEqual([]);
+  });
+});
+
+describe("workspace previews in a real document window", () => {
+  const menu = async (action: string) => {
+    await act(async () => emit("menu-action", action));
+    await settle();
+  };
+  const panel = () => host.querySelector<HTMLElement>("aside[data-customize]");
+  const open = async () => {
+    await menu("customize-still");
+    for (let i = 0; i < 30 && !panel(); i++) await settle();
+    expect(panel()).not.toBeNull();
+  };
+  const active = () => host.querySelector<HTMLElement>('[role="tabpanel"][aria-hidden="false"]')!;
+  const outline = () => active().querySelector<HTMLElement>('[data-workspace-panel="outline"]');
+  const stats = () => active().querySelector('[aria-label="Document statistics"]');
+  const click = async (label: string) => {
+    const button = [...panel()!.querySelectorAll("button")].find((b) => !b.closest("[hidden]") && (b.textContent === label || b.getAttribute("aria-label") === label));
+    expect(button, label).toBeDefined();
+    await act(async () => button!.click());
+    await settle();
+  };
+  const action = async (label: string) => {
+    await click("Workspace actions");
+    await click(label);
+  };
+  const chat = () => panel()!.querySelector<HTMLTextAreaElement>('[aria-label="Describe a change"]')!;
+  const selected = () => panel()!.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
+  const log = () => panel()!.querySelector('[role="log"]')?.textContent;
+  const key = async (el: HTMLElement, key: string, options: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...options });
+    await act(async () => { el.dispatchEvent(e); });
+    await settle();
+    return e.defaultPrevented;
+  };
+  const set = async (el: HTMLSelectElement | HTMLTextAreaElement | HTMLInputElement, value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
+      el.dispatchEvent(new Event(el instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+    });
+  };
+  const select = (label: string, value: string) => set(panel()!.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!, value);
+  const openTwo = async (ai = false, workspaces?: Workspaces) => {
+    const files = ["First", "Second"].map((n) => `${LIB}/${n}.md`);
+    files.forEach((path, i) => disk.set(path, { text: `# Private ${i + 1}\n\nSecret paragraph ${i + 1}.\n`, mtime: 1 }));
+    if (ai) await import("../review");
+    stored = { ...SETTINGS, workspaces, ai: { enabled: ai, research: { enabled: ai } } } as Settings;
+    await openWindow(files.map(doc), stored);
+    if (ai) for (let i = 0; i < 100 && calls.filter((c) => c === "ai_feedback").length < 2; i++) await settle();
+  };
+
+  it("opens Chat first with editable starters and retains drafts through tab switches and full preview", async () => {
+    await openTwo(true);
+    await open();
+    const tabs = [...panel()!.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    expect(tabs.map((el) => el.textContent)).toEqual(["Chat", "Layout", "Style", "Bars", "Widgets"]);
+    expect(selected()).toBe("Chat");
+    expect(document.activeElement).toBe(chat());
+    expect(panel()!.querySelector('[aria-label="Library side"]')).toBeNull();
+    expect(panel()!.textContent).not.toContain("Duplicate");
+    expect(panel()!.querySelector('footer [role="status"]')?.textContent).toBe("All edits can be reversed");
+    await click("Move the outline to the right");
+    expect(chat().value).toBe("Move the outline to the right");
+    expect(calls).not.toContain("workspace_suggest");
+    await set(chat(), "Make the outline wider too");
+    await key(tabs[0], "ArrowRight");
+    expect(selected()).toBe("Layout");
+    expect(document.activeElement).toBe(tabs[1]);
+    expect(panel()!.querySelector('[aria-label="Describe a change"]')).toBeNull();
+    await key(tabs[1], "End");
+    expect(selected()).toBe("Widgets");
+    await key(tabs[4], "ArrowRight");
+    expect(selected()).toBe("Chat");
+    await click("Preview");
+    await act(async () => host.querySelector<HTMLButtonElement>("button[data-customize]")!.click());
+    expect(chat().value).toBe("Make the outline wider too");
+    await click("Bars");
+    await click("Cancel");
+    await open();
+    expect(selected()).toBe("Chat");
+    expect(chat().value).toBe("");
+    expect(errors).toEqual([]);
+  });
+
+  it("sends on Enter, not during composition or a new line, and uses the latest preview without sending history", async () => {
+    await openTwo(true);
+    await open();
+    await set(chat(), "Move my outline right");
+    expect(await key(chat(), "Enter", { shiftKey: true })).toBe(false);
+    expect(await key(chat(), "Enter", { isComposing: true })).toBe(false);
+    expect(calls).not.toContain("workspace_suggest");
+    suggested = '[{"op":"move","component":"outline","to":"right"}]';
+    expect(await key(chat(), "Enter")).toBe(true);
+    expect(outline()?.dataset.side).toBe("right");
+    expect(log()).toContain("Move my outline right");
+    expect(log()).toContain("Placed the outline on the right.");
+    expect(panel()!.querySelector('footer [role="status"]')?.textContent).toBe("All edits can be reversed");
+    expect(chat().value).toBe("");
+    await click("Style");
+    await click("Cream");
+    await click("Chat");
+    await set(chat(), "Give me a goal too");
+    suggested = '[{"op":"goal","target":500}]';
+    await click("Send");
+    expect(suggestionArgs).toMatchObject({ request: "Give me a goal too", layout: {
+      appearance: { paper: "#f5f0e6" }, panels: { outline: { side: "right" } },
+    } });
+    expect(JSON.stringify(suggestionArgs)).not.toContain("Move my outline right");
+    expect(log()).toContain("Move my outline right");
+    expect(log()).toContain("Give me a goal too");
+    expect(log()).toContain("500");
+    expect(log()).not.toContain('"op"');
+    await click("Save & apply");
+    expect(JSON.stringify(stored.workspaces)).not.toContain("Give me a goal too");
+    await open();
+    expect(log()).toBe("");
+    expect(errors).toEqual([]);
+  });
+
+  it("supports drafting and external previews with AI off, without making a model request", async () => {
+    await openTwo();
+    await open();
+    expect(selected()).toBe("Chat");
+    await set(chat(), "Set a target of 200 words");
+    expect(await key(chat(), "Enter")).toBe(false);
+    await click("Set up AI…");
+    expect(calls).toContain("open_settings");
+    await click("Use an external assistant");
+    const instructions = panel()!.querySelector<HTMLTextAreaElement>('[aria-label="Workspace instructions and layout"]')!.value;
+    expect(instructions).toContain("Set a target of 200 words");
+    expect(instructions).not.toContain("Secret paragraph");
+    await set(panel()!.querySelector<HTMLTextAreaElement>('[aria-label="Workspace operations"]')!, '[{"op":"goal","target":200}]');
+    await click("Preview changes");
+    expect(log()).toContain("Set a target of 200 words");
+    expect(stats()?.querySelector("progress")?.max).toBe(200);
+    await click("Undo");
+    expect(stats()?.querySelector("progress")).toBeNull();
+    expect(calls).not.toContain("workspace_suggest");
+    expect(errors).toEqual([]);
+  });
+
+  it("keeps both editor instances, text, caret and ProseMirror undo while previewing, saving, switching tabs and resetting", async () => {
+    const track = vi.spyOn(editorModule, "createEditor");
+    try {
+      await openTwo();
+      expect(track).toHaveBeenCalledTimes(2);
+      const editor = track.mock.results[0].value as editorModule.Editor;
+      const original = editor.markdown();
+      await act(async () => editor.view.dispatch(editor.view.state.tr.insertText("Unfinished. ", 1)));
+      const position = editor.caret();
+      const edited = editor.markdown();
+      expect(edited).not.toBe(original);
+      await open();
+      expect(outline()).toBeNull();
+      await click("Layout");
+      await select("Outline", "pinned");
+      await select("Outline side", "right");
+      expect(outline()?.style.order).toBe("1");
+      await click("Undo");
+      expect(outline()?.style.order).toBe("-1");
+      await click("Redo");
+      expect(outline()?.style.order).toBe("1");
+      await click("Bars");
+      const character = [...panel()!.querySelectorAll("label")].find((l) => l.textContent === "Characters");
+      await act(async () => character!.querySelector("input")!.click());
+      expect(stats()?.textContent).not.toContain("characters");
+      await click("Style");
+      await click("Cream");
+      expect(host.querySelector<HTMLElement>(".still-shell")?.style.getPropertyValue("--color-paper")).toBe("#f5f0e6");
+      await click("Widgets");
+      await click("Add Sections widget");
+      await action("Rename");
+      await set(panel()!.querySelector<HTMLInputElement>('[aria-label="Workspace name"]')!, "Novel");
+      await click("Rename");
+      await menu("next-tab");
+      expect(active().textContent).toContain("Private 2");
+      await menu("previous-tab");
+      expect(calls).not.toContain("save_workspaces");
+      await click("Save & apply");
+      expect(panel()).toBeNull();
+      expect(stored.workspaces).toMatchObject({ revision: 1, active: "Novel" });
+      expect(active().querySelector('[aria-label="Widgets"]')?.textContent).toContain("Sections");
+      expect(outline()?.dataset.side).toBe("right");
+      await menu("reset-workspace");
+      expect(stored.workspaces).toMatchObject({ revision: 2, active: null, items: [{ name: "Novel" }] });
+      expect(outline()).toBeNull();
+      expect(stats()?.textContent).toContain("characters");
+      expect(track).toHaveBeenCalledTimes(2);
+      expect(editor.caret()).toBe(position);
+      expect(editor.markdown()).toBe(edited);
+      await act(async () => { expect(editor.undo()).toBe(true); });
+      expect(editor.markdown()).toBe(original);
+      expect(errors).toEqual([]);
+    } finally {
+      track.mockRestore();
+    }
+  });
+
+  it("previews an example at full width, resets, and switches to another without AI", async () => {
+    await openTwo();
+    await open();
+    await click("Novel Writing");
+    expect(outline()?.dataset.side).toBe("right");
+    expect(stats()?.querySelector("progress")?.max).toBe(1000);
+    await click("Preview");
+    expect(panel()!.hidden).toBe(true);
+    await act(async () => host.querySelector<HTMLButtonElement>("button[data-customize]")!.click());
+    expect(panel()!.hidden).toBe(false);
+    await click("Reset layout");
+    expect(outline()).toBeNull();
+    await click("Undo");
+    await select("Workspace", "");
+    await click("Editing");
+    await select("Workspace", "Novel Writing");
+    await click("Save & apply");
+    const saved = readWorkspaces(stored.workspaces);
+    expect(saved.items.map((item) => item.name)).toEqual(["Novel Writing", "Editing"]);
+    expect(saved.active).toBe("Novel Writing");
+    expect(calls).not.toContain("workspace_suggest");
+    expect(errors).toEqual([]);
+  });
+
+  it("shows one Research at a time, with distinct drafts and layout changes that never restart a review", async () => {
+    await openTwo(true);
+    const panels = () => document.querySelectorAll('[data-workspace-panel="research"]');
+    const draft = () => panels()[0].querySelector("textarea")!;
+    await menu("ai-research");
+    expect(panels()).toHaveLength(1);
+    const initial = panels()[0];
+    await set(draft(), "Question A");
+    await menu("next-tab");
+    expect(panels()).toHaveLength(0);
+    expect(initial.isConnected).toBe(false);
+    await menu("ai-research");
+    expect(panels()).toHaveLength(1);
+    expect(draft().value).toBe("");
+    await set(draft(), "Question B");
+    await open();
+    await click("Layout");
+    await select("Research side", "left");
+    await select("Research", "overlay");
+    expect(active().dataset.researchSide).toBe("left");
+    expect(active().dataset.research).toBe("overlay");
+    await menu("previous-tab");
+    expect(panels()).toHaveLength(1);
+    expect(draft().value).toBe("Question A");
+    await click("Cancel");
+    await menu("next-tab");
+    expect(active().dataset.researchSide).toBe("right");
+    expect(draft().value).toBe("Question B");
+    expect(calls.filter((c) => c === "ai_feedback")).toHaveLength(2);
+    expect(errors).toEqual([]);
+  });
+
+  it("lets a folded outline open beside docked Research, then unfolds it without replacing the page", async () => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(840);
+    try {
+      const w = { ...STILL, name: "Draft", panels: { ...STILL.panels, outline: { ...STILL.panels.outline, mode: "pinned" as const } } };
+      await openTwo(true, { revision: 3, active: w.name, items: [w] });
+      const page = active().querySelector(".writer-editor");
+      await menu("ai-research");
+      expect(active().dataset.research).toBe("dock");
+      const toggle = [...active().querySelectorAll("button")].find((button) => button.textContent === "Outline")!;
+      expect(outline()).toBeNull();
+      await act(async () => toggle.click());
+      expect(outline()?.dataset.dock).toBe("false");
+      width.mockReturnValue(1300);
+      await act(async () => { window.dispatchEvent(new Event("resize")); });
+      expect(outline()?.dataset.dock).toBe("true");
+      expect(active().querySelector(".writer-editor")).toBe(page);
+      expect(errors).toEqual([]);
+    } finally {
+      width.mockRestore();
+    }
+  });
+
+  it("sends only the selected profile and catalog to AI, previews validated edits, and discards without writing", async () => {
+    await openTwo(true, { revision: 4, active: null, items: [{ ...STILL, name: "Other workspace" }] });
+    await open();
+    const field = chat();
+    await set(field, "Fewer numbers, show a goal.");
+    suggested = '[{"op":"hide","component":"characters"},{"op":"goal","target":700}]';
+    await click("Send");
+    expect(suggestionArgs).toEqual({ layout: STILL, catalog: expect.stringContaining("word-goal"), request: "Fewer numbers, show a goal." });
+    expect(JSON.stringify(suggestionArgs)).not.toMatch(/Secret paragraph|Private 1|Other workspace|First\.md/);
+    expect(stats()?.textContent).not.toContain("characters");
+    expect(stats()?.textContent).toContain("700 words");
+    expect(chat().value).toBe("");
+    await set(chat(), "Hide the words and change the accent.");
+    suggested = '[{"op":"hide","component":"words"},{"op":"setToken","key":"accent","value":"url(secret)"}]';
+    await click("Send");
+    expect(panel()!.querySelector('[role="alert"]')).not.toBeNull();
+    expect(chat().value).toBe("Hide the words and change the accent.");
+    expect(log()).not.toContain("Hide the words");
+    expect(stats()?.textContent).toMatch(/^\d+ words/);
+    await click("Undo");
+    expect(stats()?.textContent).toContain("characters");
+    await click("Redo");
+    await click("Cancel");
+    expect(stats()?.textContent).toContain("characters");
+    expect(calls).not.toContain("save_workspaces");
+    expect(errors).toEqual([]);
+  });
+
+  it("lets a writer ignore a pending suggestion, edit the draft and send again without a late reply replacing it", async () => {
+    await openTwo(true);
+    await open();
+    let resolve!: (result: string) => void;
+    suggested = new Promise<string>((done) => { resolve = done; });
+    await set(chat(), "Hide the status line");
+    await click("Send");
+    expect(log()).toContain("Hide the status line");
+    await click("Ignore reply");
+    expect(chat().value).toBe("Hide the status line");
+    await set(chat(), "Add a goal instead");
+    suggested = '[{"op":"goal","target":800}]';
+    await click("Send");
+    await act(async () => resolve('[{"op":"hide","component":"status"}]'));
+    expect(stats()?.querySelector("progress")?.max).toBe(800);
+    expect(log()).toContain("Set the goal to 800 words.");
+    expect(log()).not.toContain("Hide the status line");
+    expect(errors).toEqual([]);
+  });
+
+  it("ignores delayed responses after cancellation, even after opening a new preview", async () => {
+    await openTwo(true);
+    await open();
+    let resolve!: (result: string) => void;
+    suggested = new Promise<string>((done) => { resolve = done; });
+    await set(chat(), "Hide the status line");
+    await click("Send");
+    expect(calls).toContain("workspace_suggest");
+    await click("Cancel");
+    await open();
+    await act(async () => resolve('[{"op":"hide","component":"status"}]'));
+    expect(stats()).not.toBeNull();
+    expect(errors).toEqual([]);
+  });
+
+  it("imports as a copy, exports exactly one profile and does not persist untrusted or canceled changes", async () => {
+    const shared = { ...STILL, name: "Writer" };
+    await openTwo(false, { revision: 3, active: "Writer", items: [shared] });
+    await open();
+    expect(panel()!.querySelector('[aria-label="Send"]')).toBeNull();
+    imported = JSON.stringify({ ...shared, html: "<script>never()</script>" });
+    await action("Import…");
+    expect(panel()!.querySelector('[role="alert"]')?.textContent).toContain("Unknown");
+    imported = JSON.stringify(shared);
+    await action("Import…");
+    await action("Export…");
+    expect(JSON.parse(exported!)).toEqual({ ...shared, name: "Writer 2" });
+    await select("Workspace", "Writer");
+    await action("Delete");
+    await click("Undo");
+    await click("Cancel");
+    expect(stored.workspaces).toEqual({ revision: 3, active: "Writer", items: [shared] });
+    expect(calls).not.toContain("save_workspaces");
+    expect(errors).toEqual([]);
+  });
+
+  it("preserves a stale preview for export, never clobbers a newer workspace, and ignores out-of-order broadcasts", async () => {
+    await openTwo();
+    await open();
+    await click("Layout");
+    await select("Outline", "pinned");
+    const remote = { ...STILL, name: "Remote", status: { ...STILL.status, items: [] } };
+    stored = { ...SETTINGS, workspaces: { revision: 8, active: remote.name, items: [remote] } };
+    await act(async () => emit("settings-changed", stored));
+    expect(panel()!.querySelector('[role="alert"]')?.textContent).toContain("another window");
+    expect(outline()).not.toBeNull();
+    await click("Save & apply");
+    expect(calls).not.toContain("save_workspaces");
+    await action("Export…");
+    expect(JSON.parse(exported!).panels.outline.mode).toBe("pinned");
+    await click("Cancel");
+    await act(async () => emit("settings-changed", { ...SETTINGS, writing: { ...SETTINGS.writing, size: 20 } }));
+    expect(outline()).toBeNull();
+    expect(stats()).toBeNull();
+    expect(active().querySelector<HTMLElement>(".writer-editor")?.parentElement?.style.fontSize).toBe("20px");
+    expect(errors).toEqual([]);
+  });
+
+  it("refreshes missed broadcasts on a native conflict, keeping edits until cancel", async () => {
+    await openTwo();
+    await open();
+    await click("Layout");
+    await select("Outline", "pinned");
+    stored = { ...SETTINGS, workspaces: { revision: 5, active: null, items: [] } };
+    await click("Save & apply");
+    expect(panel()!.querySelector('[role="alert"]')?.textContent).toContain("another window");
+    expect(outline()).not.toBeNull();
+    await click("Cancel");
+    await open();
+    await click("Layout");
+    await select("Outline", "fade");
+    await click("Save & apply");
+    expect(current(readWorkspaces(stored.workspaces)).panels.outline.mode).toBe("fade");
     expect(errors).toEqual([]);
   });
 });

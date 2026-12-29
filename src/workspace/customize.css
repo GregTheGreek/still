@@ -1,0 +1,82 @@
+/* The inspector uses the base theme even when trying a new palette. */
+.ws-inspector, .ws-resume {
+  position: fixed;
+  z-index: 100;
+  right: 0;
+  font: 13px/1.45 var(--font-sans);
+  color: var(--color-ink);
+  background: var(--color-paper);
+  --hairline: color-mix(in srgb, currentColor 14%, transparent);
+  --wash: color-mix(in srgb, currentColor 6%, transparent);
+  border-left: 1px solid var(--hairline);
+  box-shadow: -4px 0 20px rgb(0 0 0 / 0.05);
+}
+.ws-inspector {
+  inset-block: 0;
+  max-width: 100vw;
+  outline: none;
+  overflow-y: auto;
+}
+.ws-inspector:not([hidden]) { display: flex; flex-direction: column; }
+.ws-resume {
+  top: 40px;
+  right: 12px;
+  padding: 6px 10px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+}
+.ws-inspector :is(fieldset, form) { min-width: 0; }
+.ws-inspector :is(input, textarea, select) { accent-color: var(--color-ink); }
+.ws-inspector :is(select, input[type=text], input[type=number], textarea) {
+  border: 1px solid var(--hairline);
+  border-radius: 7px;
+  padding: 5px 7px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  min-height: 30px;
+  max-width: 100%;
+}
+.ws-inspector input[type=color] { width: 46px; height: 26px; }
+.ws-inspector textarea { display: block; width: 100%; resize: vertical; margin: 6px 0; }
+.ws-inspector :focus-visible { outline: 2px solid var(--color-switch-on); outline-offset: 1px; }
+.ws-inspector :disabled { opacity: .45; }
+.ws-inspector fieldset:disabled { opacity: 1; }
+.ws-inspector summary { cursor: pointer; font-weight: 500; padding: 3px 0; }
+.ws-section { padding-top: 12px; margin: 12px 0; border-top: 1px solid var(--hairline); }
+.ws-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 36px; }
+.ws-row select { min-width: 124px; }
+.ws-button, .ws-tab, .ws-quiet, .ws-icon { font-size: 12px; padding: 5px; border-radius: 7px; }
+.ws-button { border: 1px solid var(--hairline); padding: 6px 10px; font-weight: 500; }
+.ws-icon { width: 28px; height: 28px; font-size: 16px; line-height: 1; }
+.ws-tab { flex: 1; padding-inline: 2px; }
+.ws-tab[aria-selected=true] { background-color: var(--color-paper); font-weight: 500; box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); }
+:is(.ws-button, .ws-tab, .ws-quiet, .ws-icon):enabled:hover { background-color: var(--wash); }
+.ws-primary { background-color: var(--color-ink); color: var(--color-paper); }
+.ws-button.ws-primary:enabled:hover { background-color: color-mix(in srgb, var(--color-ink) 87%, var(--color-paper)); }
+.ws-hint, .ws-error { font-size: 12px; overflow-wrap: anywhere; }
+.ws-hint { color: color-mix(in srgb, var(--color-ink) 72%, var(--color-paper)); }
+.ws-error { border-left: 2px solid #d56a58; padding-left: 8px; max-height: 5em; overflow: auto; }
+
+/* Keep the composer in reach while the conversation scrolls independently.
+   Very short windows can still scroll the entire panel. */
+.ws-chat { display: flex; flex-direction: column; height: 100%; min-height: 280px; }
+.ws-chat-scroll { flex: 1; min-height: 105px; overflow-y: auto; overflow-wrap: anywhere; padding: 3px 3px 12px; }
+.ws-welcome { padding-block: clamp(6px, 4vh, 48px) 8px; }
+.ws-welcome h3 { font: 500 18px/1.3 var(--font-serif); }
+.ws-welcome > p { color: color-mix(in srgb, var(--color-ink) 75%, var(--color-paper)); margin: 7px 0 16px; }
+.ws-starters { display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.ws-starters .ws-button { border-radius: 14px; text-align: left; font-size: 13px; font-weight: 400; }
+.ws-message { margin: 14px 0 10px auto; padding: 9px 12px; width: fit-content; max-width: 90%; border-radius: 14px 14px 3px 14px; background: var(--wash); white-space: pre-wrap; }
+.ws-reply { padding: 3px 10px 8px 0; }
+.ws-composer { flex: none; border: 1px solid var(--hairline); border-radius: 14px; padding: 7px; }
+.ws-composer:focus-within { border-color: color-mix(in srgb, currentColor 55%, transparent); }
+.ws-inspector .ws-composer textarea { border: none; outline: none; margin: 0 0 4px; padding: 3px 5px; font-size: 14px; resize: none; }
+.ws-composer .ws-quiet { color: color-mix(in srgb, var(--color-ink) 72%, var(--color-paper)); }
+.ws-send { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; color: var(--color-paper); background: var(--color-ink); }
+.ws-send:enabled:hover { opacity: .8; }
+@media (max-height: 620px) {
+  .ws-welcome { padding-block: 6px 0; }
+  .ws-welcome > p { display: none; }
+  .ws-starters { margin-top: 10px; gap: 4px; }
+  .ws-starters .ws-button { padding-block: 4px; }
+}

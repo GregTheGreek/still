@@ -61,6 +61,11 @@ export interface Editor extends EditorHandle {
    *  typing pauses; `onSelection` fires when it is. While Syntax Highlight
    *  is on, also the readability, which always waits for typing to pause. */
   stats(): Stats;
+  /** The same cached document counts, even with a selection. No readability. */
+  documentStats(): Stats;
+  /** The same updates as EditorOptions.onSelection, including file loads
+   *  and delayed counts. Returns an unsubscribe. */
+  onUpdate(cb: (reason: Update) => void): () => void;
   /** Turns writing modes on or off, or changes their settings. */
   setModes(modes: Partial<Modes>): void;
   modes(): Modes;
@@ -88,11 +93,15 @@ export interface Editor extends EditorHandle {
   insertImage(src: string, alt?: string): void;
   /** The document's top-level headings that have text, in order (View › Outline). */
   outline(): OutlineItem[];
+  /** Outline with body word counts up to the next heading. Read on idle. */
+  sections(): (OutlineItem & { words: number })[];
   /** Puts the caret at the start of the heading at `pos` and scrolls it to the top. */
   jumpTo(pos: number): void;
   focus(): void;
   destroy(): void;
 }
+
+type Update = "load" | "edit" | "selection" | "counts";
 
 export interface OutlineItem {
   level: number;
@@ -147,8 +156,14 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
   const added: Plugin[] = [];
   const changeListeners = new Set<(tr: Transaction) => void>();
   const idleListeners = new Set<{ ms: number; cb: () => void; timer: ReturnType<typeof setTimeout> | null }>();
-  // Markdown and blocks are computed once per document.
-  let cache: { doc: Node; markdown?: string; blocks?: Block[]; outline?: OutlineItem[] } | null = null;
+  const updateListeners = new Set<(reason: Update) => void>();
+  const updated = (reason: Update) => {
+    options.onSelection?.();
+    for (const cb of updateListeners) cb(reason);
+  };
+  // Markdown, blocks and headings are computed once per document.
+  const blockWords = new WeakMap<Node, number>();
+  let cache: { doc: Node; markdown?: string; blocks?: Block[]; outline?: OutlineItem[]; sections?: ReturnType<Editor["sections"]> } | null = null;
   const cached = () => (cache?.doc === view.state.doc ? cache : (cache = { doc: view.state.doc }));
 
   const stateFor = (doc: Node, caret: number) => {
@@ -179,14 +194,14 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
           }, idle.ms);
         }
       }
-      if (docChanged || selectionChanged) options.onSelection?.();
+      if (docChanged || selectionChanged) updated(docChanged ? "edit" : "selection");
     },
   });
 
   // Counts, cached per document and selection.
   let counted: { doc: Node; from: number; to: number; stats: Stats } | null = null;
   let docStats: { doc: Node; stats: Stats } | null = null;
-  let recount: ReturnType<typeof setTimeout> | null = null;
+  let recount: { doc: Node; timer: ReturnType<typeof setTimeout> } | null = null;
   // Readability, refreshed when typing pauses: the status line is hidden while typing.
   let ease: { doc: Node; from: number; to: number; value: number | undefined } | null = null;
   let reease: ReturnType<typeof setTimeout> | null = null;
@@ -206,7 +221,7 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     reease = setTimeout(() => {
       reease = null;
       measureEase();
-      options.onSelection?.();
+      updated("counts");
     }, 1000);
     return ease.value;
   };
@@ -232,6 +247,10 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       changeListeners.add(cb);
       return () => changeListeners.delete(cb);
     },
+    onUpdate(cb) {
+      updateListeners.add(cb);
+      return () => updateListeners.delete(cb);
+    },
     onIdle(ms, cb) {
       const idle = { ms, cb, timer: null as ReturnType<typeof setTimeout> | null };
       idleListeners.add(idle);
@@ -256,8 +275,13 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       const opened = openMarkdown(text);
       source = opened.source;
       loaded = true;
+      // Loading a file isn't typing: don't carry counts over from the old text.
+      if (recount) clearTimeout(recount.timer);
+      if (reease) clearTimeout(reease);
+      recount = reease = null;
+      counted = docStats = ease = null;
       view.updateState(stateFor(opened.doc, caret));
-      options.onSelection?.();
+      updated("load");
     },
     text: () => handle.markdown(),
     caret: () => view.state.selection.head,
@@ -268,22 +292,34 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     stats() {
       const { doc, selection } = view.state;
       const { from, to } = selection;
-      if (counted && counted.doc === doc && counted.from === from && counted.to === to) return withEase(counted.stats);
-      let stats: Stats;
-      if (from !== to) stats = countText(docText(doc, from, to), true);
-      else if (docStats?.doc === doc) stats = docStats.stats;
-      else if (docStats && docStats.stats.words > LARGE_DOCUMENT_WORDS) {
-        // A long document: keep the last count until typing pauses.
-        if (recount) clearTimeout(recount);
-        recount = setTimeout(() => {
-          recount = null;
-          docStats = { doc: view.state.doc, stats: countText(docText(view.state.doc)) };
-          options.onSelection?.();
-        }, 1000);
-        return withEase(docStats.stats);
-      } else stats = (docStats = { doc, stats: countText(docText(doc)) }).stats;
-      counted = { doc, from, to, stats };
-      return withEase(stats);
+      if (from === to) {
+        counted = null;
+        return withEase(handle.documentStats());
+      }
+      if (!counted || counted.doc !== doc || counted.from !== from || counted.to !== to) {
+        counted = { doc, from, to, stats: countText(docText(doc, from, to), true) };
+      }
+      return withEase(counted.stats);
+    },
+    documentStats() {
+      const { doc } = view.state;
+      if (docStats?.doc === doc) return docStats.stats;
+      if (docStats && docStats.stats.words > LARGE_DOCUMENT_WORDS) {
+        // Keep the last count until typing pauses. Reading it again (another
+        // widget, a selection change) mustn't postpone the recount.
+        if (recount?.doc !== doc) {
+          if (recount) clearTimeout(recount.timer);
+          const timer = setTimeout(() => {
+            recount = null;
+            docStats = { doc: view.state.doc, stats: countText(docText(view.state.doc)) };
+            updated("counts");
+          }, 1000);
+          recount = { doc, timer };
+        }
+        return docStats.stats;
+      }
+      docStats = { doc, stats: countText(docText(doc)) };
+      return docStats.stats;
     },
     setModes(next) {
       modes = { ...modes, ...next };
@@ -314,10 +350,33 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
       if (c.outline) return c.outline;
       const items: OutlineItem[] = [];
       c.doc.forEach((node, pos) => {
+        if (node.type.name !== "heading") return;
         const text = node.textContent.trim();
-        if (node.type.name === "heading" && text) items.push({ level: node.attrs.level as number, text, pos });
+        if (text) items.push({ level: node.attrs.level as number, text, pos });
       });
       return (c.outline = items);
+    },
+    sections() {
+      const c = cached();
+      if (c.sections) return c.sections;
+      const items = handle.outline().map((heading) => ({ ...heading, words: 0 }));
+      if (!items.length) return (c.sections = items);
+      // One pass, reusing counts for unchanged ProseMirror nodes across edits.
+      let section = -1;
+      c.doc.forEach((node, pos) => {
+        if (pos === items[section + 1]?.pos) {
+          section++;
+          return;
+        }
+        if (section < 0) return;
+        let words = blockWords.get(node);
+        if (words === undefined) {
+          words = countText(docText(node)).words;
+          blockWords.set(node, words);
+        }
+        items[section].words += words;
+      });
+      return (c.sections = items);
     },
     jumpTo(pos) {
       // Focus first: WebKit scrolls back to the old caret when the editor takes focus.
@@ -328,12 +387,13 @@ export function createEditor(parent: HTMLElement, options: EditorOptions = {}): 
     },
     focus: () => view.focus(),
     destroy() {
-      if (recount) clearTimeout(recount);
+      if (recount) clearTimeout(recount.timer);
       if (reease) clearTimeout(reease);
       timer.destroy();
       for (const idle of idleListeners) if (idle.timer) clearTimeout(idle.timer);
       idleListeners.clear();
       changeListeners.clear();
+      updateListeners.clear();
       view.destroy();
     },
   };

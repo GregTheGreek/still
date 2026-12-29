@@ -3,7 +3,7 @@
 // status line. Every tab stays mounted, so each keeps its own undo history;
 // only the tab in front is shown. Saving rules live in document.ts.
 
-import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { lazy, Suspense, useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import {
   adoptFeedback,
@@ -19,8 +19,10 @@ import { DocumentSession, type DocState } from "./document";
 import { FindBar, type FindAction, type FindRequest } from "./FindBar";
 import { FormatBar } from "./FormatBar";
 import { Outline } from "./Outline";
-import { PageAiSwitch, StatusLine, count, type Counts } from "./StatusLine";
-import { createEditor, readingEaseLabel, type Editor, type OutlineItem } from "../editor/editor-handle";
+import { PageAiSwitch, StatusLine } from "./StatusLine";
+import { order, tabLayout, typography } from "../workspace/layout";
+import { PANELS, type Workspace } from "../workspace/model";
+import { createEditor, type Editor, type OutlineItem, type Stats } from "../editor/editor-handle";
 import type { Modes } from "../editor/modes";
 import type { ReviewSession } from "../review";
 import { locateOwnNotes } from "../review/own-notes";
@@ -28,6 +30,12 @@ import { TextSelection } from "prosemirror-state";
 import { useReview } from "./useReview";
 import { keys } from "../platform/system";
 import type { ShownExercise } from "../practice/api";
+
+const Widgets = lazy(() => import("../workspace/WidgetView").then((m) => ({ default: m.Widgets })));
+
+function mayFocus() {
+  return !document.activeElement?.closest('[data-customize], [data-review-prompt], [data-workspace-panel="research"]');
+}
 
 /** Characters per line. The column adds its padding (px-6) and the editor's
  *  heading gutters (1.5rem each side) so the text itself gets the full measure. */
@@ -66,6 +74,10 @@ export interface TabProps {
   typing: boolean;
   /** Whether the outline shows beside the text (View › Outline). */
   outline: boolean;
+  workspace: Workspace;
+  preview: boolean;
+  available: number;
+  zoom: number;
   /** The AI feedback key before the first save: "untitled:<window label>:<tab id>". */
   untitledKey: string;
   onState(id: number, state: DocState): void;
@@ -94,7 +106,8 @@ export interface TabProps {
 export function DocumentTab(props: TabProps) {
   const { id, init, settings, active, untitledKey } = props;
   const [doc, setDoc] = useState<DocState>({ path: init.path, autoName: init.autoName, notice: null });
-  const [counts, setCounts] = useState<{ counts: Counts; selection: boolean; readability?: number }>({ counts: count(""), selection: false });
+  const [counts, setCounts] = useState<Stats>({ words: 0, minutes: 0, characters: 0, selection: false });
+  const [drawer, setDrawer] = useState<"outline" | "widgets" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [findRequest, setFindRequest] = useState<FindRequest | null>(null);
@@ -117,7 +130,9 @@ export function DocumentTab(props: TabProps) {
 
   const updateCounts = useCallback(() => {
     const stats = surface.current?.stats();
-    if (stats) setCounts({ counts: { words: stats.words, characters: stats.characters }, selection: stats.selection, readability: stats.readability });
+    // A deferred whole-document recount can finish while selection stats
+    // stay cached. Still refresh the document goal in that case.
+    if (stats) setCounts(stats.selection ? { ...stats } : stats);
     updateOutline();
   }, [updateOutline]);
 
@@ -153,7 +168,6 @@ export function DocumentTab(props: TabProps) {
         session.current?.edit(text);
         // Only keys count as typing: a format bar button or an AI edit doesn't hide the chrome.
         if (typed) latest.current.onTyping();
-        updateCounts();
       },
       onSelection: updateCounts,
     });
@@ -175,7 +189,7 @@ export function DocumentTab(props: TabProps) {
         updateCounts();
       })
       .catch((e) => !disposed && setError(errorMessage(e)))
-      .finally(() => !disposed && latest.current.active && surf.focus());
+      .finally(() => !disposed && latest.current.active && mayFocus() && surf.focus());
     return () => {
       disposed = true;
       void s.save();
@@ -201,10 +215,10 @@ export function DocumentTab(props: TabProps) {
 
   // The tab coming to the front takes the keyboard.
   useEffect(() => {
-    if (active && editor && !editor.view.isDestroyed) editor.focus();
+    if (active && editor && !editor.view.isDestroyed && mayFocus()) editor.focus();
   }, [active, editor]);
 
-  const { session: review, page } = useReview(
+  const { session: review, page, ui, researchOpen } = useReview(
     editor,
     settings,
     {
@@ -314,86 +328,124 @@ export function DocumentTab(props: TabProps) {
   );
 
   const notice = doc.notice;
-  const w = settings.writing;
+  const { workspace, typing, preview } = props;
+  const w = typography(workspace, settings.writing);
+  const { widgets, outline: outlinePanel, research } = workspace.panels;
+  const { researchDocked, widgetOpen, foldedOutline, foldedWidgets } = tabLayout(workspace, props.available, props.outline, researchOpen && active);
+  const showWidgets = widgetOpen && (!foldedWidgets || drawer === "widgets");
+  const showOutline = props.outline && (!foldedOutline || drawer === "outline");
+  const fadeWidgets = widgets.mode === "fade" && typing;
+  // Opening a tool puts a drawer away, but a docked tool must not prevent
+  // the writer reopening it to navigate a long page.
+  useEffect(() => {
+    if (typing || !active || researchOpen || props.practiceOpen) setDrawer(null);
+  }, [typing, active, researchOpen, props.practiceOpen]);
+  useEffect(() => {
+    if ((drawer === "outline" && !foldedOutline) || (drawer === "widgets" && !foldedWidgets)) setDrawer(null);
+  }, [foldedOutline, foldedWidgets, drawer]);
 
   return (
     <main
       role="tabpanel"
       aria-hidden={!active}
-      className={`relative min-w-0 flex-1 flex-col ${active ? "flex" : "hidden"}`}
+      data-research={researchDocked ? "dock" : "overlay"}
+      data-research-side={research.side}
+      className={`relative min-w-0 flex-1 ${active ? "flex" : "hidden"}`}
     >
-      <div data-tauri-drag-region className="h-11 shrink-0" />
-      <FindBar editor={editor} request={findRequest} typing={props.typing} options={settings.find} />
-      {notice?.kind === "conflict" && (
-        <Bar text="This document was changed by another app.">
-          <BarButton onClick={() => void session.current?.keepMine()}>Keep mine</BarButton>
-          <BarButton
-            onClick={() =>
-              void session.current?.useDisk().then((t) => {
-                surface.current?.setText(t, 0);
-                updateCounts();
-              })
-            }
-          >
-            Use the file on disk
-          </BarButton>
-        </Bar>
-      )}
-      {notice?.kind === "deleted" && (
-        <Bar text="This document was deleted or moved away. Your text is still here.">
-          <BarButton onClick={() => void session.current?.saveAgain()}>Save it again</BarButton>
-          <BarButton onClick={() => props.onGone(id)}>Close without saving</BarButton>
-        </Bar>
-      )}
-      {notice?.kind === "read-only" && <Bar text="This file isn't UTF-8 text, so Still opened it read-only." />}
-      {(notice?.kind === "error" || error) && (
-        <Bar text={notice?.kind === "error" ? `Couldn't save: ${notice.message}` : error!}>
-          {error && <BarButton onClick={() => setError(null)}>Dismiss</BarButton>}
-        </Bar>
-      )}
-      <div className="flex min-h-0 flex-1">
-        {props.outline && (
-          <Outline
-            items={outline.items}
-            current={outline.current}
+      <div className="relative flex min-w-0 flex-1 flex-col" data-workspace-page="" data-page-ai={page?.on != null}
+        onPointerDown={() => drawer && setDrawer(null)}>
+        <div data-tauri-drag-region className="h-11 shrink-0" />
+        {(foldedOutline || foldedWidgets) && (
+          <div className="flex shrink-0 justify-center gap-2 font-sans text-[12px] text-ink/70">
+            {(["outline", "widgets"] as const).map((id) => (id === "outline" ? foldedOutline : foldedWidgets) && (
+              <button type="button" key={id} aria-expanded={drawer === id} className="rounded bg-ink/5 px-3 py-1 hover:bg-ink/10"
+                onKeyDown={(e) => e.key === "Escape" && setDrawer(null)}
+                onPointerDown={(e) => e.stopPropagation()} onClick={() => setDrawer(drawer === id ? null : id)}>
+                {PANELS[id].title}
+              </button>
+            ))}
+          </div>
+        )}
+        <FindBar editor={editor} request={findRequest} typing={props.typing} options={settings.find} />
+        {notice?.kind === "conflict" && (
+          <Bar text="This document was changed by another app.">
+            <BarButton onClick={() => void session.current?.keepMine()}>Keep mine</BarButton>
+            <BarButton
+              onClick={() =>
+                void session.current?.useDisk().then((t) => {
+                  surface.current?.setText(t, 0);
+                  updateCounts();
+                })
+              }
+            >
+              Use the file on disk
+            </BarButton>
+          </Bar>
+        )}
+        {notice?.kind === "deleted" && (
+          <Bar text="This document was deleted or moved away. Your text is still here.">
+            <BarButton onClick={() => void session.current?.saveAgain()}>Save it again</BarButton>
+            <BarButton onClick={() => props.onGone(id)}>Close without saving</BarButton>
+          </Bar>
+        )}
+        {notice?.kind === "read-only" && <Bar text="This file isn't UTF-8 text, so Still opened it read-only." />}
+        {(notice?.kind === "error" || error) && (
+          <Bar text={notice?.kind === "error" ? `Couldn't save: ${notice.message}` : error!}>
+            {error && <BarButton onClick={() => setError(null)}>Dismiss</BarButton>}
+          </Bar>
+        )}
+        {props.exercise && (
+          // Above the scrolling text, so it stays in view while the writer
+          // types, in typewriter mode too, until they fold it away.
+          <ExerciseCard
+            exercise={props.exercise}
+            width={WIDTHS[w.width]}
             typing={props.typing}
-            onJump={(pos) => surface.current?.jumpTo(pos)}
+            onShow={(show) => props.onShowExercise?.(props.exercise!.number, show)}
+            onPractice={() => props.onPractice?.()}
+            onOpen={(path) => props.onOpenPath?.(path)}
           />
         )}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          {props.exercise && (
-            // Above the scrolling text, so it stays in view while the writer
-            // types, in typewriter mode too, until they fold it away.
-            <ExerciseCard
-              exercise={props.exercise}
-              width={WIDTHS[w.width]}
-              typing={props.typing}
-              onShow={(show) => props.onShowExercise?.(props.exercise!.number, show)}
-              onPractice={() => props.onPractice?.()}
-              onOpen={(path) => props.onOpenPath?.(path)}
-            />
-          )}
-          <div className="page-scroller min-h-0 flex-1 overflow-y-auto">
-            <div
-              ref={mount}
-              style={{ maxWidth: WIDTHS[w.width], fontSize: w.size }}
-              className={`mx-auto min-h-full px-6 pb-32 pt-12 leading-[1.6] ${FONTS[w.font]}`}
-            />
-          </div>
+        <div className="page-scroller min-h-0 flex-1 overflow-y-auto">
+          <div
+            ref={mount}
+            style={{ maxWidth: WIDTHS[w.width], fontSize: w.size + props.zoom, lineHeight: w.lineHeight }}
+            className={`mx-auto min-h-full px-6 pb-32 pt-12 ${FONTS[w.font]}`}
+          />
         </div>
+        <FormatBar editor={editor} typing={typing} active={active} preview={preview} {...workspace.toolbar}>
+          <StatusLine counts={counts} status={workspace.status} typing={typing}
+            documentWords={counts.selection && workspace.status.items.includes("word-goal") ? editor?.documentStats().words ?? 0 : counts.words} />
+        </FormatBar>
+        <PageAiSwitch ai={page} hidden={typing} />
       </div>
-      <FormatBar editor={editor} typing={props.typing}>
-        <StatusLine
-          counts={counts.counts}
-          selection={counts.selection}
-          hidden={props.typing}
-          note={null}
-          readability={counts.readability === undefined ? undefined : `Readability ${counts.readability}, ${readingEaseLabel(counts.readability)}`}
-        />
-      </FormatBar>
-      <PageAiSwitch ai={page} hidden={props.typing} />
+      {showOutline && (
+        <div data-workspace-panel="outline" data-side={outlinePanel.side} data-dock={!foldedOutline}
+          style={{ width: outlinePanel.width, order: order(outlinePanel.side, 1) }}
+          onKeyDown={(e) => e.key === "Escape" && setDrawer(null)}>
+          {foldedOutline && <CloseDrawer name="Outline" close={() => setDrawer(null)} />}
+          <Outline items={outline.items} current={outline.current} typing={typing && outlinePanel.mode !== "pinned"}
+            onJump={(pos) => { surface.current?.jumpTo(pos); setDrawer(null); }} />
+        </div>
+      )}
+      {workspace.widgets.length > 0 && (
+        <aside aria-label="Widgets" data-workspace-panel="widgets" data-side={widgets.side} data-dock={!foldedWidgets}
+          className="overflow-y-auto pb-16 pt-14 transition-opacity" hidden={!showWidgets} inert={fadeWidgets}
+          style={{ width: widgets.width, order: order(widgets.side, 2), opacity: fadeWidgets ? 0 : 1 }}
+          onKeyDown={(e) => e.key === "Escape" && setDrawer(null)}>
+          {foldedWidgets && <CloseDrawer name="Widgets" close={() => setDrawer(null)} />}
+          <Suspense fallback={null}>
+            <Widgets widgets={workspace.widgets} editor={editor} active={active && showWidgets && !fadeWidgets} />
+          </Suspense>
+        </aside>
+      )}
+      {active && ui}
     </main>
   );
+}
+
+function CloseDrawer({ name, close }: { name: string; close(): void }) {
+  return <button type="button" aria-label={`Close ${name}`} className="absolute right-3 top-9 z-10 rounded bg-paper px-2 font-sans text-[12px] text-ink/70" onClick={close}>Close</button>;
 }
 
 /** The exercise above the page (section 20). It is not part of the document

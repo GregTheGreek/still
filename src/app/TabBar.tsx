@@ -25,8 +25,9 @@ export function TabBar(props: {
       role="tablist"
       aria-label="Open documents"
       aria-hidden={!props.shown}
+      inert={!props.shown}
       style={{ height: TAB_BAR_HEIGHT }}
-      className={`fixed inset-x-0 top-0 z-40 flex items-center gap-1 border-b border-ink/10 bg-paper pl-[84px] pr-2 font-sans text-[12px] transition-transform duration-200 ease-out ${
+      className={`absolute inset-x-0 top-0 z-45 flex items-center gap-1 border-b border-ink/10 bg-paper pl-[84px] pr-2 font-sans text-[12px] transition-transform duration-200 ease-out ${
         props.shown ? "translate-y-0" : "-translate-y-full"
       }`}
     >

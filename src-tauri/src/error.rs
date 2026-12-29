@@ -7,6 +7,8 @@ use serde::{Serialize, Serializer};
 pub enum CommandError {
     /// The file changed on disk since the window last read or wrote it.
     Conflict,
+    /// Another window saved its workspaces before this one.
+    WorkspaceConflict,
     NotFound(String),
     /// A path outside the library folder.
     OutsideLibrary(String),
@@ -19,7 +21,7 @@ pub enum CommandError {
 impl CommandError {
     fn kind(&self) -> &'static str {
         match self {
-            Self::Conflict => "Conflict",
+            Self::Conflict | Self::WorkspaceConflict => "Conflict",
             Self::NotFound(_) => "NotFound",
             Self::OutsideLibrary(_) => "OutsideLibrary",
             Self::Exists(_) => "Exists",
@@ -33,6 +35,10 @@ impl std::fmt::Display for CommandError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Conflict => write!(f, "The file changed on disk."),
+            Self::WorkspaceConflict => write!(
+                f,
+                "Workspaces changed in another window. Reopen Customize Still and try again."
+            ),
             Self::NotFound(m)
             | Self::OutsideLibrary(m)
             | Self::Exists(m)

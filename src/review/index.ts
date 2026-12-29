@@ -2,8 +2,7 @@
  *  on: `const { startReview } = await import("../review")`. It attaches to
  *  the editor through `EditorHandle` alone (ARCHITECTURE.md, sections 3, 7-12). */
 
-import { createElement } from "react";
-import { createRoot } from "react-dom/client";
+import { createElement, type ReactNode } from "react";
 import type { EditorHandle } from "../editor/editor-handle";
 import {
   errorMessage,
@@ -23,7 +22,6 @@ import { createProposals, type PendingProposal } from "./proposals-plugin";
 import { Store } from "./store";
 import { ReviewUI } from "./ReviewUI";
 import "./review.css";
-import { isMac } from "../platform/system";
 
 export interface ReviewOptions {
   editor: EditorHandle;
@@ -37,18 +35,24 @@ export interface ReviewOptions {
   research: boolean;
   /** Where "Save as document" puts a dossier: the library folder in view. */
   libraryFolder?: () => string;
-  /** The research panel or the activity log opened, in the window's right-hand
-   *  spot; the window closes Practice, which uses the same spot. */
+  /** The window closes Practice when research or the activity log opens. */
   onPanelOpen?: () => void;
+  /** The tab may close or turn AI off while the backend starts. */
+  signal?: AbortSignal;
   backend?: AiBackend;
 }
 
 export interface ReviewSession {
+  /** Render only in the active tab. The model outlives the mounted controls. */
+  readonly ui: ReactNode;
   /** Menu and shortcut actions (see `MENU_ACTIONS`). */
   action(id: MenuAction): void;
   setOptions(options: Partial<Pick<ReviewOptions, "ambient" | "research">>): void;
-  /** Research runs for the library's Research section. */
   research: {
+    /** The tab's layout subscribes to the panel's visibility, not its content. */
+    isOpen(): boolean;
+    subscribe(listener: () => void): () => void;
+    /** Runs for the library's Research section. */
     list(): Promise<Dossier[]>;
     /** Opens a run in the research panel. */
     open(id: string): void;
@@ -59,8 +63,7 @@ export interface ReviewSession {
   closePanels(): void;
   /** The Practice panel opened or closed: the margin steps aside while it shows. */
   setPracticeOpen(open: boolean): void;
-  /** Stops the trigger, cancels the document's work and removes the UI. The
-   *  editor keeps the plugins' (empty) state until it is recreated. */
+  /** Stop the trigger and cancel the document's work. The caller unmounts `ui`. */
   stop(): void;
 }
 
@@ -103,18 +106,17 @@ export interface ReviewState {
   /** Newest first, at most LOG_SIZE: kept even while developer mode is off. */
   activity: ActivityEntry[];
   devMode: boolean;
-  activityOpen: boolean;
+  /** Only one panel can occupy the workspace at a time. */
+  panel: "research" | "activity" | "practice" | null;
   /** A passing message: a provider error or a proposal that failed. */
   notice: string | null;
   marginHidden: boolean;
-  /** The Practice panel covers the right-hand side of the window. */
-  practiceOpen: boolean;
   suggestion: (Suggestion & ReturnType<typeof describeSuggestion>) | null;
-  /** The ⌘J prompt, open under the selection. */
-  prompt: { top: number; left: number; selection: string } | null;
+  /** The ⌘J draft. Empty string is a new prompt, null is closed. */
+  prompt: string | null;
   /** A proposal on its way. */
   waiting: number | null;
-  research: { open: boolean; asking: string | null; dossier: Dossier | null; past: Dossier[] | null };
+  research: { asking: string | null; dossier: Dossier | null; past: Dossier[] | null };
 }
 
 export type ReviewStore = Store<ReviewState>;
@@ -126,12 +128,14 @@ export interface ReviewActions {
   copy(id: string): void;
   hover(id: string | null): void;
   answer(remember: boolean): void;
+  setInstruction(text: string): void;
   propose(instruction: string): void;
   closePrompt(): void;
   accept(id: string): void;
   reject(id: string): void;
   decideSentence(id: string, index: number, take: boolean | null): void;
   research: {
+    setDraft(question: string): void;
     start(question: string): void;
     /** Shows the question form. */
     ask(): void;
@@ -153,6 +157,9 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
   const { commands } = backend;
   const { editor } = opts;
   const { view } = editor;
+  let stopped = false;
+  const disposed = () => stopped || opts.signal?.aborted || view.isDestroyed;
+  if (disposed()) throw new DOMException("Review stopped", "AbortError");
   let options = { ambient: opts.ambient, research: opts.research };
 
   const store = new Store<ReviewState>({
@@ -163,18 +170,18 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
     status: { running: 0, queued: 0, paused: null, runsThisHour: 0, maxRunsPerHour: 0, tokensToday: 0, dailyTokenBudget: 0 },
     activity: [],
     devMode: localStorage.getItem(DEV_MODE_KEY) === "on",
-    activityOpen: false,
+    panel: null,
     notice: null,
     marginHidden: false,
-    practiceOpen: false,
     suggestion: null,
     prompt: null,
     waiting: null,
-    research: { open: false, asking: null, dossier: null, past: null },
+    research: { asking: null, dossier: null, past: null },
   });
 
   let noticeTimer: ReturnType<typeof setTimeout> | undefined;
   const notice = (message: string) => {
+    if (disposed()) return;
     clearTimeout(noticeTimer);
     store.set({ notice: message });
     noticeTimer = setTimeout(() => store.set({ notice: null }), 6000);
@@ -190,14 +197,12 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
     return `“${words.slice(0, 5).join(" ")}${words.length > 5 ? "…" : ""}”`;
   };
   const onStorage = (e: StorageEvent) => {
-    if (e.key === DEV_MODE_KEY) store.set({ devMode: e.newValue === "on", activityOpen: false });
+    if (e.key !== DEV_MODE_KEY) return;
+    const { panel } = store.get();
+    store.set({ devMode: e.newValue === "on", panel: panel === "activity" ? null : panel });
   };
-  window.addEventListener("storage", onStorage);
-
-  editor.addPlugin(notesPlugin((notes, hot) => store.set({ notes, hot })));
 
   const proposals = createProposals(editor, (list) => store.set({ proposals: list }));
-  editor.addPlugin(proposals.plugin);
 
   const blockIndexAt = (pos: number) => editor.blocks().findIndex((b) => b.from <= pos && pos < b.to);
   const contextAt = (index: number): ReviewContext => reviewContext(view.state.doc, editor.blocks(), index, opts.title());
@@ -221,10 +226,13 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
 
   // Saved cards, placed again by their quote and its surroundings.
   async function reopen() {
-    const items = (await commands.feedback(opts.doc())).filter((f) => f.status !== "dismissed");
+    const saved = await commands.feedback(opts.doc());
+    if (disposed()) return;
+    // Feedback events received during this read take precedence over the saved copy.
+    const items = saved.filter((f) => f.status !== "dismissed" && !store.get().feedback[f.id]);
     const found = locateOwnNotes(view.state.doc, items);
     const placed = items.flatMap((f, i) => (found[i] ? [{ id: f.id, ...found[i]!, quote: f.quote, changed: false }] : []));
-    store.set({ feedback: Object.fromEntries(items.map((f) => [f.id, f])) });
+    store.set({ feedback: { ...store.get().feedback, ...Object.fromEntries(items.map((f) => [f.id, f])) } });
     view.dispatch(notesMeta(view.state.tr, { type: "add", notes: placed }));
   }
 
@@ -233,7 +241,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
   // arrives before researchStart returns its id.
   const dossiers = new Map<string, Dossier>();
   const unlisten = await backend.onEvent((event) => {
-    if ("doc" in event && event.doc !== opts.doc()) return;
+    if (disposed() || ("doc" in event && event.doc !== opts.doc())) return;
     switch (event.type) {
       case "feedback":
         place(event.blockId, event.items);
@@ -277,6 +285,15 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
       }
     }
   });
+
+  // Don't install plugins or a trigger for a tab that closed during startup.
+  if (disposed()) {
+    unlisten();
+    throw new DOMException("Review stopped", "AbortError");
+  }
+  editor.addPlugin(notesPlugin((notes, hot) => store.set({ notes, hot })));
+  editor.addPlugin(proposals.plugin);
+  window.addEventListener("storage", onStorage);
 
   const submitBlock = (block: { id: string; from: number; to: number; markdown: string }, trigger: "sentence" | "paragraph" | "on_demand", context: ReviewContext) => {
     view.dispatch(notesMeta(view.state.tr, { type: "pending", review: { blockId: block.id, from: block.from, to: block.to } }));
@@ -327,6 +344,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
         context: contextAt(sel.index),
       })
       .catch((e) => {
+        if (store.get().waiting !== requestId) return;
         store.set({ waiting: null });
         fail("The edit request failed")(e);
       });
@@ -337,7 +355,32 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
     if (entries.length) commands.record(opts.doc(), entries).then(checkLearning, fail("Couldn't record the decision"));
   }
 
-  const research = (patch: Partial<ReviewState["research"]>) => store.set({ research: { ...store.get().research, ...patch } });
+  function showPanel(panel: ReviewState["panel"], research = store.get().research) {
+    if (panel !== store.get().panel && (panel === "research" || panel === "activity")) opts.onPanelOpen?.();
+    store.set({ panel, research });
+  }
+
+  const ask = (asking: string) => showPanel("research", { asking, dossier: null, past: null });
+
+  // Claim the panel before starting I/O. A late list or dossier shouldn't
+  // reopen it over Practice, replace a newer question, or take focus back.
+  async function loadResearch(load: () => Promise<Dossier | Dossier[]>, failure: string) {
+    const previous = store.get().research;
+    const pending = { asking: null, dossier: null, past: null };
+    showPanel("research", pending);
+    const current = () => !disposed() && store.get().panel === "research" && store.get().research === pending;
+    try {
+      const result = await load();
+      if (!current()) return;
+      const research = Array.isArray(result) ? { ...pending, past: result } : { ...pending, dossier: dossiers.get(result.id) ?? result };
+      store.set({ research });
+    } catch (e) {
+      if (!current()) return;
+      if (previous.asking !== null || previous.dossier || previous.past) store.set({ research: previous });
+      else showPanel(null);
+      fail(failure)(e);
+    }
+  }
 
   const actions: ReviewActions = {
     decide(id, decision) {
@@ -384,6 +427,7 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
           .memoryAdd({ kind: "requirement", scope: "personal", text: s.rule, source: "decision" })
           .then(() => notice("Remembered. You can see and edit it in Settings › AI › Memory."), fail("Couldn't save the memory"));
     },
+    setInstruction: (prompt) => store.set({ prompt }),
     propose: (instruction) => requestProposal(instruction, null),
     closePrompt: () => {
       store.set({ prompt: null });
@@ -399,27 +443,25 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
     },
     decideSentence: (id, index, take) => proposals.decide(id, index, take),
     research: {
+      setDraft: (asking) => store.set({ research: { ...store.get().research, asking } }),
       start(question) {
         const index = Math.max(0, blockIndexAt(view.state.selection.from));
         const { selection } = selectionBlocks();
-        research({ asking: null, dossier: null, past: null });
-        commands
-          .researchStart(opts.doc(), question, { ...contextAt(index), selection })
-          .then(async (id) => {
-            const saved = await commands.researchGet(id);
-            research({ dossier: dossiers.get(id) ?? saved });
-          }, fail("Research couldn't start"));
+        void loadResearch(async () => {
+          const id = await commands.researchStart(opts.doc(), question, { ...contextAt(index), selection });
+          return dossiers.get(id) ?? commands.researchGet(id);
+        }, "Research couldn't start");
       },
-      ask: () => research({ asking: "", dossier: null, past: null }),
+      ask: () => ask(""),
       cancel() {
         const d = store.get().research.dossier;
         if (d) commands.researchCancel(d.id).catch(fail("Couldn't cancel"));
       },
-      async open(id) {
-        research({ dossier: await commands.researchGet(id), past: null, asking: null });
+      open(id) {
+        void loadResearch(() => commands.researchGet(id), "Couldn't open the dossier");
       },
       close: () => {
-        research({ open: false });
+        showPanel(null, { ...store.get().research, asking: null });
         view.focus();
       },
       back() {
@@ -450,15 +492,15 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
             .researchSave(d.id, opts.libraryFolder?.() ?? "")
             .then((path) => notice(`Saved as ${path.split("/").pop()}`), fail("Couldn't save the dossier"));
       },
-      async past() {
-        research({ open: true, past: await commands.researchList() });
+      past() {
+        void loadResearch(() => commands.researchList(), "Couldn't load past research");
       },
     },
     openUrl(url) {
       // Sources open in the default browser through Rust; in a plain browser, a new tab.
       window.open(url, "_blank", "noopener");
     },
-    toggleActivity: () => store.set({ activityOpen: !store.get().activityOpen }),
+    toggleActivity: () => showPanel(store.get().panel === "activity" ? null : "activity"),
   };
 
   function action(id: MenuAction) {
@@ -469,23 +511,16 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
         if (block) submitBlock(block, "on_demand", contextAt(index)).catch(fail("The review failed"));
         break;
       }
-      case "ai-propose": {
-        const { from, to } = view.state.selection;
-        if (from === to) {
-          notice("Select the text you want edited first.");
-          break;
-        }
-        const end = view.coordsAtPos(to);
-        const start = view.coordsAtPos(from);
-        store.set({ prompt: { top: end.bottom + 8, left: Math.min(start.left, window.innerWidth - 380), selection: view.state.doc.textBetween(from, to, " ") } });
+      case "ai-propose":
+        if (view.state.selection.empty) notice("Select the text you want edited first.");
+        else store.set({ prompt: store.get().prompt ?? "" });
         break;
-      }
       case "ai-research":
         if (!options.research) {
           notice("Turn on research in Settings › AI first.");
           break;
         }
-        research({ open: true, asking: selectionBlocks().selection ?? "", dossier: null, past: null });
+        ask(store.get().research.asking ?? selectionBlocks().selection ?? "");
         break;
       case "ai-toggle-margin":
         store.set({ marginHidden: !store.get().marginHidden });
@@ -499,91 +534,59 @@ export async function startReview(opts: ReviewOptions): Promise<ReviewSession> {
         localStorage.setItem(DEV_MODE_KEY, newValue);
         // Other windows hear "storage" by themselves; other tabs in this one don't.
         window.dispatchEvent(new StorageEvent("storage", { key: DEV_MODE_KEY, newValue }));
-        store.set({ activityOpen: devMode });
+        if (devMode) showPanel("activity");
         break;
       }
     }
   }
 
-  const onKey = (e: KeyboardEvent) => {
-    const mod = isMac ? e.metaKey : e.ctrlKey;
-    if (!mod) return;
-    // ⌥ changes e.key on a Mac (⌥⇧A is "Å"), so this one goes by the key's position.
-    if (e.altKey) {
-      if (!e.shiftKey || e.code !== "KeyA") return;
-      e.preventDefault();
-      return action("ai-review-activity");
-    }
-    const key = e.key.toLowerCase();
-    const id: MenuAction | null =
-      e.shiftKey && key === "r" ? "ai-review" : !e.shiftKey && key === "j" ? "ai-propose" : e.shiftKey && key === "e" ? "ai-research" : e.shiftKey && key === "m" ? "ai-toggle-margin" : null;
-    if (!id) return;
-    e.preventDefault();
-    action(id);
-  };
-  window.addEventListener("keydown", onKey, true);
+  // Keep layout updates separate from dossier phase changes in the library.
+  const isOpen = () => store.get().panel === "research";
+  const phase = () => `${store.get().research.dossier?.id}:${store.get().research.dossier?.phase}`;
+  function watch(key: () => boolean | string, cb: () => void) {
+    let last = key();
+    return store.subscribe(() => {
+      const next = key();
+      if (next === last) return;
+      last = next;
+      cb();
+    });
+  }
 
-  // The margin lives beside the editor's column, inside the element the
-  // editor is mounted in, so it scrolls with the text.
-  const column = view.dom.parentElement!;
-  if (getComputedStyle(column).position === "static") column.style.position = "relative";
-  const host = document.createElement("div");
-  host.className = "review-host";
-  column.append(host);
-  const root = createRoot(host);
-  root.render(createElement(ReviewUI, { store, actions, view, column }));
-
-  await reopen().catch(fail("Couldn't load saved feedback"));
+  void reopen().catch(fail("Couldn't load saved feedback"));
   void checkLearning().catch(() => {});
 
-  // Only one panel uses the right-hand side of the window at a time.
-  const panelOpen = () => store.get().research.open || store.get().activityOpen;
-  let wasOpen = panelOpen();
-  const unwatchPanels = store.subscribe(() => {
-    const now = panelOpen();
-    if (now && !wasOpen) opts.onPanelOpen?.();
-    wasOpen = now;
-  });
-
   return {
+    ui: createElement(ReviewUI, { store, actions, action, view }),
     action,
     setOptions(next) {
       const ambientChanged = next.ambient !== undefined && next.ambient !== options.ambient;
       options = { ...options, ...next };
       if (ambientChanged) setTrigger();
-      if (!options.research) research({ open: false });
+      if (!options.research && store.get().panel === "research") showPanel(null);
     },
     research: {
+      isOpen,
+      subscribe: (cb) => watch(isOpen, cb),
       list: () => commands.researchList(),
-      open(id) {
-        research({ open: true });
-        void actions.research.open(id);
-      },
-      onChange(cb) {
-        const key = () => `${store.get().research.dossier?.id}:${store.get().research.dossier?.phase}`;
-        let last = key();
-        return store.subscribe(() => {
-          if (key() === last) return;
-          last = key();
-          cb();
-        });
-      },
+      open: actions.research.open,
+      onChange: (cb) => watch(phase, cb),
     },
-    setPracticeOpen: (open) => store.set({ practiceOpen: open }),
+    setPracticeOpen(open) {
+      if (open) showPanel("practice");
+      else if (store.get().panel === "practice") showPanel(null);
+    },
     closePanels() {
-      if (panelOpen()) store.set({ research: { ...store.get().research, open: false }, activityOpen: false });
+      if (store.get().panel !== "practice") showPanel(null);
     },
     stop() {
-      unwatchPanels();
+      if (stopped) return;
+      stopped = true;
       trigger?.stop();
       unlisten();
-      window.removeEventListener("keydown", onKey, true);
       window.removeEventListener("storage", onStorage);
       clearTimeout(noticeTimer);
       commands.cancel(opts.doc()).catch(() => {});
-      root.unmount();
-      host.remove();
-      column.style.transform = "";
       // Closing a tab destroys its editor before the review stops, and a
       // destroyed editor throws on dispatch; there are no notes left to clear.
       if (!view.isDestroyed) view.dispatch(notesMeta(view.state.tr, { type: "remove", ids: notesOf(view.state).notes.map((n) => n.id) }));

@@ -302,6 +302,19 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
             Some("CmdOrCtrl+-"),
         )?)
         .item(&sep()?)
+        .item(&item(
+            app,
+            "customize-still",
+            "Customize Still…",
+            Some("CmdOrCtrl+Alt+,"),
+        )?)
+        .item(&item(
+            app,
+            "reset-workspace",
+            "Restore Default Workspace",
+            None,
+        )?)
+        .item(&sep()?)
         .item(&PredefinedMenuItem::fullscreen(app, None)?)
         .build()?;
 

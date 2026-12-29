@@ -18,7 +18,7 @@ export interface FindRequest {
 }
 
 const FIELD =
-  "w-44 rounded-md bg-ink/5 px-2 py-1 text-ink outline-none placeholder:text-ink-faint focus:ring-1 focus:ring-ink/20";
+  "w-44 min-w-0 rounded-md bg-ink/5 px-2 py-1 text-ink outline-none placeholder:text-ink-faint focus:ring-1 focus:ring-ink/20";
 const ICON = "flex h-6 w-6 items-center justify-center rounded-md text-ink/60 hover:bg-ink/[0.07] hover:text-ink disabled:opacity-35";
 const TEXT_BUTTON = "rounded-md px-2 py-0.5 text-ink/80 hover:bg-ink/[0.07] hover:text-ink disabled:opacity-35";
 
@@ -95,7 +95,9 @@ export function FindBar(props: {
       // Nothing to look for yet: ⌘G opens the bar, or reopens it with the last query.
       setOpen(true);
       if (query) editor.find(query, options);
-      requestAnimationFrame(() => findField.current?.select());
+      requestAnimationFrame(() => {
+        if (!document.activeElement?.closest("[data-customize]")) findField.current?.select();
+      });
       return;
     }
     // A short selection on one line becomes the query, as ⌘E does elsewhere on the Mac.
@@ -106,6 +108,7 @@ export function FindBar(props: {
     setOpen(true);
     if (request.action === "find-replace") setReplacing(true);
     requestAnimationFrame(() => {
+      if (document.activeElement?.closest("[data-customize]")) return;
       const field = request.action === "find-replace" && (selected || query) ? replaceField : findField;
       field.current?.focus();
       field.current?.select();
@@ -147,7 +150,7 @@ export function FindBar(props: {
       role="search"
       aria-label="Find in document"
       onKeyDown={keys}
-      className={`absolute right-4 top-11 z-20 flex flex-col gap-1.5 rounded-lg border border-ink/10 bg-paper p-1.5 font-sans text-[12px] shadow-md transition-opacity duration-300 ${
+      className={`absolute right-2 top-11 z-20 flex max-w-[calc(100%-1rem)] flex-col gap-1.5 rounded-lg border border-ink/10 bg-paper p-1.5 font-sans text-[12px] shadow-md transition-opacity duration-300 ${
         props.typing ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
     >

@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "name": "Editing",
+  "panels": {
+    "library": { "mode": "hover", "side": "left", "width": 272 },
+    "outline": { "mode": "hidden", "side": "left", "width": 200 },
+    "widgets": { "mode": "pinned", "side": "right", "width": 244 },
+    "practice": { "mode": "dock", "side": "left", "width": 328 },
+    "research": { "mode": "dock", "side": "left", "width": 364 }
+  },
+  "tabs": "pinned",
+  "toolbar": { "mode": "pinned", "items": ["heading", "bold", "italic", "strike", "link", "quote", "footnote", "table"] },
+  "status": { "mode": "pinned", "items": ["words", "readability"], "goal": 1000 },
+  "appearance": {
+    "theme": "inherit", "font": "sans", "fontSize": null, "width": "medium", "lineHeight": 1.65,
+    "paper": null, "ink": null, "accent": "#358b84"
+  },
+  "widgets": [
+    { "title": "At a glance", "blocks": [{ "kind": "stat", "metric": "characters" }, { "kind": "stat", "metric": "minutes" }] },
+    { "title": "Section lengths", "blocks": [{ "kind": "sections", "chart": true }] }
+  ]
+}

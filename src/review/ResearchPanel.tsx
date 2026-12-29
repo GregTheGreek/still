@@ -1,12 +1,11 @@
-/** The research panel (ARCHITECTURE.md, section 10): slides in from the
- *  right in place of the margin, shows a run's questions as they progress
- *  and its notes as they arrive, and lists past dossiers. */
+/** The research panel (ARCHITECTURE.md, section 10): the workspace places
+ *  it beside the document. It shows questions as a run progresses, notes
+ *  as they arrive, and past dossiers. */
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import type { Dossier, ResearchNote } from "../platform/commands";
 import type { ReviewActions, ReviewState } from "./index";
 import { keys } from "../platform/system";
-import { restingRect } from "./Margin";
 
 const STATE_LABEL = { queued: "Waiting", running: "Searching…", done: "Done", failed: "Failed" } as const;
 const PHASE_LABEL = {
@@ -34,10 +33,7 @@ function citation(note: ResearchNote, d: Dossier): string {
   return `${note.claim}${quote} ${note.sources.map((n) => `[${n}]`).join("")}\n\n${refs.join("\n")}`;
 }
 
-function Ask({ initial, actions }: { initial: string; actions: ReviewActions }) {
-  const [q, setQ] = useState(initial);
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => ref.current?.focus(), []);
+function Ask({ q, actions }: { q: string; actions: ReviewActions }) {
   return (
     <form
       className="space-y-2 p-4"
@@ -51,12 +47,14 @@ function Ask({ initial, actions }: { initial: string; actions: ReviewActions }) 
       </label>
       <textarea
         id="research-q"
-        ref={ref}
         rows={4}
         value={q}
-        onChange={(e) => setQ(e.target.value)}
+        onChange={(e) => actions.research.setDraft(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.form?.requestSubmit();
+          if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }
         }}
         className="w-full resize-none rounded-md border border-[var(--review-line)] bg-transparent p-2 text-ink outline-none focus:border-ink-faint"
         placeholder="A question, or the passage to check"
@@ -170,63 +168,29 @@ function DossierView({ d, actions }: { d: Dossier; actions: ReviewActions }) {
   );
 }
 
-const PANEL_WIDTH = 380;
-
-export function ResearchPanel({
-  research,
-  actions,
-  column,
-  proposalOpen,
-}: {
-  research: ReviewState["research"];
-  actions: ReviewActions;
-  column: HTMLElement;
-  /** A proposal's own Escape (reject) wins while it shows. */
-  proposalOpen: boolean;
-}) {
+export function ResearchPanel({ research, actions }: { research: ReviewState["research"]; actions: ReviewActions }) {
   const { asking, dossier, past } = research;
   const panel = useRef<HTMLElement>(null);
   const inRun = !!dossier && !past;
-  // The text moves left to stay clear of the panel, as it does for the margin.
+  const mode = past ? "past" : inRun ? "run" : asking !== null ? "ask" : "loading";
+  // Take focus when opening, not when a reply arrives after the writer has
+  // already gone back to the page (or opened Customize).
+  const loading = useRef(false);
   useLayoutEffect(() => {
-    const fit = () => {
-      const { left, right } = restingRect(column);
-      const over = right + 24 - (window.innerWidth - PANEL_WIDTH);
-      const room = left - 24;
-      column.style.transition = "transform 220ms ease";
-      column.style.transform = over > 0 ? `translateX(${-Math.min(over, Math.max(0, room))}px)` : "";
-    };
-    fit();
-    window.addEventListener("resize", fit);
-    return () => {
-      window.removeEventListener("resize", fit);
-      column.style.transform = "";
-    };
-  }, [column]);
-  // The panel takes focus when its view changes, so Escape reaches it; the
-  // question field keeps the focus it took.
-  useEffect(() => {
-    if (!panel.current?.contains(document.activeElement)) panel.current?.focus();
-  }, [inRun, past]);
-  // Escape in the panel and ⌘[ anywhere step back: from a run to the list
-  // of runs, from the list or the question to the text.
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const esc = e.key === "Escape" && !proposalOpen && panel.current?.contains(e.target as Node);
-      const back = e.key === "[" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
-      if (!esc && !back) return;
-      e.preventDefault();
-      actions.research.back();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [actions, proposalOpen]);
+    const el = panel.current!;
+    const active = document.activeElement;
+    const reply = loading.current;
+    loading.current = mode === "loading";
+    if (active?.closest("[data-customize]") || (reply && active && active !== document.body && !el.contains(active))) return;
+    (el.querySelector("textarea") ?? el).focus({ preventScroll: true });
+  }, [mode]);
   return (
     <aside
       ref={panel}
+      data-workspace-panel="research"
       tabIndex={-1}
       aria-label="Research"
-      className="review-panel-enter fixed top-0 right-0 bottom-0 z-30 flex w-[380px] max-w-full flex-col border-l border-[var(--review-line)] bg-paper font-sans text-[13px] leading-[1.45] text-ink outline-none"
+      className="review-panel-enter z-30 flex shrink-0 min-h-0 flex-col bg-paper font-sans text-[13px] leading-[1.45] text-ink outline-none"
     >
       <div className="flex items-center justify-between px-4 pt-10 pb-2">
         {inRun ? (
@@ -270,7 +234,7 @@ export function ResearchPanel({
       ) : dossier ? (
         <DossierView d={dossier} actions={actions} />
       ) : asking !== null ? (
-        <Ask initial={asking} actions={actions} />
+        <Ask q={asking} actions={actions} />
       ) : (
         <p className="animate-pulse px-4 text-ink-faint">Starting…</p>
       )}

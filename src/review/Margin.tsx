@@ -1,9 +1,9 @@
 /** The margin beside the text (ARCHITECTURE.md, section 9): cards level with
  *  their words, stacked clear of each other, the column moved left to make
- *  room while there are cards, and dots at the text's edge when the window
+ *  room while there are cards, and dots at the text's edge when the page
  *  is too narrow for them. */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { EditorView } from "prosemirror-view";
 import type { Feedback } from "../platform/commands";
 import type { ReviewActions } from "./index";
@@ -11,7 +11,7 @@ import { MARGIN_WIDTH, openCard, stackCards, toPlace, type Placed } from "./marg
 import type { PlacedNote } from "./notes-plugin";
 import { NoteCard } from "./NoteCard";
 
-/** Between the text and the cards, and between the cards and the window's edge. */
+/** Between the text and the cards, and between the cards and the page's edge. */
 const GUTTER = 40;
 const EDGE = 24;
 
@@ -29,15 +29,17 @@ type Mode = "margin" | "dots";
 
 /** Where the column stands without its sideways shift. The rect alone shows
  *  where the shift's slide has reached, so take away the shift drawn now. */
-export function restingRect(column: HTMLElement): { left: number; right: number } {
+function restingRect(column: HTMLElement): { left: number; right: number } {
   const rect = column.getBoundingClientRect();
   const shown = getComputedStyle(column).transform;
   const x = shown && shown !== "none" ? new DOMMatrixReadOnly(shown).m41 : 0;
   return { left: rect.left - x, right: rect.right - x };
 }
 
-export function Margin({ notes, feedback, hot, hidden, view, column, actions }: Props) {
-  const visible = hidden ? [] : notes.filter((n) => feedback[n.id]);
+export const Margin = memo(function Margin({ notes, feedback, hot, hidden, view, column, actions }: Props) {
+  const visible = useMemo(() => (hidden ? [] : notes.filter((n) => feedback[n.id])), [hidden, notes, feedback]);
+  const showing = visible.length > 0;
+  const scroller = column.closest(".page-scroller") ?? column.parentElement ?? column;
   const [mode, setMode] = useState<Mode>("margin");
   const [layout, setLayout] = useState<Placed[]>([]);
   const [opened, setOpened] = useState<string | null>(null);
@@ -45,26 +47,29 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
   /** Each card's whole height, measured while it is drawn whole: a chip is
    *  shorter, and measuring it would un-chip it on the next layout. */
   const heights = useRef(new Map<string, number>());
-  const shift = useRef(0);
 
-  // Room for a margin: the column moves left as far as it can; with too
-  // little room even then, dots.
-  const fit = useCallback(() => {
-    if (visible.length === 0) {
-      // Only undo its own shift: the research panel sets one too.
-      if (shift.current) column.style.transform = "";
-      shift.current = 0;
-      return;
-    }
-    const { left, right } = restingRect(column);
-    const need = GUTTER + MARGIN_WIDTH + EDGE - (window.innerWidth - right);
-    const next = Math.max(0, need);
-    const room = left - next >= EDGE;
-    shift.current = room ? next : 0;
+  // The column belongs to the editor; restore it when the margin hides or
+  // the tab leaves the front, not just when the whole session ends.
+  useLayoutEffect(() => {
+    if (!showing) return;
+    const { position, transition, transform } = column.style;
+    if (getComputedStyle(column).position === "static") column.style.position = "relative";
     column.style.transition = "transform 220ms ease";
-    column.style.transform = shift.current ? `translateX(${-shift.current}px)` : "";
+    return () => {
+      Object.assign(column.style, { position, transition, transform });
+    };
+  }, [column, showing]);
+
+  // Only the page's own gutters are available. A docked panel or outline
+  // can take room on either side without changing the window's width.
+  const fit = useCallback(() => {
+    const page = scroller.getBoundingClientRect();
+    const { left, right } = restingRect(column);
+    const shift = Math.max(0, right + GUTTER + MARGIN_WIDTH + EDGE - page.right);
+    const room = left - shift >= page.left + EDGE;
+    column.style.transform = room && shift ? `translateX(${-shift}px)` : "";
     setMode(room ? "margin" : "dots");
-  }, [column, visible.length]);
+  }, [column, scroller]);
 
   // Each card's passage, measured where the text is now.
   const measure = useCallback(() => {
@@ -98,39 +103,47 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
   }, [column, view, visible, mode, opened]);
 
   useLayoutEffect(() => {
+    if (!showing) return;
     fit();
     measure();
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!showing) return;
     const again = () => {
       fit();
       measure();
     };
     const ro = new ResizeObserver(again);
+    ro.observe(view.dom);
     ro.observe(column);
+    ro.observe(scroller);
     window.addEventListener("resize", again);
     return () => {
       ro.disconnect();
       window.removeEventListener("resize", again);
     };
-  }, [fit, measure, column]);
+  }, [fit, measure, view, column, scroller, showing]);
 
-  useEffect(() => {
-    if (!opened) return;
+  useLayoutEffect(() => {
+    if (!opened || !showing) return;
     const close = (e: MouseEvent) => {
       if (!(e.target as Element).closest?.(".review-opened, .review-dot, .review-chip")) setOpened(null);
     };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpened(null);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      const target = e.target instanceof Element ? e.target : document.activeElement;
+      if (!target?.closest("[data-customize]")) setOpened(null);
+    };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", esc);
     return () => {
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", esc);
     };
-  }, [opened]);
+  }, [opened, showing]);
 
-  if (visible.length === 0) return null;
+  if (!showing) return null;
   const at = new Map(layout.map((p) => [p.key, p]));
 
   const card = (n: PlacedNote, p: Placed | undefined, cut: number | null, chip: boolean) => (
@@ -157,14 +170,14 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
             type="button"
             aria-label={`Open note: ${feedback[n.id].comment}`}
             className="review-dot absolute h-2.5 w-2.5 rounded-full bg-[var(--review-accent)] opacity-70 hover:opacity-100"
-            style={{ left: 10, top: (at.get(n.id)?.top ?? 0) + 7 }}
+            style={{ right: 10, top: (at.get(n.id)?.top ?? 0) + 7 }}
             onMouseEnter={() => actions.hover(n.id)}
             onMouseLeave={() => actions.hover(null)}
             onClick={() => setOpened(opened === n.id ? null : n.id)}
           />
         ))}
         {openedCards.length > 0 && (
-          <div className="review-opened review-card-enter absolute z-30 space-y-2" style={{ top: openedTop + 20, right: -4, width: MARGIN_WIDTH }}>
+          <div className="review-opened review-card-enter absolute z-30 space-y-2" style={{ top: openedTop + 20, right: 4, width: MARGIN_WIDTH }}>
             {openedCards.map((n) => (
               <div key={n.id} className="shadow-xl">{card(n, at.get(n.id), null, false)}</div>
             ))}
@@ -212,4 +225,4 @@ export function Margin({ notes, feedback, hot, hidden, view, column, actions }: 
       })}
     </div>
   );
-}
+});

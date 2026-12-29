@@ -1,0 +1,63 @@
+/* One owner for rail geometry. All widths are bounded integers from the
+   registry. Shrinking the window changes positioning, not DOM ancestry. */
+.still-shell { overflow: hidden; }
+[data-workspace-panel] {
+  position: relative;
+  flex: none;
+  min-width: 0;
+  max-width: 100%;
+  background-color: var(--color-paper);
+  --divider: color-mix(in srgb, var(--color-ink) 10%, transparent);
+}
+[data-workspace-panel][data-side="right"] { right: 0; border-left: 1px solid var(--divider); }
+[data-workspace-panel][data-side="left"] { left: 0; border-right: 1px solid var(--divider); }
+[data-workspace-panel="outline"][data-dock="true"] { border: none; }
+[data-workspace-panel][data-dock="false"],
+[data-research="overlay"] > [data-workspace-panel="research"] {
+  position: absolute;
+  inset-block: 0;
+  z-index: 34;
+  box-shadow: 0 0 24px rgb(0 0 0 / 0.09);
+}
+[data-workspace-panel="library"][data-dock="false"] {
+  z-index: 40;
+  transition: transform 160ms ease-out, visibility 160ms;
+}
+[data-workspace-panel="library"][data-shown="false"] {
+  transform: translateX(-110%);
+  visibility: hidden;
+  pointer-events: none;
+}
+[data-workspace-panel="library"][data-side="right"][data-shown="false"] { transform: translateX(110%); }
+[data-workspace-panel="practice"][data-dock="false"] { z-index: 40; }
+[data-workspace-panel="research"] { width: var(--research-width); order: var(--research-order); }
+[data-research-side="left"] > [data-workspace-panel="research"] { left: 0; border-right: 1px solid var(--divider); }
+[data-research-side="right"] > [data-workspace-panel="research"] { right: 0; border-left: 1px solid var(--divider); }
+[data-research="overlay"] > [data-workspace-panel="research"] { z-index: 35; }
+@media (prefers-reduced-motion: reduce) {
+  [data-workspace-panel="library"][data-dock="false"] { transition: none; }
+}
+
+/* Keep the page-level AI switch and review dot outside the formatting
+   buttons and statistics, including on a 360px page between two rails. */
+[data-page-ai="true"] > [data-workspace-footer] {
+  margin-right: 92px;
+  margin-left: clamp(0px, 100% - 548px, 92px);
+}
+[data-workspace-footer] progress {
+  appearance: none;
+  accent-color: var(--color-accent, #3a7bd5);
+  overflow: hidden;
+  border-radius: 3px;
+}
+[data-workspace-footer] progress::-webkit-progress-bar { background: color-mix(in srgb, var(--color-ink) 12%, transparent); }
+[data-workspace-footer] progress::-webkit-progress-value { background: var(--color-accent, #3a7bd5); }
+@media print {
+  .still-shell {
+    margin-right: 0 !important;
+    --color-paper: #fff !important;
+    --color-ink: #000 !important;
+    --color-ink-faint: #666 !important;
+  }
+  .still-shell [role="tabpanel"][aria-hidden="true"], [data-customize] { display: none !important; }
+}

@@ -2,6 +2,7 @@
 // (ARCHITECTURE.md, sections 6 and 7). Each group adds its own section.
 
 import { Channel, invoke } from "@tauri-apps/api/core";
+import type { Workspace, Workspaces } from "../workspace/model";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 // ---------------------------------------------------------------------------
@@ -87,6 +88,8 @@ export interface WritingSettings {
 export interface Settings {
   version: number;
   writing: WritingSettings;
+  /** Untrusted until readWorkspaces has checked the saved version and fields. */
+  workspaces?: unknown;
   /** The find panel's options, shared by every tab and window. */
   find: { matchCase: boolean; wholeWord: boolean };
   library: { folder: string };
@@ -98,7 +101,7 @@ export interface Settings {
 
 /** A nested partial of `Settings`, for `settings.set`. */
 export type SettingsPatch = {
-  [K in keyof Settings]?: Settings[K] extends object ? Partial<Settings[K]> : Settings[K];
+  [K in Exclude<keyof Settings, "workspaces">]?: Settings[K] extends object ? Partial<Settings[K]> : Settings[K];
 };
 
 export interface UpdateInfo {
@@ -213,6 +216,15 @@ export const settings = {
   checkForUpdate: () => invoke<UpdateInfo | null>("check_for_update"),
   /** Installs the update the last check found, then restarts Still into it after every window saves. */
   installUpdate: () => invoke<void>("install_update"),
+};
+
+export const workspaces = {
+  save: ({ revision, active, items }: Workspaces) =>
+    invoke<Settings>("save_workspaces", { expectedRevision: revision, active, items }),
+  import: () => invoke<string | null>("import_workspace"),
+  export: (workspace: Workspace) => invoke<boolean>("export_workspace", { name: workspace.name, text: JSON.stringify(workspace) }),
+  suggest: (request: string, layout: Workspace, catalog: string) =>
+    invoke<string>("workspace_suggest", { request, layout, catalog }),
 };
 
 export const windows = {

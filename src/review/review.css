@@ -1,7 +1,9 @@
 /* Decorations the review layer draws inside the editor, and the margin's
    motion. The chrome around them uses Tailwind classes. */
 
-:root {
+/* Explicit themes take precedence over the system, as in tailwind.css. */
+:root,
+:root[data-theme="light"] {
   --review-accent: #b4532a;
   --review-del: #9a9a9e;
   --review-ins: #2f6f4f;
@@ -16,6 +18,14 @@
     --review-card: #242427;
     --review-line: #3a3a3e;
   }
+}
+
+:root[data-theme="dark"] {
+  --review-accent: #e08a5e;
+  --review-del: #6e6e73;
+  --review-ins: #7fc09b;
+  --review-card: #242427;
+  --review-line: #3a3a3e;
 }
 
 /* A card's words, only while its card is under the pointer or selected. */

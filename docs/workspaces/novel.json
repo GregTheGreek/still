@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "name": "Novel Writing",
+  "panels": {
+    "library": { "mode": "hover", "side": "left", "width": 256 },
+    "outline": { "mode": "fade", "side": "right", "width": 180 },
+    "widgets": { "mode": "pinned", "side": "left", "width": 222 },
+    "practice": { "mode": "overlay", "side": "right", "width": 352 },
+    "research": { "mode": "dock", "side": "right", "width": 380 }
+  },
+  "tabs": "hover",
+  "toolbar": { "mode": "hover", "items": ["heading", "bold", "italic", "quote", "footnote"] },
+  "status": { "mode": "fade", "items": ["word-goal"], "goal": 1000 },
+  "appearance": {
+    "theme": "light", "font": "serif", "fontSize": 19, "width": "narrow", "lineHeight": 1.8,
+    "paper": "#f5f0e6", "ink": "#302c28", "accent": "#9f4721"
+  },
+  "widgets": [
+    { "title": "Writing sprint", "blocks": [{ "kind": "timer", "minutes": 25 }, { "kind": "divider" }, { "kind": "session" }] },
+    { "title": "Scene check", "blocks": [{ "kind": "text", "text": "What changes by the end of this scene?" }] }
+  ]
+}

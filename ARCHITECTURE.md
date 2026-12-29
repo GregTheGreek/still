@@ -39,7 +39,7 @@ Contents:
 | Where AI output lives | In the app's data folder, never in the document or the library folder | Margin feedback must not pollute the working copy. |
 | AI default | Off. It stays off until the writer adds a provider and turns on the reviewers they want | Greg's brief, and no reason to do otherwise. |
 | Agent harness | Nanocode 1.0.0 from crates.io, pinned exactly and unmodified | Greg's brief: use Nanocode, never fork it. Section 13 lists what stock Nanocode can't do and the workaround for each. |
-| Extensions and plugins | None. Reviewers are built into the app | Greg dropped extensibility. Each reviewer's prompt is still a Markdown file in this repository, compiled into the app, so prompts are easy to read and tune. |
+| Interface extensibility | Versioned workspaces and declarative widgets (section 21), not executable plugins | The writer or a model can compose the interface without gaining filesystem, network or editing privileges. Reviewers remain built in; their Markdown prompts compile into the app. |
 | License | Apache-2.0 for Still; files adapted from Textus keep Textus's MIT notice | Greg's decision. |
 | Fonts | IBM Plex Mono, Sans and Serif, bundled under the SIL Open Font License | iA's license forbids bundling the iA Writer fonts in another editor and points to IBM Plex instead. |
 
@@ -48,6 +48,8 @@ Still follows iA Writer's principles (one column of text, chrome that steps back
 ## 2. Product shape
 
 ### What the writer sees
+
+The built-in **Still** workspace is the default. View › Customize Still… changes the presentation without touching any document (section 21). The edge positions, visibility and timing described here are the defaults.
 
 A window holds one or more documents as tabs. What shows is a single column of text, about 64 characters wide, centred, in IBM Plex Mono by default. There is no toolbar and, on the Mac, no visible title bar: the tab bar and the macOS traffic lights stay hidden until the pointer comes within about 40 px of the top of the window, then slide in together, and hide again about a second after the pointer leaves. Switching tabs from the keyboard shows the bar briefly so the writer can see where they are. Still's own chrome (the status line, the margin's controls) fades out while the writer types; moving the pointer or pausing brings it back, and nothing that reveals on hover appears while the writer is typing.
 
@@ -380,6 +382,7 @@ A Settings window (⌘,) with four tabs: **Writing** (font, size, line width, sm
                "focus": true, "typewriter": true, "focusUnit": "sentence", "typewriterHeight": 0.4, "cursor": "line", "theme": "system" },
   "library": { "folder": "/Users/greg/Still" },
   "updates": { "automatic": false },
+  "workspaces": { "revision": 0, "active": null, "items": [] },
   "ai": {
     "enabled": false,
     "providers": [{ "id": "anthropic-1", "kind": "anthropic", "auth": "api_key", "label": "Anthropic" }],
@@ -406,7 +409,7 @@ Still includes Tauri's updater, off by default. Settings › About has **Check f
 
 - `tauri.conf.json`: `bundle.targets: ["app", "dmg"]`, `macOS.minimumSystemVersion: "13.0"`, one file association for `.md`, `.markdown` and `.txt` with `LSHandlerRank` None (so the Dock icon accepts dropped files while Finder never picks Still to open them), a strict CSP (`default-src 'self'; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'`), and the asset protocol scoped at runtime to the library folder.
 - `tauri.linux.conf.json`, merged on Linux only: the binary name `still`, `bundle.targets: ["deb", "appimage"]`, and `linux/still.desktop` as the `.desktop` template, which registers `still://` and no file types.
-- `capabilities/default.json` grants windows only Still's own commands, `core:event` and `core:window`; dialogs are opened from Rust. There is no filesystem plugin: all file access goes through Still's commands, which refuse any path outside the library folder (imports only read the files the writer picked in the Import panel or dropped).
+- `capabilities/default.json` grants windows only Still's own commands, `core:event` and `core:window`; dialogs are opened from Rust. There is no filesystem plugin: all file access goes through Still's commands, which check document paths against the library. Explicit imports and exports use native file pickers; workspace import/export never accepts a path from the renderer.
 - The webview never talks to the network. Model and web requests happen in Rust.
 
 ### Commands
@@ -427,7 +430,10 @@ The frontend's only way into Rust. Names and payloads, with `src/platform/comman
 | `create_folder(parent, name)`, `rename_folder(path, name)` → path, `move_folder(path, folder)` → path, `reveal_in_finder(path)` | Sidebar folder actions. A rename or move sends one `document-moved` for the folder; windows repoint every tab inside it. `trash_document` takes a folder too. |
 | `search_library(query)` → streamed hits | Sidebar search over a Tauri `Channel`. |
 | `copy_image(docPath, srcPath)` → relative path | For pasted and dropped images. |
-| `get_settings()`, `set_settings(patch)` | Read and change settings. |
+| `get_settings()`, `set_settings(patch)` | Read and change settings. Generic patches cannot change `workspaces`. |
+| `save_workspaces(expectedRevision, active, items)` → settings | Replace the collection atomically, or fail with `Conflict`. Broadcasts `settings-changed`. |
+| `import_workspace()` → text or null, `export_workspace(name, text)` → boolean | Native pickers for one bounded JSON profile. Null or false on cancel. |
+| `workspace_suggest(request, layout, catalog)` → text | One on-demand model turn without tools; the client validates the reply before preview. |
 | `check_for_update()`, `install_update()` | The opt-in updater (Settings › About). |
 | `window_init()`, `set_window_tabs(tabs, active, folder)`, `set_window_practice_width(width)`, `take_open_requests()`, `open_window(path, folder, newWindow)`, `set_window_chrome(visible)`, `open_settings(tab)`, `ready_to_quit()` | Each window's tabs, for `windows.json`, the title and routing file events; opening documents in tabs; the traffic lights; saving before quit. |
 | `check_style(text, language)` → findings | Style check for one paragraph (section 4). |
@@ -1172,7 +1178,7 @@ Practice gives the writer one small exercise when they sit down to write. It is 
 
 ### What the writer does
 
-1. **Choose a course.** The panel slides in from the right, in the spot the research panel and the review activity log use; opening any of them closes the others, so only one shows at a time. Its left edge drags to resize it (double-click resets it; arrow keys work when the edge has focus), and each window keeps its own width in `windows.json` (`practiceWidth`). It offers the bundled seven-session course, *The Crossing Book* (`src/practice/crossing-book.md`), or **Import a Markdown file…**.
+1. **Choose a course.** By default the panel opens over the right side. Practice, Research and review activity are mutually exclusive regardless of side. Its inside edge drags to resize it (double-click resets it; arrow keys work when the edge has focus). In Still each window keeps its own width in `windows.json` (`practiceWidth`). A named workspace has its own width; dragging there is temporary. During customization use the width slider instead. It offers the bundled seven-session course, *The Crossing Book* (`src/practice/crossing-book.md`), or **Import a Markdown file…**.
 2. **Preview.** The panel shows the plan's title, the first exercise in full, the other session titles and which earlier session each builds on. **Accept plan** saves it; **Discard** drops it. Accepting while a plan is active asks first, inline, and drafts stay.
 3. **Write.** **Start** creates an empty document at `Practice/<plan title>/NN <session title>.md` in the library, opens it in a tab and closes the panel. The exercise shows in a card above the page, outside the editor and the file, with what to look for under it: the session's **Focus** and its question, or the question alone as **Look for** when the course gives no focus, and the takeaway pinned in an earlier session, if there is one. It stays there while the writer types (Greg's call on 2026-12-27, kept over the revised spec's "fade as typing begins"). **Hide** on the card folds it into one quiet line, which fades while the writer types and offers **Show exercise** and **Practice…**; **Show exercise** in the panel unfolds it too. The card shows on any open draft of the active plan, found through `practice.json`, so it follows renames; a completed session's card starts folded. **Practice…** on the card, folded or not, opens the panel. Folding is remembered per window until it closes. The window asks for the active practice only once Practice opens or a tab shows a page in the library's Practice folder.
 4. **Review.** The panel shows the unfinished session's question; **Review** opens the review view: the focus, the question, and **Get feedback** on the draft's **Selection** or **Full draft**, which comes back as a short write-up, or the writer reviews it themselves. The view ends with **Pin a takeaway**, **Back to the text** and **Mark complete**. No grade, no word count. Feedback is described under "Feedback" below.
@@ -1233,3 +1239,37 @@ Every change is broadcast as `practice-changed` to every window.
 
 Reminders, streaks, unsolicited critique, a marketplace, executable extensions, scores, and any reading of drafts by the model except the text the writer chose and sent.
 
+
+## 21. Workspaces
+
+### One definition, three ways in
+
+The inspector (`src/workspace/Customize.tsx` and `Controls.tsx`), a portable JSON file and a request to an assistant all produce the same `Workspace`. The file is **one profile**, not a settings patch. See [Novel Writing](docs/workspaces/novel.json) and [Editing](docs/workspaces/editing.json) for complete version 1 examples. The inspector loads these examples directly. An import becomes a new, uniquely named preview, never an instruction to replace a saved workspace.
+
+Every new Customize session opens the right inspector on **Chat**. `WorkspaceChat.tsx` keeps the draft and up to 20 completed exchanges in memory across inspector tabs and full-width preview. Starter prompts fill the input without sending. Each request uses the latest selected profile, including manual edits, not the conversation. Replies summarize differences between validated profiles locally. Saving or canceling unmounts the inspector and discards the transcript. Layout, Style, Bars, Widgets, the example layouts and the external-assistant path do not require AI.
+
+`src/workspace/model.ts` defines the built-in Still profile and the registry for each side panel (id, title, modes, initial side and width limits), appearance tokens and ordered statistics. `toolbar.ts` supplies the formatting command IDs; `FormatBar` maps only those IDs to the editor's existing formatting actions. `widgets.ts` owns the widget language. This is a closed registry: add a new capability in the app, with its validator, view, controls, catalog entry and tests. Data cannot register a component, name a Rust command or choose a CSS property.
+
+Every input goes through `validateWorkspace`, including profiles read from settings. It requires the exact version and fields, checks each allowed value, and reconstructs the result. Colors are six-digit hex values; custom paper and ink must come as a pair with at least 4.5:1 contrast. Missing overrides (`inherit` or `null`) follow Writing settings. Colors apply to the shell, not the inspector. An unreadable collection falls back to Still and blocks overwriting the bad data. Unknown future versions must be migrated explicitly, not merged into the current defaults.
+
+### Preview, persistence and sharing
+
+`useWorkspace` keeps the entire preview in the originating window, with up to 40 undo steps independent of ProseMirror. Slider movements coalesce. Switching, duplicating, renaming, deleting and resetting are ordinary preview edits. Editing Still creates a copy. Cancel returns to the latest saved collection. Save & apply commits all preview edits and the selected profile; the View menu's Restore Default Workspace selects Still, keeping the other profiles. Inside the inspector this reset is itself a preview edit. Temporary View toggles do not rewrite a profile.
+
+The `workspaces` section of `settings.json` is `{revision, active, items}`. `active: null` selects Still; otherwise it must match a saved name exactly. Names are trimmed, 1–48 characters, unique ignoring case; Still is reserved. Up to 32 profiles of 64 KiB each. Rust checks the envelope, bounds, names and expected revision under the settings write protocol. A successful replacement increments the revision in the same critical section as the atomic write. Other windows follow the broadcast but never replace a live preview. Out-of-order snapshots cannot roll back the workspace revision. A stale window can export its work or cancel and reopen; a conflict also refreshes settings in case the broadcast was missed. Generic settings changes cannot overwrite this section.
+
+`src-tauri/src/commands/workspaces.rs` opens the native pickers. Import bounds the read itself, requires UTF-8 `.json` and checks JSON syntax. The renderer checks the full profile before preview. Export writes a single validated, compact profile atomically to the chosen `.json` path. A workspace includes the name, palette, layout, configured goal and widget text; it contains no editor state, document paths, dynamic widget data, research, credentials, AI preferences or session history. Treat text typed into widgets as shareable.
+
+### Stable editors and per-tab views
+
+`layout.ts` gives the window its outer rails (library and Practice), then gives each tab its own page and inner rails (outline, widgets and Research). CSS order changes sides, not the parent or key of an editor. The inspector normally reserves 348 px; below 800 px it overlays. In tight spaces the layout keeps at least 360 px for writing, overlays the library and tools, and folds the outline and widgets into buttons. The page AI switch stays accessible independently of the toolbar and statistics. The default tabs, typography, hover library, formatting bar and fading statistics require no saved data.
+
+Each document keeps its `DocumentSession`, ProseMirror state and optional review model until the tab closes or that feature turns off. Only the active tab renders its review view and installs its shortcuts. No separate review React roots. Research is a direct child of the tab; the margin alone may shift the writing column and uses the measured page gutters. It steps aside for Research and Practice. The per-tab store retains unfinished research questions and proposal instructions across switches. Activity and the review dot belong to the active page. Layout changes do not start a new review or write document content.
+
+### Widgets and assistants
+
+A profile has up to twelve widgets of one to twelve blocks. `WidgetView` binds the active tab's cached whole-document counts, heading positions and section counts to controlled views. Only the binding layer touches the editor. Its navigation action checks the current heading before jumping. Section counts exclude heading text and preamble and refresh on idle, reusing unchanged ProseMirror nodes. Statistics in the status line can describe a selection, but goals and widgets count the entire document. Timers and session deltas are local to their mounted blocks, not saved or shared. Timers use wall-clock deadlines; background tabs need no ticks. Removing or replacing a block can reset it.
+
+`operations.ts` exposes a catalog and a bounded interpreter for `move`, `resize`, `mode`, `show`, `hide`, `items`, `goal`, `setToken` and `widgets`. An enabled on-demand provider receives the catalog, the selected profile and the request. No document, selection, reviewer memory or other workspace is supplied, and the turn has no tools. The same interface works offline by pasting operations from another assistant. At most 40 operations and 64 KiB are accepted. Each operation is checked against allowed IDs and values, applied to a disposable copy, then the whole result is validated and previewed as a single undo step. Bad output changes nothing. A late answer cannot take over a canceled or replaced preview.
+
+The extension boundary is data, not a JavaScript sandbox. Imported and generated widgets use the same seven primitives: `stat`, `goal`, `sections`, `timer`, `session`, `text` and `divider`. React renders supplied strings as text. There is no script, raw HTML, arbitrary CSS, URL, third-party plugin or external-agent execution channel. A future executable widget runtime would need separate isolation and explicit capability grants, not access to this webview.

@@ -25,8 +25,9 @@ export function Outline(props: {
   return (
     <nav
       ref={list}
+      inert={props.typing}
       aria-label="Outline"
-      className={`w-56 shrink-0 overflow-y-auto pb-32 pl-4 pr-2 pt-12 font-sans text-[12.5px] leading-snug transition-opacity duration-300 ${
+      className={`h-full w-full shrink-0 overflow-y-auto pb-32 pl-4 pr-2 pt-12 font-sans text-[12.5px] leading-snug transition-opacity duration-300 ${
         props.typing ? "pointer-events-none opacity-0" : "opacity-100"
       }`}
     >

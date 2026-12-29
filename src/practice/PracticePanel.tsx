@@ -4,6 +4,8 @@
 // library and loads nothing before that. Course text is shown as plain text.
 
 import { useEffect, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { order } from "../workspace/layout";
+import { PANELS, type Side } from "../workspace/model";
 import { aiSettings, errorMessage, type Settings } from "../platform/commands";
 import { nextSession, onPracticeChanged, practice, type Practice } from "./api";
 import crossingBook from "./crossing-book.md?raw";
@@ -15,8 +17,13 @@ import { FORMAT_EXAMPLE, displayParagraphs, parseAdaptReply, parsePlanMarkdown, 
 
 export interface PracticePanelProps {
   settings: Settings;
-  /** This window's panel width, or null for the default. */
-  width: number | null;
+  /** This window’s panel width in CSS pixels. */
+  width: number;
+  side: Side;
+  available: number;
+  docked: boolean;
+  /** While previewing, use the inspector slider instead of the grip. */
+  onResize?(width: number): void;
   /** Saves a width the writer chose. */
   onWidth(width: number): void;
   onClose(): void;
@@ -43,9 +50,8 @@ type View =
   | { kind: "preview"; source: Source; plan: Plan | null; warnings: string[]; adapted: boolean; errors?: string[] }
   | { kind: "reflect"; number: number };
 
-// The panel's width in CSS pixels; the writer drags its left edge.
-const DEFAULT_WIDTH = 352;
-const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, 288), Math.max(288, window.innerWidth * 0.7)));
+// The writer drags the inside edge of the panel.
+const DEFAULT_WIDTH = PANELS.practice.width;
 
 const button = "rounded-lg px-3 py-1 text-[13px] font-medium";
 const primary = `${button} bg-ink text-paper disabled:opacity-40`;
@@ -68,9 +74,11 @@ export function PracticePanel(props: PracticePanelProps) {
   const [state, setState] = useState<Practice | null | undefined>(undefined);
   const [view, setView] = useState<View>({ kind: "home" });
   const [error, setError] = useState<string | null>(null);
-  const [width, setWidth] = useState(() => clampWidth(props.width ?? DEFAULT_WIDTH));
+  const clampWidth = (w: number) => Math.round(Math.min(Math.max(w, 288), Math.max(288, props.available * 0.7)));
+  const width = clampWidth(props.width);
+  const left = props.side === "left";
   const chooseWidth = (w: number) => {
-    setWidth(w);
+    props.onResize?.(w);
     props.onWidth(w);
   };
 
@@ -81,7 +89,11 @@ export function PracticePanel(props: PracticePanelProps) {
   }, []);
 
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && props.onClose();
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+      if (e.target instanceof Element && e.target.closest('[data-customize], [role="search"], [data-review-prompt]')) return;
+      props.onClose();
+    };
     window.addEventListener("keydown", esc);
     return () => window.removeEventListener("keydown", esc);
   }, [props.onClose]);
@@ -188,28 +200,32 @@ export function PracticePanel(props: PracticePanelProps) {
     );
   }
 
-  const resize = (e: ReactPointerEvent) => {
+  const resize = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
     let last = width;
-    const move = (m: PointerEvent) => setWidth((last = clampWidth(window.innerWidth - m.clientX)));
-    const up = () => {
+    const move = (m: PointerEvent) => props.onResize?.((last = clampWidth(left ? m.clientX : props.available - m.clientX)));
+    const stop = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("lostpointercapture", stop);
       props.onWidth(last);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      document.body.style.cursor = "";
     };
-    document.body.style.cursor = "col-resize";
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("lostpointercapture", stop);
   };
 
   return (
     <aside
       aria-label="Practice"
-      style={{ width }}
-      className="fixed inset-y-0 right-0 z-40 flex max-w-full flex-col border-l border-ink/10 bg-paper font-sans text-[13px] text-ink shadow-xl"
+      data-workspace-panel="practice"
+      data-dock={props.docked}
+      data-side={props.side}
+      style={{ width, order: order(props.side, 2) }}
+      className="flex max-w-full flex-col bg-paper font-sans text-[13px] text-ink"
     >
       <div
+        hidden={!props.onResize}
         role="separator"
         aria-orientation="vertical"
         aria-label="Resize Practice"
@@ -219,10 +235,11 @@ export function PracticePanel(props: PracticePanelProps) {
         onPointerDown={resize}
         onDoubleClick={() => chooseWidth(DEFAULT_WIDTH)}
         onKeyDown={(e) => {
-          if (e.key === "ArrowLeft") chooseWidth(clampWidth(width + 16));
-          if (e.key === "ArrowRight") chooseWidth(clampWidth(width - 16));
+          if (e.key === "ArrowLeft") chooseWidth(clampWidth(width + (left ? -16 : 16)));
+          if (e.key === "ArrowRight") chooseWidth(clampWidth(width + (left ? 16 : -16)));
         }}
-        className="absolute inset-y-0 -left-1 z-10 w-2 cursor-col-resize outline-none hover:bg-ink/10 focus-visible:bg-ink/10"
+        style={{ [left ? "right" : "left"]: -4 }}
+        className="absolute inset-y-0 z-10 w-2 touch-none cursor-col-resize outline-none hover:bg-ink/10 focus-visible:bg-ink/10"
       />
       <div className="h-11 shrink-0" data-tauri-drag-region />
       <header className="flex items-center justify-between px-4 pb-2">

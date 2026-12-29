@@ -38,6 +38,7 @@ export interface SidebarProps {
   onBusyChange?(busy: boolean): void;
   /** Opens the Practice panel (section 20). */
   onPractice?(): void;
+  onCustomize?(): void;
   /** The latest research runs, while research is on. */
   research: {
     runs: Dossier[];
@@ -354,7 +355,7 @@ export function Sidebar(props: SidebarProps) {
   return (
     <nav
       aria-label="Library"
-      className="flex h-full w-64 shrink-0 select-none flex-col border-r border-ink/10 bg-paper font-sans text-[13px]"
+      className="flex h-full w-full shrink-0 select-none flex-col bg-paper font-sans text-[13px]"
     >
       <div className="h-11 shrink-0" data-tauri-drag-region />
       <div className="px-3 pb-2">
@@ -497,6 +498,12 @@ export function Sidebar(props: SidebarProps) {
             )}
           </ul>
         </section>
+      )}
+
+      {props.onCustomize && (
+        <button type="button" onClick={props.onCustomize} className="shrink-0 border-t border-ink/10 px-4 py-2.5 text-left text-[12px] text-ink/70 hover:bg-ink/5 hover:text-ink">
+          Customize Still…
+        </button>
       )}
 
       {menu && (
